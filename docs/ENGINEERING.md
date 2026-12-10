@@ -1480,5 +1480,10 @@ mark without its background, as a template image.
   `install-ci-runner.sh` copies `scripts/ci-runner-job-check.sh` onto the Mac and sets it as the runner's
   job-started hook. It fails any job that isn't from one of this repo's branches or a manual run, before a
   step runs. Change the check here, then run the installer again: the runner only uses the installed copy.
+- GitHub blocks `pull_request_target` on public repos unless an Actions policy allows it (Settings → Actions →
+  Policies). Two repo policies are set: "CLA bot" lets only `.github/workflows/cla.yml` run on
+  `pull_request_target` and `issue_comment`, and "Other workflows: no pull_request_target" lets every other
+  workflow run only on `pull_request`, `push`, `workflow_dispatch` and `schedule`. A new workflow that needs
+  another trigger has to be added to a policy first, or it fails to start with an annotation naming the policy.
 - Anything specific to one machine or person stays out of git: `local.env` for settings scripts read
   (`HERMIT_DEVICE`, `HERMES_BASE`), and `CLAUDE.local.md` for notes. Both are in `.gitignore`.
