@@ -5,14 +5,31 @@ cd "$(dirname "$0")/.."
 python=${HERMES_PYTHON:-$HOME/.hermes/hermes-agent/venv/bin/python3}
 [ -x "$python" ] || python=python3
 
+# Shows the last lines of a test run, and on a failure every failing test's name and traceback too, since the
+# last lines alone don't say which test failed.
+tests() {
+    local out status
+    out=$(mktemp)
+    set +e
+    "$@" > "$out" 2>&1
+    status=$?
+    set -e
+    tail -3 "$out"
+    if [ "$status" -ne 0 ]; then
+        awk '/^(ERROR|FAIL): /{show=1} /^Ran [0-9]+ test/{show=0} show' "$out" | head -150
+    fi
+    rm -f "$out"
+    return "$status"
+}
+
 echo "== Secrets"
 scripts/check-secrets.sh
 echo "== Plugin"
-python3 -I plugin/hermes-cards/test_cards.py 2>&1 | tail -3
+tests python3 -I plugin/hermes-cards/test_cards.py
 echo "== Plugin install scan"
 scripts/check-plugin-scan.sh
 echo "== Bridge"
-PYTHONDONTWRITEBYTECODE=1 "$python" bridge/test_bridge.py 2>&1 | tail -3
+PYTHONDONTWRITEBYTECODE=1 tests "$python" bridge/test_bridge.py
 if [ "${1:-}" != "--quick" ]; then
     echo "== iOS"
     scripts/run-ios-tests.sh
