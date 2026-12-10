@@ -1,6 +1,6 @@
 # Hermit Contributor License Agreement
 
-Version 1.0. Draft: have a lawyer review this before the repository goes public.
+Version 1.0
 
 Thank you for contributing to Hermit. This agreement says what rights you give the project when you send it
 a contribution. You sign it once, by commenting on your first pull request as the CLA check asks. It covers
