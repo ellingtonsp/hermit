@@ -1476,5 +1476,9 @@ mark without its background, as a template image.
   for public repos but slower, and may lag the newest Xcode by a few weeks. Both keep the job name
   `iOS build and tests`, which `main`'s protection requires. Also keep the repo setting that asks for
   approval before workflows run for outside contributors.
+- That routing lives in `ci.yml`, which a fork's pull request can change, so the runner checks for itself.
+  `install-ci-runner.sh` copies `scripts/ci-runner-job-check.sh` onto the Mac and sets it as the runner's
+  job-started hook. It fails any job that isn't from one of this repo's branches or a manual run, before a
+  step runs. Change the check here, then run the installer again: the runner only uses the installed copy.
 - Anything specific to one machine or person stays out of git: `local.env` for settings scripts read
   (`HERMIT_DEVICE`, `HERMES_BASE`), and `CLAUDE.local.md` for notes. Both are in `.gitignore`.
