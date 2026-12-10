@@ -1,0 +1,812 @@
+# Status
+
+Last updated 2026-11-13, after build 23 went out. Update this when something is confirmed, breaks, or the plan changes.
+
+## Send doesn't wait on the dictation tidy (unreleased, app only)
+
+- Before: Hermit Dev's voice log on the phone had tidies of 1.56, 3.58, 3.69 and 4.54 s, all with Send held.
+- Simulator, Mac engine, live bridge, Family's chat, a 6.7 s recording through `HERMES_DICTATION_FILE` with
+  an "Um,": the bubble was on screen 0.4 s after tapping Send (first frame), with "Reading your message";
+  the tidy came back 3.55 s later, the bubble lost its "Um," and the turn started; Family answered the tidied
+  text. Unit tests cover the wait (a quick tidy used, a slow one left after the wait, none at once).
+- Not tested: on the phone, hold to talk, Send while "Tidying", Apple's engine, a second message sent
+  while the first waits, and a message with attachments.
+
+## Routine results as cards (unreleased, bridge 0.75.17 published 2026-12-09)
+
+- A routine's output handed to a bot's chat is shown as an information card, with a Question card only when
+  the output needs your go-ahead, and a one-sentence reply that is also the notification. A run with nothing
+  for you stays one line. Settings → Cards → Information cards turns it off.
+- **Before, from the owner's bots' chats (two weeks to 2026-12-08):** 322 routine results handed over, 60
+  answered with a card, 128 with three or more bullets, median reply 80 words.
+- **Measured (2026-12-08, Sonnet through Hermes, before is the plugin at 6ee88ba):** six made-up results,
+  three tries each: right kind of answer 15 → 18 of 18, cards with blocks 4 → 12, a card left waiting by
+  mistake 4 → 0, the two quiet runs stayed one line 6 of 6 both ways. Ten distinct real results from one bot:
+  a card 1 → 9, reply 190 → 27 words (median). Ten from another: a card 6 → 7, asked as options 0 → 6, left
+  waiting by mistake 5 → 0, reply 80 → 28 words.
+- **Read by hand:** the questions raised from one bot's ten real results. Five matched something the routine
+  was asking approval for; one, on a daily brief, was still an offer of help dressed as a question.
+- **Not checked:** a real routine run end to end, with the bot's own model, tools and soul, and the safe
+  actions it's now told it may take first; the notification on a phone; the default model; other Hermes
+  clients, where the card doesn't draw.
+
+## Information cards (unreleased, bridge 0.75.16 published 2026-12-08)
+
+- Bots are asked for a card when the answer is something to look at, with buttons for next steps, and for a
+  Question card with a recommended option when you have to choose. A card marked `info` never waits on you.
+  Settings → Cards → Information cards turns the request off.
+- **Measured (2026-12-08, Sonnet through Hermes, `scripts/card-reach-check.py --tries 3 --against main`, eight
+  made-up questions, 24 answers each way):** the right kind of answer 12 → 22; cards 6 → 18; cards with
+  buttons 0 → 13; a decision asked as options 0 of 3 → 3 of 3; a person's details as a card 0 of 3 → 3 of 3;
+  the two small-talk questions stayed plain replies 6 of 6 both ways; no information card left waiting. An
+  earlier run the same day gave 11 → 21. The one case that scored worse is the hotel comparison (3 → 1 of 3):
+  twice it came back as a pick-one question, which the check counts as wrong.
+- **Simulator (iPhone, demo chat with `HERMES_CARD`):** an information card with metrics, a trend line, a
+  list and two buttons draws as expected.
+- **Unit tests only:** an information card stays out of Waiting on You (app and bridge), a Mail information
+  card isn't an editable draft, the switch leaves the request out.
+- **Not checked:** a real bot's turn with its own tools and a long chat behind it, where the guide competes
+  with everything else it's been told; Hermes's default model, which can't be asked from a script on this
+  Mac at the moment; a real phone; whether more cards makes a chat feel busier over a day; the Settings row
+  on screen; iPad and Mac.
+
+## Picture viewer (unreleased)
+
+- A tapped picture opens full screen on black, and the message's other pictures are a swipe away. Pinch or
+  double-tap zooms, a tap hides the buttons, a pull down closes, and Share has Save Image. A long screenshot
+  opens as wide as the screen, from its top, and scrolls.
+- **Simulator (iPhone, the demo's Research Lead chat with `HERMES_REPLY` and eight web pictures):** the grid's
+  "+2" tile opened at 6 of 8; a swipe went to the next; double-tap zoomed where tapped; a 1300 by 4000 page
+  opened at the screen's width under the status bar, measured against the file; a pull down while scrolled
+  into it scrolled it back and didn't close; a pull from the top closed (recorded); Share showed the file and
+  Save Image.
+- **Not checked:** a real phone, where the pull and the page swipe compete with scrolling; a GIF playing in
+  the viewer (unit test only); a picture from the Mac, since the demo's is drawn in the app; a streaming
+  reply's pictures, which take the same path through `FilePresenter`; iPad and Mac, where arrow keys and Esc
+  are wired but Claude can't press keys.
+- **Since (unreleased):** a picture grows out of its tile and shrinks back into it, and the tile is empty
+  while it's out. Photos you send open in the same viewer; the old one is gone. Recorded in the simulator:
+  a tile opening and closing by the button and by a pull, and a stack of three made-up photos
+  (`HERMES_PHOTOS=3`) opening, a swipe to the second, and closing into the stack with the second on top. Not
+  checked: a real phone, a long page's flight, Reduce Motion, iPad and Mac.
+
+## A backup folder isn't a bot (unreleased, bridge 0.75.11)
+
+- The Mac app's chat list showed "not found" on every refresh. A copy of a profile's folder, named with a dot
+  and a date, sat in `~/.hermes/profiles/`; the bridge listed it as a bot, each app took it on, and the bridge
+  then answered "not found" for its chat. Reproduced against the live bridge with curl. Fixed: the bridge only
+  lists folders Hermes could have as a profile, the app drops a bot with any other name, and a bare
+  "not found" gets words. Bridge and app unit tests only: not yet seen fixed on a device, and not live until
+  the bridge is published.
+
+## Terminal: the first device is chosen at the Mac (unreleased, bridge 0.75.10 unpublished)
+
+A security review found two ways for a device nobody allowed to give itself the terminal, both closed here.
+
+- **What was wrong.** While no device was allowed, the first to ask allowed itself. A pairing code is all it
+  takes to become a device, so one could get there before the owner did. And the list keeps 40 devices: 40 new
+  pairings pushed the owner's phone out, left nobody allowed, and the next device allowed itself.
+- **Now.** No device allows itself. The first is chosen with `hermes hermit setup --terminal`, typed at the
+  Mac. A device the terminal is allowed on is never dropped to make room. Removing the last allowed device
+  leaves nobody able to allow, until setup is run again.
+- **Nothing changes for a Mac that already has an allowed device.**
+- **Tested:** bridge tests (the forty-device case, the route's refusals, setup's list and its refusal with
+  nobody typing) and the app's unit test. On the iPhone simulator against a test bridge with its own device
+  list: Devices showed the line about the Mac with both switches off, setup run on that list chose the
+  simulator, and its switch then allowed a second device. Not tested on a real phone or the Mac app. Setup
+  was run through a pty on a scratch list, not through `hermes hermit setup` on the real one.
+- **Hermes's own approval prompt, checked the same day** (nothing changed for it): in a test chat a bot was
+  asked to delete a scratch folder. The approval card showed the command with Allow and Deny, Deny stopped
+  it, the folder was still there, and the bot said the delete didn't run. iPhone simulator, a bot on
+  `approvals.mode: smart`; a bot on `manual` sends the same prompt but wasn't tried.
+- **Still open:** enough new pairings can still push out a device that has no terminal allowance, which signs
+  that device out. Nothing is gained by it but the nuisance.
+
+## Pictures in messages (unreleased, bridge 0.75.9 unpublished)
+
+- A picture a bot sends shows in its message, from a `MEDIA:` line, a named image file or a markdown image.
+  **Settings → Features → Images in chat** turns it off.
+- **Checked against a real bot** (a test chat on the live Mac, told to contact no one): what Hermes stores,
+  streams and returns for each form. The stored reply and the streamed text keep the tag as written. The
+  finished run's text kept it too in every test; the form where Hermes writes the picture into the text as
+  data is handled and unit-tested but was not seen live.
+- **iPhone simulator, real replies:** a `MEDIA:` line, two named paths (kept as links, shown as pictures), a
+  markdown image from the bot's folder and one from the web, a GIF (89 of 94 recorded frames changed, so it
+  plays), five pictures in a grid, a 19 MB 4K picture, one outside the bot's folder (a line saying it can't
+  be shown), a picture-only reply (inbox row reads "Sent a picture"), and a routine-style hidden turn whose
+  reply repeated the `MEDIA:` line. Tap opens the viewer for a local and a web picture. With the setting off
+  the text reads as before. Relaunching shows the same pictures from the stored chat.
+- **A reply sent live from the app,** recorded and read frame by frame: the half-arrived tag never shows, and
+  the picture lands in one frame. Three flaws found this way were fixed (see ENGINEERING, Pictures in
+  messages).
+- **Scrolling, simulator debug builds, the same chat and the same twenty flicks:** before, 1 to 4 late frames
+  in about 960, worst 36 to 214 ms; after, 2 in about 960 to 990, worst 150 to 162 ms. Opening the chat: before
+  80 to 92 ms (median 85), after 87 to 114 ms (median 96), five launches each. No difference outside the
+  simulator's own noise, apart from about 10 ms more to open a chat that ends in pictures.
+- **iPad simulator and Mac app:** the demo's research chat, which now shows a chart. On the Mac the real chat
+  was seen only behind the What's New sheet, which was left for the owner's own app to show.
+- **Not tested:** a real iPhone (it wasn't on the network on 2026-12-06, so Hermit Dev wasn't installed and
+  there are no real-phone scrolling numbers), HEIC and WebP files, a picture over 25 MB, VoiceOver, and
+  saving from the viewer.
+- **Not live until published:** the notification text without a picture's tag, and the bots' guidance on how
+  to show a picture and to repeat a routine's `MEDIA:` lines, are in bridge 0.75.9, which is merged with
+  this but not published.
+- **Left out:** video. The bridge doesn't serve mp4 or mov, and adding them widens what it serves.
+- **Possible follow-up:** a list of extra folders the bridge may serve pictures from. Until then a picture
+  has to be inside the bot's own folder, so anything else copies it there first.
+
+## Desktop layout fixes (unreleased, after Mac build 40)
+
+- The owner found the panes odd (Tidings squeezed beside an empty right side), the places column gone for good
+  once dragged away, and swiping rows on the Mac squeezing them. Fixed: Waiting, Tidings and Routines take the
+  width; folded places come back from the title; no swipe actions on the Mac. Walked on this Mac's debug app
+  paired with the live bridge: every place, an area and a project page, Settings, More, the places folded, and
+  900 points wide. Not clicked: Accessibility isn't granted here, so dragging the divider and right-click menus
+  are the owner's to try.
+
+## Desktop layout, part one (Mac build 40)
+
+- Three columns on Mac and wide iPad: places, the place's list, and the chat or page. Checked in the demo on
+  the Mac at 1300 and 900 points wide (three columns, then two with the places menu), and on the iPad
+  simulator in portrait against the live Mac (two columns). Not checked: iPad landscape, a real iPad, and
+  project and area pages in the right column, since the demo has no projects and the simulator has no device
+  key for the bridge. Sheets, Mac sizing ("Optimize for Mac"), menus and shortcuts beyond ⌘1–⌘5 come next.
+
+## Deck fixes (unreleased, bridge 0.75.4)
+
+- On the phone with 0.75.3: two taps from the deck failed with "Gateway starting: deadline" while the Mac
+  restarted Hermes for the update; their "Didn't work" pushes arrived. Fixed: helpers wait out a restart, and a
+  failed card returns to the deck. Email paragraphs and the cut quoted thread checked on a real email in the
+  simulator.
+
+## Deck tray and answers (unreleased, bridge 0.75.3)
+
+- Bridge tests (770) and app tests pass. Tray seen in the simulator with sample runs (HERMES_TRAY=1); no real
+  card was tapped, so a live helper run from a deck, its push and the answer showing in the routine's chat
+  haven't been seen yet.
+
+## Mail notices ready (unreleased, bridge 0.75.2)
+
+- On the 7 real "wrote back" cards in a sales area: 3 need a reply and got drafts (two contacts, and a survey reply
+  that leaves [gaps]); 4 don't (a conference survey, a calendar proposal, a confirmation, a bulk
+  pitch). Seen in the simulator against a test bridge; nothing was sent. Not yet on the phone.
+
+## Mail notices (unreleased, bridge 0.75.1)
+
+- Bridge test and two app tests pass. In the simulator against a test bridge on real cards: Chief of Staff's
+  a "wrote back" card now shows it's a conference survey, a mass email. Not yet on the phone.
+
+## Source of truth (unreleased, bridge 0.75.0)
+
+- Bridge tests (761) and plugin tests pass; the app builds.
+- On a copy of the owner's data, with the real bots and real Notion, read only: Chief of Staff read all 8
+  sales rows in 2 minutes, Sales Lead in 3. One deal's row checked by hand against Notion: status, dates, priority
+  and value match. Stages now come from three databases (Opportunities' Status, Partnerships' Stage, Contacts'
+  Lifecycle); the invented "Proposal" and "Lead" are gone.
+- Briefs on the copy: behind items for three deals (a call booked, outreach sent, and an overview video
+  sent 11/23, which the first run missed until briefs got each thread's newest message text).
+- Seen in the simulator on the copy: the row card, Notion CRM is behind, evidence chips. Not yet on the phone,
+  prepared record changes not yet run live, and the installed bridge still cuts row values at 120 characters
+  until 0.75.0 is installed.
+
+## Staying true (unreleased, bridge 0.72.0)
+
+- Bridge tests (750) pass. Run on the owner's data: 12 waiting cards settled from Gmail replies. Briefs for five
+  deals checked by hand against Gmail: the video errors are gone, and the one
+  new error found ("<contact> replied" for the owner's own note) was fixed and rerun correctly.
+- Not yet seen on the phone.
+
+## Areas (unreleased, bridge 0.71.0)
+
+- Bridge tests (724) and plugin tests (99) pass.
+- On a copy of the owner's real data with a test bridge on 8660: six areas set up, duplicate deals merged,
+  streams forgotten; the sort put 527 cards into areas and 31 more into real projects; one suggestion left.
+  Projects home, Hermit and a sales area's pages (stage strip, projects by stage, pulse) seen in the simulator.
+- Run on the live data on Dec 2 after a backup: 530 cards sorted into areas, 54 more into projects.
+
+## Tidings pictures (unreleased, bridge 0.70.0)
+
+- Bridge tests (694) and app tests (4 decoding and countdown tests) pass.
+- Simulator, demo data, light and dark: chips, Needs you, urgent outlines, timeline, date over a Look Around
+  photo, change, choice, queue and people all drawn and screenshotted; the Pictures settings section shown.
+- On the Mac: og:image fetched and shrunk from four real card links (33 to 87 KB). Google contact photos not
+  tried: gog's sign-in lacks the People API.
+- Not yet seen on the phone with a real run: the writer needs a run on prompt 8 to start sending pictures.
+
+## Richer projects (unreleased, bridge 0.68.0)
+
+- On copies of the real project files in the simulator: rows show what waits or the latest card and the apps;
+  A deal's page opens with a real summary ("The demo call on November 24 is over…") and
+  "Looks like a Deal". Summaries checked on four projects after tuning (types Operations, Deal, Deal, Trip).
+
+## Project types and key apps (bridge 0.67.0)
+
+- Simulator against this tree's bridge: A deal set to Deal with Notion and Gmail key; the menu shows the
+  type and key apps checked, and key sources lead. Tests cover type, own choice and reset. Not on a phone yet.
+
+## Project sources (bridge 0.66.0)
+
+- One deal's page in the simulator against this tree's bridge with real cards: a sample Notion source of
+  truth with four fields, the real Zoom calendar hold, and chips for its Gmail thread, Zoom and a website.
+  Bridge and plugin tests cover gathering, bot requests, replacing the source of truth, the Kanban fallback
+  and owner links. A real bot attaching a source not yet seen.
+
+## Project backfill (bridge 0.65.0)
+
+- Run on real cards into scratch files: 582 sorted in 206 s, 82 into 14 projects; tidying merged a fund's
+  two names and let 3 lone cards go, leaving 10. "An intro" and "a second intro thread" stayed
+  apart. The app's sorting line and button built, not yet seen on a phone.
+
+## Area connectors and Ask a bot (bridge 0.75.7)
+
+- Connector search checked for real: on a scratch copy of the projects file, a sales area naming Wispr Flow had
+  Chief of Staff search it for six live projects (56 s, 18 Wispr Flow calls) and attach 7 relevant meeting
+  transcripts with share links and what was said. The installed plugin then had no `app` field, so the bot put
+  the connector in a field; the new field and the no-link case are covered by tests only.
+- A nudge sent through the new code reached Family's Bot Chat with the area's context, and the bot answered there.
+- Simulator, against this tree's bridge on real data: the area editor lists the bots' connectors with who has
+  each, the area page shows Ask a bot, and its sheet opens with bots and suggestions. Sending from the sheet,
+  the project page's button, transcript rows on a project page and a dimmed empty area weren't seen. Not on a
+  phone yet.
+
+## Projects (bridge 0.64.0)
+
+- Chats | Projects switch, list with Focus/Active/Quiet/Archived, swipe and menu actions. Simulator against
+  this tree's bridge reading real cards: a deal and an onboarding listed, swiping set Focus and saved
+  (scratch file, mirroring stubbed). Hermes's `projects.list` and a missing `projects.get` checked read-only
+  for Chief of Staff; creating a real Hermes project not yet seen. Not on a phone yet.
+
+## Subjects (bridge 0.63.0)
+
+- Preview behind Settings → Integrations → Subjects. Cards can carry a `subject`; the chip and the subject
+  page show in the simulator, against a test bridge with sample items (waiting first, Tidings, two bots).
+  Bridge and plugin tests cover matching, waiting, updates in place and the switch. Not yet seen with real
+  bots setting subjects, or on a phone.
+
+## Hold to talk (unreleased)
+
+- Touch and hold the mic to dictate, let go to send; slide away to keep the words. In the simulator (no
+  microphone): the button grows to a send arrow while held and goes back on release, and a permission prompt
+  mid-hold no longer leaves it recording. Not yet tried on the phone with real speech.
+
+## Code in messages (build 38)
+
+- Code blocks wrap instead of scrolling sideways, and the copy button no longer sits over the code. Inline
+  code is shaded and copies with a tap. Checked in the simulator with demo data: wrapping, the button column,
+  and a tap on inline code put the exact code on the clipboard with "Copied" shown. Not seen on a phone yet.
+
+## Dictation polish (unreleased, bridge 0.62.0)
+
+- Simulator, Mac engine, against this tree's bridge on 8660, with a 12 s recording of generated speech with
+  two pauses played through `HERMES_DICTATION_FILE`:
+  - three stretches written out in about 0.2 s each;
+  - the second pass at the pause read all three again in 0.22 s and replaced them;
+  - Stop then tidied in 0.73 s: "Tuesday? No, Wednesday at 3:30 pm. And um tell her" became "Wednesday at
+    3:30 PM? And tell her";
+  - the bar showed the waveform, timer, Stop and Send while listening, and "Tidied · Undo" after.
+- Unit tests cover the whole-session recorder (a 0.25 s "yes" kept, stretches meeting end to end), the second
+  pass (kept, set aside as made up, refused after typing) and the bridge's tidy route.
+- Not tested yet: Apple's engine end to end (no microphone on this Mac), the route change to AirPods, an
+  interruption, "Can't hear you", Undo, and anything on the phone. The live bridge has no `/dictation/tidy`
+  until 0.62.0 is published, and until then the app skips the tidy without a word.
+
+## Health and Places (build 36, bridge 0.54.0)
+
+- Simulator, against this tree's bridge on 8660 with scratch state:
+  - Health's switch in Watching brings up Apple's Health sheet with the nine read-only types.
+  - "Bots that may read Health" saves the chosen bot (`fitness`).
+  - Saved places saves "Office" where the simulator is, and the Mac gets the name.
+- The simulator has no Health data and can't monitor regions. So the Health lines and arrive/leave events
+  are covered by bridge and plugin tests only, not seen end to end.
+- Not yet on the phone, which was unreachable. Check there:
+  - a day's lines arrive;
+  - leaving and coming home gives two events;
+  - Fitness can read Health with `hermit_device`.
+
+## Stability pass (build 36, bridge 0.54.0)
+
+- Evidence first: no TestFlight crash reports, feedback or hang diagnostics for builds 30–35, no Mac app faults
+  in a day of logs, and no bridge errors since Nov 17 beyond three untraceable `invalid_params`.
+- Fixed from review, not from a seen failure: the end-of-turn switch race in `ChatModel.run()`, switching
+  away from a turn a call waits on, and a second ring answered or declined during a call. The bridge's stream
+  listener leak, unreadable devices and inbox files, overlapping tidy sweeps, and lost call transcripts.
+- Tested: bridge (394), plugin (74) and iOS unit tests (160) pass, and the app builds. Not exercised on a
+  device or in the simulator: the timing races and the two-call case need the real phone.
+
+## Where things are
+
+- **TestFlight:** build 25 (version 1.1), uploaded 2026-11-14 from main at #229. The internal Team group has
+  it. It's in Public Beta too, but Apple allows one build in beta review at a time and build 24 was still
+  `WAITING_FOR_BETA_REVIEW`, so a watcher submits 25 once 24 clears. Build 25 adds cards you can design,
+  native blocks, inputs, connector buttons, cards that update in place and Settings → Card designs. Build 24
+  added proxy and OIDC sign-in, pairing by signing in, the quick start guide, Report a Problem and a hideable
+  inbox on iPad and Mac. The public links: Public Beta https://testflight.apple.com/join/gqEdje6f (no limit),
+  Testers https://testflight.apple.com/join/9SfDCxXW (50 at most). Not installed from TestFlight yet.
+- **App Store:** 1.0 (build 22) went live first; its first downloads came on 2026-11-13, 31 in a day (30 US, 1
+  Brazil). 1.1 (build 24) is live. 1.2 with build 36, the first with Apple Health and Places, was submitted on
+  2026-11-20 and goes live on approval. Its upload first failed for want of `NSHealthUpdateUsageDescription`,
+  which App Store Connect requires with the HealthKit entitlement even for an app that only reads. App Store analytics reports were
+  requested on 2026-11-14, so impressions and conversion arrive from about 2026-11-16.
+- **The Mac app:** build 36, published 2026-11-20 from the same main. Running Mac apps offer it.
+- **Plugin and bridge 0.41.0:** published 2026-11-14 and installed on the owner's Mac. It carries everything
+  for cards (blocks, kinds, the card-designs skill, inputs, connector calls, in-place updates, designs listed
+  to bots each turn), no-code pairing behind a sign-in proxy, and the Card actions switch. Eleven card
+  designs were saved for the owner's bots the same day (see below).
+- **Calls answering as the bot (0.34.3):** published 2026-11-12 and on the owner's Mac. It tells a call the
+  bot's name first and last, after a tester's GPT-Live call said "I'm ChatGPT". Not heard on a call yet: only
+  the wording is tested.
+- **A change that went out uncommitted:** on 2026-11-12 Hermes Sysadmin edited the bridge in this folder
+  and in the live plugin, to hide replies that are only a silence token, and the next publish (0.34.4)
+  copied it out though no commit had it. It's now in main with tests, and `scripts/publish-bridge.sh`
+  refuses anything but a clean main.
+- **Wordless stretches (0.34.5):** published 2026-11-12, and the published bridge matches main again. It
+  stops a cough or a breath being reported as a hearing failure, which made calls on the Mac break into the
+  phone's own voice and stopped dictation. A Mac gets it when someone taps Update. The app's half (one failed
+  turn passed over in silence) is on Hermit Dev and needs a build after 22 for TestFlight. Reproduced
+  against the live bridge with noise and silence; the fix itself is tested in unit tests only, not on a call.
+- **Contact names in Messages (0.34.4):** bots got bare numbers for 15 of 16 one-to-one chats, because
+  `imsg`'s Contacts lookup returns nothing under the gateway (checked through the Family bot, counts only,
+  2026-11-12). The plugin's `hermit_contacts` tool reads the Contacts database instead. Tested: plugin unit
+  tests on a made-up database, and the real database's tables and columns confirmed through the bot (154
+  people, 165 numbers, all in the `Sources` copy). Not tested: a bot using the tool on real texts. Published
+  2026-11-12 by the owner; the owner's Mac was still on 0.34.3 then, so it's live there after an Update.
+- **Plugin and bridge:** 0.34.2 is published, and the owner's Mac runs it (2026-11-12). Since 0.33.3 it
+  removes push registrations Apple keeps refusing, keeps one registration per install, puts the time on
+  each log line, lets a device take back its Calendar and Reminders lines, keeps the Messages and Notes
+  switches on the Mac (0.33.5), adds calls heard and spoken on the Mac (0.34.0), names what the Mac hears
+  and speaks with and offers any of Hermes's models for a call's conversation (0.34.1), and adds dictation
+  written out on the Mac (0.34.2).
+- **Main and Hermit Dev:** main is at the dictation and call fixes after #172, and Hermit Dev on the owner's
+  iPhone is built from the same code. Build 22 carried #166 to #173 to TestFlight and the Mac app. No bridge
+  change was needed, so the plugin stays at 0.34.2.
+- **Where to pick up:** "Apple on this iPhone" as a call service, which has still never been heard, and
+  dictation's remaining checks under "Not tested yet".
+- **App Store:** version 1.0 with build 22 was resubmitted on 2026-11-12 and is waiting for review. It had
+  been rejected on 2026-11-09 for missing information (guideline 2.1), with build 4 attached. This time it
+  carries new review notes, the owner's screen recording of the demo (the Home Screen's calendar widget
+  blurred), a new description, five iPhone and three iPad screenshots from today's demo, a 13+ age rating,
+  and updated privacy and support pages (Vercel project `hermit-app`, deployed by the owner). The artwork,
+  notes and site files are in `~/Documents/Hermit App Store/2026-11-12`. Through the API, resubmitting a
+  rejected version means marking its review item resolved, then submitting the same submission: until
+  then Apple only says "Version is not ready to be submitted yet". The App Privacy page says "Data
+  Not Collected" (read in the browser, 2026-11-12), which fits: the push relay keeps nothing. Two things on
+  the account are the owner's to do and were open that day: the Digital Services Act trader declaration,
+  without which the app isn't offered in the EU, and an updated Apple Developer Program License Agreement
+  the Account Holder must accept. Optional and not done: the new product page header asset, iPhone Duo
+  screenshots, and the accessibility declarations, which shouldn't be claimed without testing them.
+- **Tidings on the live Mac:** a handful of scheduled runs and thumbs logged so far, which is too few for
+  the eval script's numbers to mean much.
+- **Linux:** the bridge and setup run in a Docker box (`scripts/linux-box.sh`). No real server has tried it.
+
+## Reported broken by the owner
+
+- **A call on "Apple on this iPhone" crashed as it started**, twice (2026-11-12). Both crash logs trapped
+  in the speech-permission closure, written inside a main-actor type. Fixed in #170 and installed on
+  Hermit Dev. The owner hasn't said whether the call now starts, and that service has still never been
+  heard.
+
+## Confirmed by the owner
+
+- 2026-11-13, on the iPhone (Hermit Dev) through the test OIDC proxy on the tailnet: sign-in at the proxy's
+  provider, then paired with no code (the bridge checked the provider's signed ID token), and the app ran
+  through the proxy. The owner: "Login seemed to work."
+- Dictation on "Your Mac" and on Whisper, on the iPhone (2026-11-12, Hermit Dev). It had heard nothing: the
+  phone's microphone is far quieter than the pause finder assumed, and soft speech raised the bar further.
+  After the fix the phone's log shows every stretch kept, 1.5 to 7.5 s long, the Mac writing each out in
+  about 0.2 s and Whisper Base in 0.12 to 0.22 s after a first one of 3.9 to 4.8 s.
+- Calls on "Hermes on your Mac" with `claude-sonnet-5-5` through Hermes, on the iPhone under CallKit
+  (2026-11-12, Hermit Dev): turns of 1.5 to 2.3 s, the voice at a full level on the speaker ("The volume is
+  great"), talking over the voice stops it, and work handed to the bot comes back without the false "that
+  didn't work" before the result. The owner on the last build: "perfect".
+- Calls from Hermit Dev with its own device key, once the Mac had bridge 0.33.3 ("Works")
+- Swipe back, and the inbox and chats generally
+- Push notifications with the bot's face
+- Phone calls on the Codex subscription
+- Live Activities on the Lock Screen, after the island and data fixes
+- The Hermit name and icon
+- Reading Messages through `imsg`, with the thread card ("Works great")
+- The decision tray, after card answers began naming their card
+- Helper jobs showing while Sysadmin worked
+- The Mac app, installed on another Mac and paired
+- TestFlight installs, and Hermit Dev beside the TestFlight copy
+- Tidings on the phone: the feed and its cards from real chats. The swipe after its scrolling fix and the
+  renamed buttons have been used there without complaint, which isn't the same as confirmed.
+- VNC links opening Screens again ("Works")
+- Streaming text reading better after the pacing change
+
+- A device key on the real phone (Hermit Dev): given from Settings, Hermes connected through the bridge,
+  and a reply streamed. It also showed the bridge refusing connections in a burst, since fixed.
+- ChatGPT's voice reading a summary on the phone, and the Mac's Kokoro voice. ChatGPT's came out of the
+  earpiece, since fixed and not yet confirmed.
+
+## Tested in the simulator or against the live Mac only
+
+- Switching sessions mid-turn (build 35): in the simulator against Family's Bot Chat, a session pill opened
+  another session while Family was counting to thirty, and going back showed the whole reply. Hiding the
+  Family Calendar mini app by long-press took it off the row and left it in the ⋯ menu. Not on the phone.
+- Routines that archive their sessions (build 35, bridge 0.52.0): bridge tests, and a read-only pass over the
+  owner's real sessions, which matched the three daily report runs and the three report sessions in each of
+  ten bots, nothing else. Nothing archived for real yet, since the bridge isn't published.
+
+- Notice as it happens (HER-28): on the owner's real Gmail and Google Calendar, read-only and logging counts
+  only, it found 18 inbox threads and a pretend-moved meeting, and the Tidings bot picked 4 of 15 threads for
+  cards, none to notify, in 12 seconds. Bridge tests cover first looks, mail off, a vanished meeting, quiet
+  hours and the daily cap. The switch in the simulator. Not on the phone, and not left running live.
+- Morning brief (HER-33): the settings screen in the simulator, reading the live Chief of Staff's routines
+  (none named Morning brief yet). Its schedule round-trips in unit tests, and the bridge test checks the Call
+  category. Live on build 31 and bridge 0.47.0 (Nov 17): the routine ran on Chief of Staff, wrote a real
+  brief, and its notification reached three devices, but it carried Chief of Staff's review of the brief
+  instead of the brief. 0.48.0 posts the brief as written, which is covered by a plugin test and not yet run
+  live. It doesn't ring like a call: that needs PushKit. `scripts/brief-check.py --from chief-of-staff --sim`
+  put the real brief's notification on the iPhone simulator, and a long-press showed Call and Reply. Tapping
+  Call from there wasn't tried. Live on bridge 0.49.0 (Nov 17, 20:39): `--live chief-of-staff` passed, the
+  chat got the brief word for word and three devices were notified.
+- Bot calls (HER-33): bridge tests cover who may ring, the VoIP push's headers and payload, the five-minute
+  gap and the relay; plugin tests cover `hermit_call`; the app builds for iPhone, simulator and Mac, and
+  unit tests read the call payload. Nothing has rung a real phone yet: PushKit gives the simulator no token,
+  so the first ring is the owner's "Try a call" on build 33.
+- Meeting prep (HER-34): the parser on three weeks of the owner's real Google Calendar found 13 meetings with
+  guests, 12 with a Meet link, and Gmail search found threads with their guests. The Tidings bot wrote real
+  notes of 36 to 55 words in about five seconds. The settings in the simulator against this tree's bridge.
+  A card arriving before a real meeting, and its notification, weren't seen yet. Not on the phone.
+- Watch guide (HER-26): this tree's bridge on port 8660 with a scratch guide, in the simulator in light and
+  dark: your words, a waiting line from Chief of Staff with No, Reword and Accept, and two lines in use.
+  Accepting and the bot's own tool were covered by bridge and plugin tests, not by a live bot. The
+  notification that opens the guide wasn't tried. Not on the phone yet.
+- Watching (HER-27): this tree's bridge on port 8660 with scratch state, reading the live gateways. The
+  screen in the simulator listed the seven sources and fifteen bots' real connectors, with "Needs signing in
+  again" where a gateway said so. A profile key turning a source on got a 403, and turning one off worked.
+  Turning on from a device key, and Tidings picking up a Calendar change from this screen, were only
+  covered by bridge tests. Not on the phone, and the bridge needs publishing (0.43.0).
+- Bot faces on cards: a 12-bot fleet card (`HERMES_CARD`) in light and dark, paired with the live bridge.
+  Eleven real faces, tint rings, the symbol for an unknown bot, and initials for one with neither. The
+  image block's bot face and a photo face weren't looked at. The plugin change (0.42.0) isn't published, so
+  bots can't send `bot` yet.
+
+- The call strip, with a held-open debug call (`HERMES_CALL=fake`), not a real one: it shows on the inbox and
+  on Settings, both move down under it, Mute and End work from it, and a tap from Settings closes the sheet
+  and opens the call's chat, where the full call bar shows and the strip doesn't. Not seen on a phone, iPad or
+  Mac, or with a real call's waveform. Bot icon border Round and Square in the inbox and chat header.
+- Fit Photo: only its saved square, by unit test (centered, dragged to an edge, zoomed). The screen itself and
+  its gestures weren't seen before going to the phone.
+
+- Quick start guide in the simulator: the card on the pairing screen, and the six levels from a first chore to
+  a team, read top to bottom. Copy buttons and links weren't tapped. Not seen on a phone or iPad.
+- Proxy sign-in in the simulator, through a local stand-in proxy in front of the live Mac: the sign-in sheet
+  opened on launch, signing in loaded the inbox, and a relaunch reused the saved cookie with no login
+  bounce. Not tried against a real Authelia, Authentik or Cloudflare Access, or on a phone.
+- OIDC sign-in in the simulator through `scripts/fake-oidc-proxy.py` in oauth2-proxy style: the bare 401s
+  raised the sign-in sheet, the provider's login, code exchange and session cookie worked, and the inbox
+  loaded. Also before pairing: the address typed on Proxy Sign-In, sign-in, and back to pairing with the
+  address filled in. Pairing itself through the proxy wasn't tried, since it needs a fresh setup code.
+- Pairing with no code through the test OIDC proxy, in the simulator: sign-in at the proxy, the RS256 ID token
+  passed on as a header, this tree's bridge on 8660 checked it against the provider's keys, and the app
+  paired and loaded every bot through the proxy. Bridge tests cover the plain header with and without its
+  secret, refused emails, and bad, expired, wrong-issuer and wrong-audience tokens. Not tried against a real
+  proxy. Published as 0.35.0; the Mac's own bridge was still on 0.34.9 until the owner takes the update.
+- Report a Problem in the simulator: the screen, the diagnostics preview (failed requests with bot names
+  and ids taken out), the unit tests for path shapes, and the share-sheet fallback with no Mail account. The
+  diagnostics file it made reached the support address by email (sent from Gmail, not from the app's
+  Mail sheet). Mail on a phone and a real MetricKit crash report weren't tried; MetricKit hands reports over
+  a day later on a real device. The Mac app builds.
+- Hiding the inbox on the iPad simulator: hide and show from a chat and from the empty detail, the open
+  conversation's highlight, and staying hidden after a relaunch. ⌃⌘S, the Mac window and a real iPad weren't
+  tried.
+- Through the test OIDC proxy in the simulator, after signing in: Chief of Staff's Next Up mini app loaded with
+  its data, and a GPT-Live call connected to Listening (set up through the proxy, audio direct to OpenAI).
+  Every request after the sign-in came back 200. Not tried on a phone or with a service-token proxy.
+- Sign-in renewal in the simulator, with the test proxy on a 2-minute sliding session: after a request at
+  about 70 seconds, a relaunch past the first cookie's expiry got through with nothing refused. The Share
+  extension's proxy sign-in builds but wasn't tried: the simulator's unsigned builds can't share Keychain
+  items with it. It needs a phone paired through a proxy.
+- Card blocks in the simulator with `HERMES_CARD`: chips, metrics with trends, a sparkline, a headline, a list
+  with symbols, progress and a table drew in a real chat. Kinds and `hermit_card_kind` are covered by the
+  plugin tests (save, preview, fill, mine before shared, refusals); not yet run by a live bot, which needs a
+  bridge publish.
+- Card kinds live on 0.37.0, in Family's Bot Chat: the bot saved `grocery-run` with real bindings and an `each`
+  list, its preview showed, and a later card filled from it. Card calls live: a card with a button calling a
+  made-up `mcp__hermit_test__ping`, tapped as the app sends it, was caught by the plugin, found in the history,
+  sent to Hermes's registry ("Unknown tool"), and ended the turn with no model call. That run found that the
+  app's end marker hid the call line, fixed in 0.37.1. On 0.37.1, with the owner's OK to test outside Family: in a separate,
+  then archived, Chief of Staff session, a button calling the real `mcp__notion__notion_search`, tapped as the
+  app sends it (end marker included), ran in Notion in about 3 seconds with no model turn. The search's results
+  aren't shown on the card yet (that's phase 3's `bind`).
+  app's end marker hid the call line, fixed in 0.37.1. A real connector call isn't tried yet: Family's Wispr
+  Flow is configured but not connected, and test messages stay in Family.
+- Card inputs in the simulator: text, number, choice, date and toggle drew natively, and the confirmation for
+  a calling button listed the values entered ("title: Client dinner"). Not confirmed, so nothing was created.
+  Plugin tests cover filling the call from inputs and showing a result. Live once 0.38.0 is published.
+- Settings → Card designs in the simulator, against this tree's bridge on 8660: Family's `grocery-run` listed,
+  and its switch turned the design off and on in its file. Its preview wasn't shown, since it was saved before
+  previews were kept (0.39.0 saves them).
+- Cards that update in place: app tests cover a newer card with the same `id` taking the older one's place
+  (same row, new state) when a chat loads and while it follows the transcript; plugin tests cover the id rules.
+  Not yet sent by a live bot.
+- First card designs saved on 2026-11-14 by running the plugin's `hermit_card_kind` locally for each bot:
+  morning-brief (Chief of Staff), deal-update and pipeline-dashboard (Sales Lead), research-brief (Product
+  Management), deploy and ci-spend (DevOps), cash-snapshot (CFO), workout (Fitness), weekend-plan (Family),
+  controls (Compliance), and activities-due shared by every bot. Previews checked in the simulator. Bots learn
+  about them from 0.40.0, and deal-update's inputs need 0.38.0 or later on the Mac.
+- Live on 0.40.0 in Family's Bot Chat: asked only "what's on this weekend", the bot used its saved
+  weekend-plan design with real events, unprompted. A card sent with `id: trip-prep`, then updated twice with
+  the same id, showed in the app as one card in its first place with the latest state. The bot first dropped
+  `id` from a stale tool description; 0.40.1's guidance tells bots to look the tool up again.
+- New Design in the simulator against the live 0.40.1 bridge: Card designs listed every bot's designs, and
+  New Design opened Family's chat with "Make me a card design for my sales pipeline…" waiting unsent. The
+  `card-designs` skill and reading a design back are in 0.41.0; no bot has used them live yet.
+- Tidings tips in the simulator against the live Mac: two tips above the real cards, and Remind Me Later took
+  one away at once. Default-on was checked in the bridge tests; the live Mac already had Tidings on.
+- Terminal approval against a test bridge with scratch state: a device was refused until it allowed itself as
+  the first, a newly paired device couldn't allow itself or open the terminal, and opening a session logged
+  and announced the device's name. The Devices switches and Ask for Face ID built, but weren't tapped through:
+  the simulator has no device key and no Face ID enrolled.
+- Touch in herdr, in the simulator against a test herdr session: a tap opened herdr's switch panel and closed
+  it, and a swipe scrolled a pane back through its history. Not tried on the phone.
+- Attach Image in the simulator, against a test bridge: a photo from the library reached the Mac's clipboard
+  as a 120×120 PNG and Ctrl+V went to the session. Claude Code taking it as an attachment wasn't tried.
+- herdr in the simulator, against a test bridge and a herdr test session: the connection opens herdr, its tab
+  bar and switch panel draw, and a kitty image drawn in a herdr pane shows. Agent counts were read from the
+  live herdr by the bridge (8 agents), but not seen on a card, since the test session had no agents.
+- Terminal in the simulator, against this branch's bridge on a spare port with scratch state: a connection
+  saved from the form, a shell on the Mac with typing and output, the key bar, closing the sheet, and the
+  session coming back with its whole screen after the app relaunched. tmux attaching and outliving a closed
+  client was checked against the bridge directly. SSH and Mosh to another machine, the phone, the Mac app's
+  keyboard, and a device key weren't tested (the simulator used a debug switch in place of a device key).
+- Archiving through Hermes, checked against the live Mac: an archived session leaves the session list, the
+  bridge lists it, and unarchiving brings it back. The archive swipes and the Archived section built, but
+  weren't tapped through in the simulator.
+- Search against this branch's bridge on a spare port, signed in as Chief of Staff: results show where they
+  were said, a result 1,280 messages back opens at that message, and one from another session opens that
+  session. Not yet on the phone, and the live bridge needs publishing first.
+- Session pills in Family against the live Mac: turning them on, opening a Telegram session, going back
+  to the Bot Chat, and New. Sending in a picked session, archiving, and a notification tap that returns
+  to the Bot Chat are untested, and so is anything on the phone. Archiving a pill worked in the simulator.
+  Centering a short row of pills hasn't been checked yet: Family's row is too long to fit. The More list
+  and the top of a short chat clearing the pills were checked in the simulator.
+- Editable mail cards and Google link icons
+- Mail routes: dry run, account list, and rejection of bad input
+- Inbox: pinned grid, counts, swipes and the caught-up hermit
+- Waiting on You: every bot's cards in one view, answering there, and clearing a card the chat can't show
+- Auto links for Linear, GitHub and addresses (live Family chat in the simulator)
+- Calendar and Reminders cards, and the calendar choice screens (simulator calendars)
+- Messages compose and thread cards (simulators can't send texts)
+- The waiting-card rule, tray and jump, against Chief of Staff's real card
+- Growth lines, memory peek, achievements and helper timelines, against live data
+- Connectors list and starting Wispr Flow's sign-in, without finishing it
+- Search, 0.07 seconds for 40 hits across all bots
+- iPad split view on an iPad Pro simulator
+- A notification tap no longer crashing (simulated push)
+- Tidings settings: kinds, instructions, buttons, schedule and feedback, against a bridge run by hand
+- Tidings: Open Calendar showing the event itself, Open Maps, and the tiers of button names when a row is tight
+- Tidings: a closed card staying closed under a new key and a reworded title (bridge tests and a scratch run)
+- The Tidings eval script, on the live log and on made-up answers
+- Meeting invitation cards: editing, asking for a missing address, and Send against a bridge whose `gog`
+  was replaced. No real invitation has gone out.
+- File links from a chat, the Waiting view and Tidings
+- The demo, walked in the simulator: Home with its summary strip, three chats, a streamed reply, Tidings,
+  Waiting on You, a profile, Routines and Settings. Its other screens (Tools and skills, Connectors, Usage,
+  Achievements, Connection, model picker, mini apps, bot files, search) pass their decoding tests but
+  weren't looked at.
+- The inbox summary: a real one written from the Family and Sysadmin chats in four seconds, the strip
+  collapsed and open, and its settings saving to a bridge run by hand
+- Where we left off: a real summary of the Family chat written by the live Tidings bot in five seconds,
+  the card, expanding it, and play with the device's voice and the Mac's Kokoro voice (playback state
+  only, since nobody can hear a simulator from here). The OpenAI voice has never run: no API key is saved.
+- Calls on the Mac (bridge 0.34.0): the whole pipeline against the real oMLX models through a
+  bridge on a spare port, with the caller's audio made by Hermes's voice. A turn takes 0.49 to 0.89 s on
+  the bridge, and the greeting 1.9 s. In the simulator, Settings lists the services and models, and a call
+  connected and the Mac greeted from Family's chat. No one could talk to it, since this Mac has no
+  microphone. 30 single requests to the 4B model were all handed over or answered correctly.
+- Text size at all four settings, on Home, chat, Settings and Tidings
+- The end of a streamed reply: one step, no blank frame, measured by recording the simulator's frames
+- Polling: Home and an open chat no longer redrawn by an inbox poll that changed nothing
+
+- Linux, in a Docker box (Ubuntu 24.04, arm64, Hermes 0.23.1): install through `hermes plugins install`,
+  setup, the bridge as a systemd user service, about 25 routes called as the app would, faces, the
+  plugin update path, and the bridge's 270 tests. The app in a simulator paired with the box through its
+  proxy: Home listed its bot, Integrations said "your server" and left out Messages and Notes. Not tested:
+  a real VPS, Tailscale on Linux, pairing by code, x86, push from Linux, or a bot answering there (the box
+  has no model sign-in).
+
+- Device keys, in the Linux box through its proxy: enrolling with a profile key, reaching Hermes's API
+  through the bridge, listing, refusing profile keys once only device keys are allowed, and an address
+  shut out after 21 wrong keys. The app in a simulator against the box: given its own key from Settings,
+  then run with only that key (Hermes connected, live updates on), then Only these devices switched on and
+  the shared key refused. Not tested: pairing by code with a device key, the share extension with one,
+  a real phone, or streaming a reply through the bridge (the box has no model sign-in).
+
+- The inbox's plugin update notice and its one Tidings offer, against a bridge run by hand with Tidings off:
+  the notice with a made-up version, Update asking before it restarts anything, its close button, the offer,
+  Set Up opening Tidings' settings, the offer staying gone after a relaunch, and the Tidings button opening
+  settings while it's off. Update and Restart itself wasn't pressed, and no real newer plugin was published
+  to raise the notice.
+
+- Chat, first speed pass: the line about work elsewhere moved out of the chat screen, the transcript no
+  longer walks its rows when nothing changed, and messages and calls are fetched together. In the simulator
+  on the live Family chat a reply streamed and took its place, the line about work elsewhere showed after
+  it, and typing behaved. Nothing was timed, so whether it's smoother is for a real phone to say.
+
+- Chat, second speed pass: a finished reply is parsed and laid out before it reaches the transcript, only a
+  reply that folds under its card is a row of its own kind, and the working line's shimmer is a sliding mask.
+  In the simulator on the live Family chat a reply streamed and took its place, the shimmer looked as it
+  did, and a reply after a card drew as an ordinary bubble with its file link. A folded reply wasn't found
+  in that chat to look at. Nothing was timed.
+
+- The end of a streamed reply, again: the jump is back in view and gone. Recording the simulator on main
+  showed the reply leaving the screen for a frame and sliding back over 0.4 seconds whenever the reply was
+  taller than a few lines, which #136 hadn't cured. The row that held the streamed reply reported its old
+  height once more as the finished one arrived. With that refused, the bubble's bottom edge holds within a
+  point through the swap, measured frame by frame on a reply with a heading and a list.
+- Chat, third speed pass: a streaming reply's finished blocks aren't built again for each word, and list
+  items and headings count as finished when their line ends. Fed a few letters at a time, five replies
+  ended as the same blocks as parsing them whole (unit tests), and a list streamed in the simulator.
+
+- Cards and other rows drawn by SwiftUI holding their height while scrolling. Logging every height
+  correction on a scroll up and down Family's chat in the simulator: before, one card was re-measured eight
+  times between 692 and 754 points and a time row between 29 and 91; after, each row is measured once. The
+  bottom of the chat, a card under the header and the keyboard coming up looked right afterwards.
+
+- The keyboard pushing the messages up when the chat is scrolled back. At the end of the chat it already
+  did. Scrolled up, the keyboard rose over the text. Recorded in the simulator: the gap between a bubble
+  and the composer holds at 215 points in every frame as the keyboard rises.
+
+- The Call Bot shortcut's hand-off, in the simulator with a launch setting standing in for Siri
+  (`HERMES_SHORTCUT_CALL=<profile>`): from a cold start the bot's chat opened and the call connected and
+  said Listening. Before a fix found on the way, a shortcut that started the app never opened its chat,
+  which would have been true of Open Bot and Ask Bot too. Not tested: Siri or the Shortcuts app running
+  it, a Home Screen shortcut, a locked phone, and CallKit's own screen, all of which need the real phone.
+
+- Text size at Largest after pills and segmented pickers began following it: Settings and Tidings in the
+  demo. The segments' text and the pills grew, and nothing overlapped. Other screens weren't looked at.
+- Bridge 0.33.4's push clean-up, log times and Tidings take-back: bridge tests only (291 pass). Nothing
+  ran against Apple or the live Mac.
+
+- A card's field with the keyboard up, on a mail card shown with `HERMES_CARD` in the demo's Family chat:
+  the composer, waiting tray and Dictate step aside while the field has the keyboard and come back when it
+  goes, and tapping To with the chat scrolled back brings the card up so To sits under the header and Send
+  above the keyboard. Before, the tray and composer covered everything below To. Send wasn't tapped.
+  Invitation and Messages cards use the same path and weren't looked at.
+- Tidings' buttons at all four text sizes in the demo: "Book the transfer" with Calendar and Maps shows
+  their icons alone at Small, puts them on a line under it at Default and Large, and nothing is cut off.
+- A reload after a reply asking for only the newest 60 rows (about 75 KB instead of 930 KB for Family),
+  on the live Family chat in the simulator: the reply streamed and took its place, and the bottom of the
+  bubble moved 2 pixels (under a point) at the swap. Joining the newest rows to the saved ones is covered
+  by unit tests. Only the inbox's changed rows reloading, and Bot Chats looked up every five minutes,
+  weren't watched or counted.
+- A call's conversation model through Hermes itself (0.34.1), on six turns of one call with no audio:
+  `claude-sonnet-5-5` took 0.8 to 2.3 s a turn against the local Qwen 4B's 0.2 to 0.7 s, handed over what
+  needed the bot, and spoke the updates and the result. No call has been placed with an online model.
+- The Voice settings' Speech card and longer model list (#170): never looked at on a screen. Against this
+  Mac's settings the bridge reports `local-parakeet · parakeet-tdt-0.6b-v3` and `local-kokoro · af_heart`.
+- Dictation engines (0.34.2), with no microphone on this Mac. They then heard nothing on the phone until the
+  pause finder was fixed, so read this as what passed without a microphone:
+  - Mac: `POST /dictation` on a spare-port bridge with generated speech, against the live Parakeet setup:
+    0.11 to 0.15 s per stretch on the Mac (1.5 to 8 s of speech), 0.13 to 0.17 s round trip on the Mac
+    itself, word for word. Refusals, the switch, device keys, the minute cap and the audio being deleted are
+    bridge tests.
+  - In the simulator, with `HERMES_DICTATION_FILE` playing a 23-second recording with three pauses through
+    the real listener: the three stretches landed in order in the composer through that bridge, typing
+    mid-dictation kept the typed words with the next stretch after them, Stop mid-sentence wrote out the
+    part said so far, and with the bridge unreachable dictation stopped with "Can't reach your Mac, so
+    dictation stopped." The same recording through Whisper Base, downloaded from the Dictation settings
+    (progress, then In use), also landed in order.
+  - Whisper downloads, setup, transcription and delete in `WhisperLiveTests`. In the simulator (CPU only,
+    not a phone): Base 0.3 to 0.7 s a stretch, Small 1.0 to 1.8 s, Large v3 Turbo 4.6 to 6.4 s; downloads
+    took 12 to 25 s each here. In the Mac app (Mac Catalyst, this Mac mini): Base 0.05 to 0.12 s, Large v3
+    Turbo 0.55 to 0.87 s, so Whisper is offered on the Mac too. Every model got every word of the test
+    sentences; they differ only in "9" or "9:00" and "two" or "2".
+
+## Not tested yet
+
+- Dictation on the phone beyond one quiet room: a noisy room, Whisper Small and Large v3 Turbo, memory,
+  heat and battery, a download interrupted by leaving the app, and dictation during or around a call.
+- Calls on "Hermes on your Mac" with AirPods or a route change mid-call (the listener restarts its engine,
+  seen only at the start of a call), the typing sound under voice processing, an iPad, and the Mac app and
+  the simulator, where the voice still isn't heard over and listening pauses while it speaks.
+- The fix for the false "that didn't work" has no test of its own: it was seen gone on the owner's calls.
+- A ChatGPT call since the call code was split into swappable voices (#169). Same code, moved, and no call
+  placed on it since.
+- The Notes and Read messages switches holding now that the Mac runs 0.33.5 or later. Flip Notes off and
+  on once in the app so the Mac records it.
+
+- The Mac's lock cover staying away while the window is only inactive, which needs the Mac app and the
+  owner's Face ID or password setting.
+- A bare file name staying plain text on a screen that doesn't know its bot. It builds, and wasn't looked at.
+- A device with Calendar switched off under Integrations taking its events back from Tidings, on a real
+  pair of devices.
+
+- The end-of-reply jump on a real phone. Its cause was found and fixed in the simulator (see above), and
+  the phone hasn't been watched since.
+- Scrolling stats on the phone since the stability pass. No chat session has been logged by Hermit Dev on
+  the current build, so there are no before-and-after numbers.
+- A real meeting invitation sent from a card
+- The inbox summary on a real phone, and over a day of real use: how often it rewrites, and whether the
+  line is worth reading
+- Where we left off on a real phone, and how it sounds in either voice
+- ChatGPT's voice reading a summary. In the simulator the short call connects and takes the text, but this
+  Mac has no microphone, the service gets no sound, and it never speaks. Only a real phone can show it.
+- Tidings learning from thumbs over more than a handful of ratings, and a prompt change judged with
+  `--replay` and `--holdout`
+- A real email sent from a card, and a reply staying in its thread
+- Allow and Deny, question choices and Reply from a locked phone's notification
+- Routine pushes, starting with Chief of Staff's 7:00 AM brief
+- Finishing a connector sign-in, and adding a built-in connector
+- Call transcripts from a new call, saved and shown on another device
+- The speaker button on a real call, and switching back to AirPods
+- The Dynamic Island's compact view after the small-face fix
+- Google links opening the Gmail, Calendar and Docs apps, and the right Gmail account
+- Notes with its switch on
+- Calls on an OpenAI API key, and that service's voices
+- Any call on the Mac's or Apple's service with a real voice: where a sentence is judged to end, the
+  0.8-second wait, tap to interrupt, whether the call ever hears itself or the typing sound, the speaker
+  and AirPods, and how the whole turn feels. This Mac has no microphone, so only the phone can show them.
+- Apple's service at all: its on-device model, the delegate tool and SpeechAnalyzer have only been built
+  and unit-tested with a stand-in brain. The simulator reports the model available but not
+  `SpeechTranscriber`, so Settings greys the service out there.
+- GPT-Live calls since the voice was made swappable. The code path is the same, moved into `LiveVoice`,
+  but no call has been placed on it since.
+- The Mac app updating itself in place to the next release
+- Mac keyboard shortcuts, which need the owner's hands
+- Dark and tinted Home Screen icons
+- Notifications on the Mac
+- The inbox widget and the Open Bot, Ask Bot and Call Bot shortcuts on a real phone
+
+## Known issues
+
+- Notes or Read messages switching themselves off: fixed in bridge 0.33.5, which the Mac now runs, and in
+  Hermit Dev. The TestFlight and Mac copies (build 21) still send all their switches, and the bridge now
+  ignores what they only repeat. Bridge tests only; the owner hasn't confirmed Notes stays on.
+- Hermes has marked `ollama-cloud` unhealthy for a payment or credit error (seen 2026-11-12), and answers
+  for `glm-5.3-flash` came from a fallback without saying so. Seven bots are set to that model. The
+  owner's to check; nothing in Hermit is wrong.
+- A session started outside `~/Developer/hermit` doesn't load the repo's permission rules, and auto mode
+  then refuses `gh pr merge` as merging without review. Start in the repo, and keep the merge a command
+  of its own.
+- The chat's waiting tray cuts off its third button, as Tidings' row did before #168. At Large and Largest
+  text, Tidings' footer shortens "Chat about this" and long bot names.
+- A chat older than the Mac's newest 500 messages can't be reached in the app.
+
+- Four of the seven registered devices were refused on every push. The Mac's bridge now removes one after
+  three refusals in a row. Not checked since: read `devices.json` and the log's push lines.
+- An unexplained shift of about a point in the chat roughly 14 seconds after a reply, seen once in a
+  simulator recording. Two more recordings on 2026-11-11, of the 40 and 55 seconds after a reply, showed
+  nothing in the chat move, only the clock. Left until it's seen again.
+- The growing block of a streaming reply is still laid out again on every tick. Laying out a paragraph of
+  200 to 2,400 letters takes 0.2 to 0.6 ms on this Mac, against a frame of 8 to 16, so it was left alone.
+- Opening a chat for the first time since launch still downloads its whole transcript (the Mac's newest
+  500 rows, about 930 KB for Family). Later reloads ask for the newest 60.
+- Mail cards send plain text only, with no attachments, HTML or signature.
+- The owner's personal Gmail isn't signed in to `gog`, so it can't be chosen as From.
+- `devices.json` still holds two registrations for one install from before 0.33.4. The older one goes
+  when Apple refuses it, or when that copy of the app next registers.
+- Something started a second copy of the bridge with Hermes' runtime Python, which lacks `jwt`, and it
+  failed 12 times on 2026-11-07. It stopped by itself, and the source wasn't found.
+- Chief of Staff's main memory is over its limit (106%), and Family's is near full.
+- Family's morning briefing goes to its Telegram group, not its Bot Chat, so it never reaches Hermit.
+- Old imported copies of some Bot Chats sit in other profiles' databases (Agitator and default). The bridge
+  prefers the copy titled Bot Chat, so they're harmless, but they could be cleaned up.
+- The Mac mini runs other projects' test suites, and under heavy load the simulator and the bridge both
+  slow down. Check the load before blaming the app for rough streaming or scrolling.
+
+## Backlog
+
+- Plugin updates: have the release script refuse to ship when main's bridge differs from the published
+  one, and have the app say which plugin version it needs. Then an opt-in for the computer to update itself
+- Calls: start one from a locked phone, and support Siri's own "Call Family in Hermit"
+- Cards: remember measured heights between launches, so a card isn't guessed at 300 points on first sight
+- Scroll stats: cover streaming, the swap at the end of a reply and the keyboard, and get a phone baseline
+- Linux: a fence for mini app servers, per-device keys and rate limits before recommending a public
+  address, and setup offering Cloudflare Tunnel or a Caddy address beside Tailscale
+- Tidings: a different rule for a card marked done than for one dismissed
+- Tidings: Call or Message a person from a card, and open a draft in Mail
+- Reschedule or cancel a sent invitation from its card
+- Streaming: lay out only the new text each tick
+- Load a long transcript in pages
+- Pin or save messages
+- Bots calling you for urgent approvals, through PushKit
+- Focus filters, such as Work showing only work bots
+- Voice preview in the voice pickers
+- Group chat upgrades: streaming, attachments and cards
+- An approval menu on mail cards: Allow recipient, Needs approval, Disable drafts
+- Bot configuration design, which still has three unanswered questions
+- A Mac build in CI

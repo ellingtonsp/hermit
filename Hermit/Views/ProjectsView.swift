@@ -1,0 +1,423 @@
+import SwiftUI
+
+/// Your projects, in the order you work on them: Focus first, in your order, then Active, then Quiet and
+/// Archived folded away. Swipe or long-press to shape one; tap it for everything about it.
+struct ProjectsView: View {
+    @Environment(AppStore.self) private var store
+    /// Set in a wide window, where a page opens beside the list instead of over it.
+    @Environment(\.openPage) private var openPage
+    /// The last list, so Projects shows at once when you come back to it, then updates.
+    @State private var list: ProjectList? = PageCache.value(PageCache.projects)
+    @State private var problem: String?
+    @State private var opened: String?
+    @State private var showQuiet = false
+    @State private var showArchived = false
+    @State private var naming: Naming?
+    @State private var newName = ""
+    @State private var forgetting: ProjectList.Project?
+    @State private var openedArea: String?
+    @State private var newArea = false
+    @State private var showLoose = false
+
+    private var areas: [Area] { list?.areas ?? [] }
+    /// Every area, with the ones that have nothing in them yet last, so a new one shows the moment it's made.
+    private var shownAreas: [Area] { areas.filter { !$0.isEmpty } + areas.filter(\.isEmpty) }
+    /// An area just made, opened once its editor has closed.
+    @State private var madeArea: String?
+
+    /// A name being typed: a new project, a new name for one, or the project to merge one into.
+    private enum Naming: Identifiable {
+        case create, rename(ProjectList.Project), merge(ProjectList.Project)
+        var id: String {
+            switch self {
+            case .create: "create"
+            case .rename(let p): "rename-\(p.slug)"
+            case .merge(let p): "merge-\(p.slug)"
+            }
+        }
+    }
+
+    private func projects(_ state: String) -> [ProjectList.Project] { (list?.projects ?? []).filter { $0.state == state } }
+
+    var body: some View {
+        List {
+            if list == nil, problem == nil {
+                ProgressView().frame(maxWidth: .infinity).padding(.top, 60).listRowBackground(Color.clear)
+            }
+            if let problem {
+                // Over a list kept from last time, a failed refresh is a small note, not the page.
+                Text(problem).font(list == nil ? nil : .system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                    .listRowBackground(Color.clear)
+            }
+            if let list, list.projects.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "circle.hexagongrid").font(.system(size: scaled(30))).foregroundStyle(Theme.tertiary)
+                    Text("No projects yet").foregroundStyle(Theme.secondary)
+                    Text("They appear as bots label their cards, or start one yourself.")
+                        .font(.system(size: scaled(14))).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity).padding(.top, 50).listRowBackground(Color.clear)
+            }
+            if list?.sorting == true {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Sorting older cards into projects").foregroundStyle(Theme.secondary)
+                }
+                .font(.system(size: scaled(14)))
+                .listRowBackground(Color.clear)
+            }
+            if areas.isEmpty {
+                section("Focus", projects("focus"))
+                section("Active", projects("active"))
+                folded("Quiet", projects("quiet"), open: $showQuiet)
+            } else {
+                areasHome
+            }
+            folded("Archived", projects("archived"), open: $showArchived)
+            Button {
+                newArea = true
+            } label: {
+                Label(areas.isEmpty ? "Sort projects into areas" : "New area", systemImage: "square.stack.3d.up")
+                    .foregroundStyle(Theme.secondary)
+            }
+            .listRowBackground(Color.clear)
+            Button {
+                newName = ""
+                naming = .create
+            } label: {
+                Label("New project", systemImage: "plus").foregroundStyle(Theme.secondary)
+            }
+            .listRowBackground(Color.clear)
+            Button {
+                Haptics.tap()
+                sort()
+            } label: {
+                Label("Sort older cards into projects", systemImage: "wand.and.stars").foregroundStyle(Theme.secondary)
+            }
+            .disabled(list?.sorting == true)
+            .listRowBackground(Color.clear)
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .refreshable { await load() }
+        .task { await load() }
+        // While the Mac sorts cards, the list fills in as it goes.
+        .task(id: list?.sorting == true) {
+            guard list?.sorting == true else { return }
+            while !Task.isCancelled, list?.sorting == true {
+                try? await Task.sleep(for: .seconds(4))
+                await load()
+            }
+        }
+        .sheet(item: Binding(get: { openedArea.map { Opened(name: $0) } }, set: { openedArea = $0?.name })) { item in
+            AreaView(name: item.name).environment(store).followsCall(always: true)
+                .onDisappear { Task { await load() } }
+        }
+        .sheet(isPresented: $newArea, onDismiss: {
+            if let made = madeArea {
+                madeArea = nil
+                if let openPage { openPage(.area(made)) } else { openedArea = made }
+            }
+        }) {
+            AreaEditor(area: nil) { made in
+                madeArea = made
+                Task { await load() }
+            }
+            .environment(store)
+        }
+        .sheet(item: Binding(get: { opened.map { Opened(name: $0) } }, set: { opened = $0?.name })) { item in
+            SubjectView(name: item.name).environment(store).followsCall(always: true)
+                .onDisappear { Task { await load() } }
+        }
+        .alert(title(naming), isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Cancel", role: .cancel) { naming = nil }
+            Button(naming.map(action) ?? "OK") { commitName() }
+        }
+        .confirmationDialog("Forget \(forgetting?.name ?? "this project")?", isPresented: Binding(
+            get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible) {
+            Button("Forget", role: .destructive) {
+                if let project = forgetting { change(project.name, .forget) }
+            }
+        } message: {
+            Text("Its cards stay in their chats. They just stop being gathered here.")
+        }
+    }
+
+    private struct Opened: Identifiable { let name: String; var id: String { name } }
+
+    /// What bots suggest, then each area with its pulse, then projects in no area.
+    @ViewBuilder private var areasHome: some View {
+        if let suggestions = list?.suggestions, !suggestions.isEmpty {
+            Section("Suggestions") {
+                ForEach(suggestions) { suggestion in
+                    SuggestionCard(suggestion: suggestion, areas: areas, projects: list?.projects ?? []) { accept, rename, area, into in
+                        answer(suggestion, accept: accept, rename: rename, area: area, into: into)
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+                }
+            }
+        }
+        if !shownAreas.isEmpty {
+            Section {
+                ForEach(shownAreas) { area in
+                    Button {
+                        Haptics.tap()
+                        if let openPage { openPage(.area(area.name)) } else { openedArea = area.name }
+                    } label: { AreaRow(area: area) }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                HelpHeader(text: "Areas", help: Help.areas)
+            }
+        }
+        let loose = (list?.projects ?? []).filter { $0.area == nil && $0.state != "archived" }
+        folded("Not in an area", loose, open: $showLoose)
+    }
+
+    private func answer(_ suggestion: Suggestion, accept: Bool, rename: String?, area: String?, into: String?) {
+        Haptics.step()
+        guard let api = store.bridgeAPI else { return }
+        Task {
+            do {
+                let updated = try await api.answer(suggestion, accept: accept, rename: rename, area: area, into: into)
+                withAnimation(.snappy) { list = updated }
+            } catch {
+                problem = AppStore.friendly(error)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, _ items: [ProjectList.Project]) -> some View {
+        if !items.isEmpty {
+            Section(title) {
+                ForEach(items, id: \.slug) { project in row(project) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func folded(_ title: String, _ items: [ProjectList.Project], open: Binding<Bool>) -> some View {
+        if !items.isEmpty {
+            Section {
+                Button {
+                    withAnimation(.snappy) { open.wrappedValue.toggle() }
+                } label: {
+                    HStack {
+                        Text(title)
+                        Text("\(items.count)").foregroundStyle(Theme.tertiary)
+                        Spacer()
+                        Image(systemName: open.wrappedValue ? "chevron.up" : "chevron.down")
+                            .font(.system(size: scaled(13), weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.secondary)
+                }
+                if open.wrappedValue { ForEach(items, id: \.slug) { project in row(project) } }
+            }
+        }
+    }
+
+    private func row(_ project: ProjectList.Project) -> some View {
+        Button {
+            Haptics.tap()
+            if let openPage { openPage(.project(project.name)) } else { opened = project.name }
+        } label: {
+            HStack(spacing: 12) {
+                faces(project)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(project.name).font(.system(size: scaled(16), weight: .medium))
+                    // What's happening: what waits on you, else the latest card.
+                    if let next = project.next {
+                        Text(Self.trimmed(next.title, of: project.name)).font(.system(size: scaled(14))).foregroundStyle(Theme.primary).lineLimit(2)
+                    } else if let latest = project.latest {
+                        Text(Self.trimmed(latest.title, of: project.name)).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary).lineLimit(2)
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(project.apps ?? [], id: \.self) { app in
+                            AppTile(app: Self.appName(app), url: nil, size: 16)
+                        }
+                        Text(detail(project)).font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if project.waiting > 0 {
+                    Text("\(project.waiting)")
+                        .font(.system(size: scaled(13), weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Theme.danger, in: Capsule())
+                        .accessibilityLabel("\(project.waiting) waiting on you")
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .leading) {
+            if project.state == "focus" {
+                Button("Unfocus", systemImage: "star.slash") { change(project.name, .state("active")) }.tint(.gray)
+            } else {
+                Button("Focus", systemImage: "star.fill") { change(project.name, .state("focus")) }.tint(.yellow)
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            if project.state == "archived" {
+                Button("Restore", systemImage: "tray.and.arrow.up") { change(project.name, .state("active")) }.tint(.blue)
+            } else {
+                Button("Archive", systemImage: "archivebox") { change(project.name, .state("archived")) }.tint(.indigo)
+                Button("Quiet", systemImage: "moon") { change(project.name, .state("quiet")) }.tint(.gray)
+            }
+        }
+        .contextMenu { menu(project) }
+    }
+
+    @ViewBuilder
+    private func menu(_ project: ProjectList.Project) -> some View {
+        ForEach([("focus", "Focus", "star"), ("active", "Active", "circle"), ("quiet", "Quiet", "moon"),
+                 ("archived", "Archive", "archivebox")], id: \.0) { state, title, icon in
+            if project.state != state {
+                Button(title, systemImage: icon) { change(project.name, .state(state)) }
+            }
+        }
+        if project.state == "focus" {
+            let focus = projects("focus").map(\.name)
+            if let index = focus.firstIndex(of: project.name) {
+                if index > 0 {
+                    Button("Move up", systemImage: "arrow.up") { reorder(focus, from: index, to: index - 1) }
+                }
+                if index < focus.count - 1 {
+                    Button("Move down", systemImage: "arrow.down") { reorder(focus, from: index, to: index + 1) }
+                }
+            }
+        }
+        if !areas.isEmpty {
+            Menu("Area", systemImage: "square.stack.3d.up") {
+                ForEach(areas) { area in
+                    Button { change(project.name, .area(area.slug)) } label: {
+                        if project.area == area.slug { Label(area.name, systemImage: "checkmark") } else { Text(area.name) }
+                    }
+                }
+                if project.area != nil { Button("No area") { change(project.name, .area(nil)) } }
+            }
+        }
+        Divider()
+        Button("Rename", systemImage: "pencil") {
+            newName = project.name
+            naming = .rename(project)
+        }
+        Button("Merge into…", systemImage: "arrow.triangle.merge") {
+            newName = ""
+            naming = .merge(project)
+        }
+        Button("Forget", systemImage: "trash", role: .destructive) { forgetting = project }
+    }
+
+    /// "Acme deal: what's next?" reads as "What's next?" under the name it repeats.
+    static func trimmed(_ title: String, of name: String) -> String {
+        guard title.lowercased().hasPrefix(name.lowercased()) else { return title }
+        let rest = title.dropFirst(name.count).drop { $0 == ":" || $0 == " " || $0 == "-" || $0 == "—" }
+        guard let first = rest.first else { return title }
+        return first.uppercased() + rest.dropFirst()
+    }
+
+    static func appName(_ kind: String) -> String {
+        if kind.hasPrefix("mcp:") { return ProjectList.Connector.title(kind) }
+        return SubjectPage.apps.first { $0.kind == kind }?.name ?? kind.capitalized
+    }
+
+    private func detail(_ project: ProjectList.Project) -> String {
+        var parts: [String] = []
+        if project.cards > 0 { parts.append("\(project.cards) card\(project.cards == 1 ? "" : "s")") }
+        if project.tasks > 0 { parts.append("\(project.tasks) task\(project.tasks == 1 ? "" : "s")") }
+        if project.at > 0 { parts.append(project.date.formatted(.relative(presentation: .named))) }
+        return parts.isEmpty ? "Nothing yet" : parts.joined(separator: " · ")
+    }
+
+    private func faces(_ project: ProjectList.Project) -> some View {
+        let bots = project.bots.compactMap { profile in store.bots.first { $0.profile == profile } }.prefix(3)
+        return ZStack(alignment: .leading) {
+            if bots.isEmpty {
+                Image(systemName: "circle.hexagongrid").foregroundStyle(Theme.secondary)
+                    .frame(width: 34, height: 34).background(Theme.fill, in: Circle())
+            }
+            ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in
+                BotFace(bot: bot, size: 30).offset(x: CGFloat(index) * 12)
+            }
+        }
+        .frame(width: 34 + CGFloat(max(0, bots.count - 1)) * 12, alignment: .leading)
+    }
+
+    private func title(_ naming: Naming?) -> String {
+        switch naming {
+        case .create: "New project"
+        case .rename: "Rename project"
+        case .merge(let project): "Merge \(project.name) into"
+        case nil: ""
+        }
+    }
+
+    private func action(_ naming: Naming) -> String {
+        switch naming {
+        case .create: "Create"
+        case .rename: "Rename"
+        case .merge: "Merge"
+        }
+    }
+
+    private func commitName() {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        defer { naming = nil }
+        guard !name.isEmpty, let naming else { return }
+        switch naming {
+        case .create: change(name, .create)
+        case .rename(let project): change(project.name, .rename(name))
+        case .merge(let project): change(project.name, .merge(into: name))
+        }
+    }
+
+    private func reorder(_ names: [String], from: Int, to: Int) {
+        var names = names
+        names.swapAt(from, to)
+        change(names[to], .order(names))
+    }
+
+    private func change(_ name: String, _ change: ProjectChange) {
+        Haptics.step()
+        guard let api = store.bridgeAPI else { return }
+        Task {
+            do {
+                let updated = try await api.changeProject(name, change)
+                withAnimation(.snappy) { list = updated }
+            } catch {
+                problem = "Couldn't change \(name). " + AppStore.friendly(error)
+            }
+        }
+    }
+
+    private func sort() {
+        guard let api = store.bridgeAPI else { return }
+        Task {
+            do {
+                let updated = try await api.sortProjects()
+                withAnimation(.snappy) { list = updated }
+            } catch {
+                problem = "Couldn't start sorting. " + AppStore.friendly(error)
+            }
+        }
+    }
+
+    private func load() async {
+        guard let api = store.bridgeAPI else {
+            problem = "Connect to your \(Host.name) to see your projects."
+            return
+        }
+        do {
+            let loaded = try await api.projects()
+            withAnimation(.snappy) { list = loaded }
+            problem = nil
+        } catch {
+            problem = "Couldn't load your projects. " + AppStore.friendly(error)
+        }
+    }
+}

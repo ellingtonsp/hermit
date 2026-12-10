@@ -1,0 +1,169 @@
+import SwiftUI
+
+// Settings cards that gather a few switches by what they're about: bots, cards, features and voice. Each keeps
+// its own switches and tells the Mac when one it enforces changes.
+
+/// Who your bots are and what they can reach.
+struct BotsSettingsCard: View {
+    let model: String?
+    let enabledTools: Int?
+    let onModel: () -> Void
+    let onPair: () -> Void
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        SettingsCard {
+            NavigationLink {
+                ModelPickerView(scope: .global, current: model) { onModel() }
+            } label: {
+                SettingsRow(title: "Default model", value: model)
+            }
+            CardDivider()
+            Button(action: onPair) {
+                SettingsRow(title: "Pair more bots", subtitle: store.pairedProfiles.count == 1 ? "1 bot paired" : "\(store.pairedProfiles.count) bots paired")
+            }
+            CardDivider()
+            NavigationLink { ConnectorsView() } label: {
+                SettingsRow(title: "Connectors", subtitle: "Sign in to Notion, Linear and your own")
+            }
+            CardDivider()
+            NavigationLink { ConnectAppsView() } label: {
+                SettingsRow(title: "Tools and skills", subtitle: "What your bots can use and have learned",
+                            value: enabledTools.map(String.init))
+            }
+        }
+    }
+}
+
+/// How cards look, and what their buttons may do.
+struct CardsSettingsCard: View {
+    @AppStorage(Integrations.cardHelpers) private var cardHelpers = true
+    @AppStorage(Integrations.cardActions) private var cardActions = false
+    @AppStorage(Integrations.infoCards) private var infoCards = true
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        SettingsCard {
+            NavigationLink { CardDesignsView() } label: {
+                SettingsRow(title: "Card designs", subtitle: "Layouts your bots made for their cards")
+            }
+            CardDivider()
+            NavigationLink { BarAndAppsSettingsView() } label: {
+                SettingsRow(title: "Status bars and mini apps", subtitle: "What each bot pins and runs for you")
+            }
+            CardDivider()
+            ToggleRow(title: "Information cards", subtitle: "Bots show numbers, lists, finished work and what routines found as cards you can act on, not only drafts and questions",
+                      isOn: $infoCards)
+            CardDivider()
+            ToggleRow(title: "Card helpers", subtitle: "A tap on a busy bot's card runs alongside it and reports back, so you needn't wait",
+                      isOn: $cardHelpers)
+            CardDivider()
+            ToggleRow(title: "Card actions", subtitle: "Card buttons can use a bot's connectors, such as marking a Notion page done. You confirm each one.",
+                      isOn: $cardActions)
+        }
+        .onChange(of: cardHelpers) { store.syncIntegrations(changed: ["cardHelpers"]) }
+        .onChange(of: cardActions) { store.syncIntegrations(changed: ["cardActions"]) }
+        .onChange(of: infoCards) { store.syncIntegrations(changed: ["infoCards"]) }
+    }
+}
+
+/// What bots do for you beyond the chat.
+struct FeaturesSettingsCard: View {
+    @AppStorage(Integrations.subjects) private var projects = false
+    @AppStorage(Integrations.prepareWork) private var prepareWork = true
+    @AppStorage(Recap.afterKey) private var recapAfter = 0
+    @AppStorage(MessageMedia.key) private var images = true
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        SettingsCard {
+            ToggleRow(title: "Images in chat", subtitle: "Pictures a bot sends show in its message", isOn: $images)
+                .onChange(of: images) { AutoLinks.refresh() }
+            CardDivider()
+            ToggleRow(title: "Projects", subtitle: "Preview: cards about the same thing, such as a trip or a deal, gather into areas and projects",
+                      isOn: $projects)
+            if projects {
+                CardDivider()
+                ToggleRow(title: "Prepared work", subtitle: "In areas that ask for it, bots get drafts, record changes and invites ready to approve. Nothing is sent until you tap.",
+                          isOn: $prepareWork)
+            }
+            CardDivider()
+            NavigationLink { TidingsSettingsView() } label: {
+                SettingsRow(title: "Tidings", subtitle: "Suggestions drawn from the chats you allow",
+                            value: store.tidingsOn ? "On" : "Off")
+            }
+            CardDivider()
+            NavigationLink { MorningBriefView() } label: {
+                SettingsRow(title: "Morning brief", subtitle: "Your day, written each morning, with a call to talk it through")
+            }
+            CardDivider()
+            NavigationLink { RoutinesView() } label: {
+                SettingsRow(title: "Routines", subtitle: "Things your bots do on a schedule")
+            }
+            CardDivider()
+            NavigationLink { RecapSettingsView() } label: {
+                SettingsRow(title: "Summaries", subtitle: "Of your inbox, and of a chat you come back to",
+                            value: store.overview?.on == true || recapAfter > 0 ? "On" : "Off")
+            }
+            CardDivider()
+            NavigationLink { WatchingView() } label: {
+                SettingsRow(title: "Watching", subtitle: "What Hermit may keep an eye on without being asked")
+            }
+        }
+        .onChange(of: projects) { store.syncIntegrations(changed: ["subjects"]) }
+        .onChange(of: prepareWork) { store.syncIntegrations(changed: ["prepareWork"]) }
+    }
+}
+
+/// Calls and dictation: which service carries them, and what the Mac may do for them.
+struct VoiceSettingsCard: View {
+    @AppStorage("voiceBilling") private var voiceBilling = VoiceCatalog.defaultBilling
+    @AppStorage(DictationEngine.key) private var dictationEngine = DictationEngine.apple.rawValue
+    @AppStorage(Integrations.macCalls) private var macCalls = true
+    @AppStorage(Integrations.macDictation) private var macDictation = true
+    @AppStorage(Integrations.dictationTidy) private var dictationTidy = true
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        SettingsCard {
+            NavigationLink { VoiceSettingsView() } label: {
+                SettingsRow(title: "Voice service", subtitle: (CallService(rawValue: voiceBilling) ?? .api).title)
+            }
+            CardDivider()
+            NavigationLink { DictationSettingsView() } label: {
+                let engine = DictationEngine(rawValue: dictationEngine) ?? .apple
+                SettingsRow(title: "Dictation", subtitle: engine.detail, value: engine.shortTitle)
+            }
+            CardDivider()
+            ToggleRow(title: "Calls on the \(Host.name)", subtitle: "Hermes's own voice and a model on your \(Host.name) can carry calls",
+                      isOn: $macCalls)
+            CardDivider()
+            ToggleRow(title: "Dictation on the \(Host.name)", subtitle: "Hermes's own speech-to-text on your \(Host.name) can write out what you dictate",
+                      isOn: $macDictation)
+            CardDivider()
+            ToggleRow(title: "Tidy dictation", subtitle: "When you stop, a model on your \(Host.name) fixes punctuation and the corrections you said out loud",
+                      isOn: $dictationTidy)
+        }
+        .onChange(of: macCalls) { store.syncIntegrations(changed: ["macCalls"]) }
+        .onChange(of: macDictation) { store.syncIntegrations(changed: ["macDictation"]) }
+        .onChange(of: dictationTidy) { store.syncIntegrations(changed: ["dictationTidy"]) }
+    }
+}
+
+/// Live Activities, beside the other ways Hermit gets your attention. Not on the Mac, which has none.
+struct LiveActivitiesRow: View {
+    @AppStorage(Integrations.liveActivities) private var liveActivities = true
+
+    var body: some View {
+        #if !targetEnvironment(macCatalyst)
+        CardDivider()
+        ToggleRow(title: "Live Activities", subtitle: "Show bots working on the Lock Screen and Dynamic Island",
+                  isOn: $liveActivities)
+            .onChange(of: liveActivities) { _, isOn in
+                if !isOn { LiveActivities.endAll() }
+            }
+        #else
+        EmptyView()
+        #endif
+    }
+}

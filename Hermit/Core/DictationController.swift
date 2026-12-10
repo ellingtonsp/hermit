@@ -1,0 +1,334 @@
+import Foundation
+import Observation
+
+/// The Mac's tidy of words sent before it came back: the whole text as it should go to the bot, or nil when the
+/// tidy failed, changed nothing or wasn't faithful to what was said. Off the main actor: nothing in it needs the
+/// screen, and it must never wait on it.
+typealias TidyLater = @Sendable () async -> String?
+
+/// One composer's dictation, whichever engine hears it: what the waveform and the line above the composer show,
+/// where the words go, and what happens after Stop. Stop first lets the engine finish what it heard, then has
+/// the whole of it written out again in one go, so it's read as a whole, then has the model calls use on the Mac
+/// tidy it (Settings → Voice → Tidy dictation). A second look only ever replaces words that are still just as they
+/// were dictated: anything typed meanwhile is kept, and that dictation keeps its first version. Send never waits
+/// on the tidy: `send(then:)` hands it to the message, which shows at once and goes to the bot tidied.
+@MainActor
+@Observable
+final class DictationController {
+    enum Phase: Equatable {
+        case idle, starting, listening, finishing, rechecking, tidying
+    }
+
+    private(set) var phase: Phase = .idle
+    private(set) var engine: DictationEngine = .apple
+    private(set) var startedAt: Date?
+    /// Recent loudness, oldest first, 0 to 1, for the waveform.
+    private(set) var levels: [Double] = Array(repeating: 0, count: DictationController.bars)
+    /// Nothing at all has come in from the microphone since it started.
+    private(set) var cantHear = false
+    /// The last tidy, while it can still be undone.
+    private(set) var tidied: Tidied?
+    private var ownError: String?
+    /// Shown in place of "Listening" while the Dictate button is held: what letting go will do.
+    var holdHint: String?
+
+    struct Tidied: Equatable {
+        let before: String
+        let after: String
+        let dictated: String
+    }
+
+    let apple = VoiceSession()
+    let stretches = StretchDictation()
+
+    @ObservationIgnored private var draft = DictationDraft()
+    @ObservationIgnored private var read: (() -> String)?
+    @ObservationIgnored private var write: ((String) -> Void)?
+    @ObservationIgnored private var api: HermesAPI?
+    @ObservationIgnored private var meter: Task<Void, Never>?
+    @ObservationIgnored private var finishing: Task<TidyLater?, Never>?
+    @ObservationIgnored private var tidiedClear: Task<Void, Never>?
+    @ObservationIgnored private var peak = 0.0
+    /// Stop was tapped while the microphone was still starting: it stops as soon as it has.
+    @ObservationIgnored private var stopOnceStarted: (sending: Bool, done: ((TidyLater?) -> Void)?)?
+    /// Send was tapped: the tidy goes with the message instead of into the composer.
+    @ObservationIgnored private var sending = false
+    /// The tidy being asked for in the composer, so Send can take it over.
+    @ObservationIgnored private var asking: (said: String, answer: Task<String?, Never>)?
+    /// Which dictation this is, so one that finishes after a newer one started leaves it alone.
+    @ObservationIgnored private var round = 0
+
+    static let bars = 28
+    /// Quieter than this, the whole time, means nothing is coming in. A quiet room measured 0.0003 to 0.002 on an
+    /// iPhone, and soft speech peaked at 0.006 or more.
+    static let hearsSomething = CallListener.someSound
+
+    /// Recording, or about to.
+    var isRecording: Bool { phase == .starting || phase == .listening }
+    /// Anything still to come into the composer, so nothing is sent without it.
+    var isBusy: Bool { phase != .idle }
+    /// Words still being written out after Stop. Send waits on these, but not on the tidy.
+    var holdsSend: Bool { phase == .finishing || phase == .rechecking }
+    var errorText: String? { ownError ?? apple.errorText ?? stretches.errorText }
+
+    /// What the line above the composer says.
+    var label: String {
+        switch phase {
+        case .idle: return tidied == nil ? "" : "Tidied"
+        case .starting: return "Starting"
+        case .listening:
+            if let route = apple.routeNote { return "Now using \(route)" }
+            if cantHear { return "Can't hear you · Check the microphone" }
+            if let holdHint { return holdHint }
+            if stretches.isRechecking { return "Listening · reading it over" }
+            return stretches.pending > 0 ? "Listening · writing out" : "Listening"
+        case .finishing: return stretches.isRechecking ? "Reading it over" : "Writing out"
+        case .rechecking: return "Reading it over"
+        case .tidying: return "Tidying"
+        }
+    }
+
+    /// Starts listening with `engine`. `read` and `write` are the composer's text; dictated words go after
+    /// whatever it held, including anything typed meanwhile.
+    func start(engine: DictationEngine, transcriber: (any StretchTranscriber)?, api: HermesAPI?, vocabulary: [String],
+               read: @escaping () -> String, write: @escaping (String) -> Void) async {
+        guard phase == .idle else { return }
+        cancelTidiedUndo()
+        round += 1
+        sending = false
+        asking = nil
+        self.engine = engine
+        self.api = api
+        self.read = read
+        self.write = write
+        ownError = nil
+        draft = DictationDraft(base: read())
+        phase = .starting
+        startedAt = .now
+        peak = 0
+        cantHear = false
+        levels = Array(repeating: 0, count: Self.bars)
+        switch engine {
+        case .apple:
+            await apple.dictate(vocabulary: vocabulary) { [weak self] in self?.apply($0) }
+        case .mac, .whisper:
+            if let transcriber {
+                await stretches.start(with: transcriber, onText: { [weak self] in self?.apply($0) },
+                                      onRevise: { [weak self] in self?.revise($0) ?? false })
+            }
+        }
+        // Cancelled meanwhile, such as by leaving the chat.
+        guard phase == .starting else { return }
+        guard engine == .apple ? apple.isListening : stretches.isListening else {
+            stopOnceStarted = nil
+            return stopped()
+        }
+        phase = .listening
+        startedAt = .now
+        Haptics.tap()
+        watch()
+        if let waiting = stopOnceStarted {
+            stopOnceStarted = nil
+            stop(sending: waiting.sending, then: waiting.done)
+        }
+    }
+
+    /// Stops listening, then finishes what was heard, reads it over and tidies it. `then` runs once all of that
+    /// is in the composer.
+    func stop(then done: (() -> Void)? = nil) {
+        stop(sending: false) { _ in done?() }
+    }
+
+    /// Stops for Send: `then` runs as soon as the words are written out, with the tidy still owed on them, if
+    /// any, for the message to carry. A tidy already under way in the composer is handed over too.
+    func send(then done: @escaping (TidyLater?) -> Void) {
+        stop(sending: true, then: done)
+    }
+
+    private func stop(sending: Bool, then done: ((TidyLater?) -> Void)?) {
+        if sending { self.sending = true }
+        switch phase {
+        case .idle:
+            done?(nil)
+        case .starting:
+            stopOnceStarted = (sending, done)
+        case .listening:
+            Haptics.step()
+            phase = .finishing
+            meter?.cancel()
+            levels = Array(repeating: 0, count: Self.bars)
+            finishing = Task { [weak self] in
+                let later = await self?.finish() ?? nil
+                done?(later)
+                return later
+            }
+        case .tidying where sending:
+            // The composer's tidy becomes the message's: Send goes now, and the words left in the box are sent.
+            let later = asking.flatMap { asking in read.map { owed(asking, sent: $0()) } }
+            VoiceLog.note("dictation: sent while tidying")
+            stopped()
+            done?(later)
+        case .finishing, .rechecking, .tidying:
+            let previous = finishing
+            finishing = Task {
+                let later = await previous?.value ?? nil
+                done?(later)
+                return later
+            }
+        }
+    }
+
+    /// Stops and drops anything not yet written out.
+    func cancel() {
+        stopOnceStarted = nil
+        holdHint = nil
+        meter?.cancel()
+        finishing?.cancel()
+        apple.stopListening()
+        stretches.cancel()
+        phase = .idle
+        startedAt = nil
+    }
+
+    /// Puts back the words as they were before the tidy, if the composer still holds the tidied ones.
+    func undoTidy() {
+        guard let tidied, let read, let write, read() == tidied.after,
+              let shown = draft.revise(tidied.dictated, in: tidied.after) else { return }
+        Haptics.step()
+        write(shown)
+        cancelTidiedUndo()
+    }
+
+    /// The words written out and read over, then tidied in the composer, or after Send, the tidy the message
+    /// carries.
+    private func finish() async -> TidyLater? {
+        let round = round
+        switch engine {
+        case .apple:
+            await apple.finish()
+            if let read, draft.canRevise(read()), !draft.dictated.isEmpty {
+                phase = .rechecking
+                if let again = await apple.recheck(), again != draft.dictated,
+                   DictationRevision.isFaithful(again, to: draft.dictated) {
+                    _ = revise(again)
+                }
+            }
+        case .mac, .whisper:
+            stretches.stop()
+            await stretches.settle()
+        }
+        guard !Task.isCancelled, round == self.round else { return nil }
+        if sending {
+            let later = askTidy().flatMap { asking in read.map { owed(asking, sent: $0()) } }
+            stopped()
+            return later
+        }
+        await tidy()
+        // Send took the tidy over and a new dictation may have started since: that one isn't this one's to stop.
+        if round == self.round, phase == .tidying || phase == .finishing || phase == .rechecking { stopped() }
+        return nil
+    }
+
+    /// Asks the Mac to tidy the dictated words, if they can still be replaced and are worth it.
+    private func askTidy() -> (said: String, answer: Task<String?, Never>)? {
+        guard Integrations.isOn(Integrations.dictationTidy, default: true), let api, let read,
+              draft.canRevise(read()) else { return nil }
+        let said = draft.dictated
+        // A word or two has nothing to tidy, and waiting on the Mac for it would only slow Send.
+        guard DictationRevision.words(said).count >= 4 else { return nil }
+        let asked = Date.now
+        let answer = Task<String?, Never> {
+            do {
+                let answer = try await api.tidyDictation(said)
+                VoiceLog.note("dictation: tidied in \(String(format: "%.2f", Date.now.timeIntervalSince(asked))) s, \(answer == said ? "same" : "changed")")
+                return answer
+            } catch {
+                VoiceLog.note("dictation: not tidied after \(String(format: "%.2f", Date.now.timeIntervalSince(asked))) s: \(error)")
+                return nil
+            }
+        }
+        return (said, answer)
+    }
+
+    /// The tidy a sent message carries: `sent` is the composer's text as it went, with the dictated words in it
+    /// replaced by the tidied ones.
+    private func owed(_ asking: (said: String, answer: Task<String?, Never>), sent: String) -> TidyLater {
+        let draft = draft
+        return {
+            var draft = draft
+            guard let answer = await asking.answer.value, answer != asking.said,
+                  DictationRevision.isFaithful(answer, to: asking.said) else { return nil }
+            return draft.revise(answer, in: sent)
+        }
+    }
+
+    private func tidy() async {
+        guard let asking = askTidy(), let read else { return }
+        phase = .tidying
+        self.asking = asking
+        let answer = await asking.answer.value
+        // Send took it over meanwhile.
+        guard self.asking?.answer == asking.answer, phase == .tidying else { return }
+        self.asking = nil
+        let said = asking.said
+        let before = read()
+        guard let answer, answer != said, DictationRevision.isFaithful(answer, to: said),
+              let shown = draft.revise(answer, in: before), let write else { return }
+        write(shown)
+        tidied = Tidied(before: before, after: shown, dictated: said)
+        tidiedClear = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            self?.tidied = nil
+        }
+    }
+
+    private func cancelTidiedUndo() {
+        tidiedClear?.cancel()
+        tidied = nil
+    }
+
+    private func stopped() {
+        meter?.cancel()
+        phase = .idle
+        startedAt = nil
+    }
+
+    private func apply(_ transcript: String) {
+        guard let read, let write else { return }
+        write(draft.apply(transcript, to: read()))
+    }
+
+    private func revise(_ transcript: String) -> Bool {
+        guard let read, let write, let shown = draft.revise(transcript, in: read()) else { return false }
+        write(shown)
+        return true
+    }
+
+    /// The waveform, the "can't hear you" note, and an engine that stopped by itself.
+    private func watch() {
+        meter?.cancel()
+        meter = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(66))
+                guard let self, self.phase == .listening else { return }
+                let recording = self.engine == .apple ? self.apple.isListening : self.stretches.isListening
+                // The Mac couldn't be reached, Whisper failed or the microphone went away: it says why.
+                guard recording else {
+                    Haptics.warning()
+                    return self.stopped()
+                }
+                let level = self.engine == .apple ? self.apple.level : self.stretches.level
+                self.peak = max(self.peak, level)
+                self.cantHear = self.peak < Self.hearsSomething && Date.now.timeIntervalSince(self.startedAt ?? .now) > 5
+                self.levels.removeFirst()
+                self.levels.append(Self.bar(for: level))
+            }
+        }
+    }
+
+    /// Loudness as a bar's height. The room sits near the bottom and soft speech still shows.
+    nonisolated static func bar(for level: Double) -> Double {
+        min(1, (max(0, level - 0.004) / 0.05).squareRoot())
+    }
+}

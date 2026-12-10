@@ -1,0 +1,11 @@
+name: hermes-cards
+version: "0.75.17"
+description: Show rich cards in the Hermes iPhone app
+provides_tools:
+  - hermes_card
+provides_hooks:
+  - pre_llm_call
+  - post_llm_call
+  - pre_tool_call
+  - on_stream_delta
+  - on_stream_end

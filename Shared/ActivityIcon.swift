@@ -1,0 +1,43 @@
+import Foundation
+
+/// A small SF Symbol for what a bot is doing, shown beside the activity line, on the Live Activity
+/// and in the Dynamic Island. The bridge has the same table (`LIVE_ICONS`), so keep them in step.
+enum ActivityIcon {
+    static let thinking = "brain"
+    static let teammate = "person.2"
+    static let needs = "hand.raised.fill"
+    static let done = "checkmark"
+    static let stopping = "stop.circle"
+    static let other = "gearshape"
+
+    /// First match wins, so the more specific names come first.
+    static let table: [(keys: [String], symbol: String)] = [
+        (["execute_code"], "chevron.left.forwardslash.chevron.right"),
+        (["terminal", "process"], "terminal"),
+        (["skill_view"], "graduationcap"),
+        (["skill_manage"], "wand.and.stars"),
+        (["delegate", "subagent"], "person.2.wave.2"),
+        (["message_agent"], "person.2"),
+        (["session_search"], "clock.arrow.circlepath"),
+        (["memory"], "note.text"),
+        (["hermes_card"], "rectangle.on.rectangle"),
+        (["gmail", "mail", "inbox"], "envelope"),
+        (["calendar", "event"], "calendar"),
+        (["notion"], "doc.richtext"),
+        (["slack"], "bubble.left.and.bubble.right"),
+        (["linear", "github"], "checklist"),
+        (["drive", "docs", "sheets", "slides"], "folder"),
+        (["web_search", "web_extract", "x_search"], "magnifyingglass"),
+        (["browser"], "safari"),
+        (["image", "vision"], "photo"),
+        (["read_file", "search_files", "write_file", "patch"], "doc.on.doc"),
+        (["cronjob", "cron"], "clock"),
+        (["send_message"], "paperplane"),
+    ]
+
+    static func symbol(forTool tool: String?) -> String {
+        let name = (tool ?? "").lowercased()
+        guard !name.isEmpty else { return thinking }
+        return table.first { $0.keys.contains { name.contains($0) } }?.symbol ?? other
+    }
+}

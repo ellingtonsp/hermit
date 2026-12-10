@@ -1,0 +1,15 @@
+.DS_Store
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.ipa
+*.dSYM*
+.env
+*.local.xcconfig
+__pycache__/
+*.pyc
+*.p8
+Vendor/
+local.env
+CLAUDE.local.md

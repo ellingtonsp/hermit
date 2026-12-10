@@ -1,0 +1,14 @@
+# What a server's own proxy does for Hermit, and what `tailscale serve` does on a tailnet: one address,
+# with / going to Hermes and /app to the bridge. Plain HTTP, because this box is only reached from this Mac.
+:8444 {
+	handle_path /app/* {
+		reverse_proxy 127.0.0.1:8650 {
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8642 {
+			flush_interval -1
+		}
+	}
+}

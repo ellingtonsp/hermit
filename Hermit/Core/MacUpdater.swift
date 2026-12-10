@@ -1,0 +1,224 @@
+import CryptoKit
+import SwiftUI
+import UIKit
+
+/// The newest Mac build, published with Hermit's plugin so every copy of the app can find it.
+struct MacUpdate: Decodable, Equatable, Sendable {
+    let version: String?
+    let build: Int?
+    let notes: String?
+    let size: Int?
+    var sha256: String? = nil
+    var url: String? = nil
+}
+
+/// Checks for a newer Mac build and installs it in place. The update is downloaded as a disk image and
+/// checked against its published fingerprint. Then a small script checks the app inside is signed by
+/// Hermit's developer, waits for this copy to quit, swaps the new one in and opens it. If this copy can't
+/// be replaced where it is, the disk image opens for you to drag Hermit across yourself.
+@MainActor
+@Observable
+final class MacUpdater {
+    static let shared = MacUpdater()
+    /// Written by scripts/release-mac.sh. Public, so it needs no pairing and no particular Mac.
+    nonisolated static let manifest = URL(string: "https://raw.githubusercontent.com/ellingtonsp/hermit-bridge/main/mac.json")!
+    /// Downloads only ever come from this project's releases.
+    nonisolated static let downloads = "https://github.com/ellingtonsp/hermit-bridge/releases/download/"
+
+    private(set) var available: MacUpdate?
+    private(set) var downloading = false
+    private var lastCheck = Date.distantPast
+    var errorText: String?
+
+    static var currentBuild: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0 }
+
+    /// Newer means a higher build number. Versions are for people.
+    nonisolated static func isNewer(_ update: MacUpdate, than build: Int) -> Bool {
+        (update.build ?? 0) > build
+    }
+
+    /// Where to fetch an update from, or nil if its address isn't one of ours.
+    nonisolated static func download(for update: MacUpdate) -> URL? {
+        guard let address = update.url, address.hasPrefix(downloads), let url = URL(string: address),
+              url.host() == "github.com" else { return nil }
+        return url
+    }
+
+    nonisolated static func fingerprint(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// At most once an hour, since a Mac app can stay open for days.
+    func check() async {
+        #if targetEnvironment(macCatalyst)
+        guard Date.now.timeIntervalSince(lastCheck) > 3600 else { return }
+        lastCheck = .now
+        var found: MacUpdate?
+        var request = URLRequest(url: Self.manifest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let (data, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 {
+            found = try? JSONDecoder().decode(MacUpdate.self, from: data)
+        }
+        // An older setup hosted updates on the owner's own Mac.
+        if found == nil, let profile = AppStore.shared.pairedProfiles.first, let api = AppStore.shared.api(for: profile) {
+            found = try? await api.macUpdate()
+        }
+        var current = Self.currentBuild
+        #if DEBUG
+        // HERMES_UPDATE_FROM=15 pretends to be that build and installs what it finds, to try an update.
+        if let pretend = ProcessInfo.processInfo.environment["HERMES_UPDATE_FROM"].flatMap(Int.init) { current = pretend }
+        #endif
+        guard let found, Self.isNewer(found, than: current) else { return }
+        available = found
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["HERMES_UPDATE_FROM"] != nil { await install() }
+        #endif
+        #endif
+    }
+
+    /// True once an update had to be handed over as a disk image.
+    private(set) var manual = false
+    nonisolated static let team = "625KS7SUF9"
+    nonisolated static let notOurs: Int32 = 3
+
+    /// Mounts the disk image, checks the app inside, and copies it next to the running one. Arguments:
+    /// the disk image, the running app, and its bundle ID. Nothing is replaced yet.
+    nonisolated static let stageScript = """
+    dmg=$1; app=$2; id=$3
+    [ -w "$(dirname "$app")" ] && [ -w "$app" ] || exit 2
+    case "$app" in /Volumes/*|*/AppTranslocation/*) exit 2;; esac
+    mount=$(mktemp -d /tmp/hermit-update.XXXXXX) || exit 2
+    trap 'hdiutil detach "$mount" -quiet -force; rmdir "$mount"' EXIT
+    hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" -quiet || exit 2
+    new="$mount/Hermit.app"
+    codesign --verify --deep --strict "$new" || exit \(notOurs)
+    codesign -dv "$new" 2>&1 | grep -qx "TeamIdentifier=\(team)" || exit \(notOurs)
+    [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$new/Contents/Info.plist")" = "$id" ] || exit \(notOurs)
+    rm -rf "$app.update"
+    ditto "$new" "$app.update" || { rm -rf "$app.update"; exit 2; }
+    """
+
+    /// Waits for this copy to quit, puts the staged app in its place and opens it. If the swap fails,
+    /// the old app is put back. Arguments: this app's process ID, the app, and the disk image.
+    nonisolated static let swapScript = """
+    pid=$1; app=$2; dmg=$3
+    n=0; while kill -0 "$pid" 2>/dev/null && [ $n -lt 100 ]; do sleep 0.2; n=$((n+1)); done
+    rm -rf "$app.old"
+    if mv "$app" "$app.old" && mv "$app.update" "$app"; then
+        rm -rf "$app.old" "$dmg"
+    else
+        [ -d "$app" ] || mv "$app.old" "$app"
+        rm -rf "$app.update"
+    fi
+    open "$app"
+    """
+
+    /// Runs a shell script. A Mac app built from iPad code has no `Process`, so this starts `/bin/sh`
+    /// directly. Returns its exit status, or 0 at once when not waiting.
+    @discardableResult
+    nonisolated static func run(_ script: String, _ arguments: [String], wait: Bool = true) -> Int32 {
+        #if targetEnvironment(macCatalyst)
+        var argv = (["/bin/sh", "-c", script, "hermit-update"] + arguments).map { strdup($0) } + [nil]
+        defer { argv.forEach { free($0) } }
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        // Its own session, so it outlives the app that started it.
+        if !wait { posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID)) }
+        var pid: pid_t = 0
+        guard posix_spawn(&pid, "/bin/sh", nil, &attributes, argv, nil) == 0 else { return -1 }
+        guard wait else { return 0 }
+        var status: Int32 = 0
+        waitpid(pid, &status, 0)
+        return (status & 0x7f) == 0 ? (status >> 8) & 0xff : -1
+        #else
+        return -1
+        #endif
+    }
+
+    func install() async {
+        guard let update = available else { return }
+        downloading = true
+        errorText = nil
+        defer { downloading = false }
+        do {
+            let data: Data
+            if let url = Self.download(for: update) {
+                let (bytes, response) = try await URLSession.shared.data(from: url)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                data = bytes
+            } else if let profile = AppStore.shared.pairedProfiles.first, let api = AppStore.shared.api(for: profile) {
+                data = try await api.downloadMacUpdate()
+            } else {
+                throw URLError(.badURL)
+            }
+            if let expected = update.sha256, Self.fingerprint(data) != expected.lowercased() {
+                errorText = "The update didn't match its published fingerprint, so it wasn't opened. Try again later."
+                return
+            }
+            let name = "Hermit-\(update.version ?? "update").dmg"
+            // Kept out of Downloads unless you need it, since a Mac asks before an app writes there.
+            var file = FileManager.default.temporaryDirectory.appending(path: name)
+            try data.write(to: file, options: .atomic)
+            #if targetEnvironment(macCatalyst)
+            // Only a download that matched its fingerprint is installed without you.
+            if update.sha256 != nil {
+                let (image, app, id) = (file.path, Bundle.main.bundlePath, Bundle.main.bundleIdentifier ?? "")
+                let staged = await Task.detached { Self.run(Self.stageScript, [image, app, id]) }.value
+                if staged == 0 {
+                    // Left running on its own: it waits for this copy to quit, then swaps and reopens.
+                    Self.run(Self.swapScript, ["\(ProcessInfo.processInfo.processIdentifier)", app, image], wait: false)
+                    try? await Task.sleep(for: .milliseconds(300))
+                    exit(0)
+                }
+                if staged == Self.notOurs {
+                    errorText = "The update isn't signed by Hermit's developer, so it wasn't installed."
+                    return
+                }
+            }
+            #endif
+            // Opening the disk image shows Hermit next to Applications, ready to drag across.
+            let kept = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appending(path: name)
+            try? FileManager.default.removeItem(at: kept)
+            try FileManager.default.moveItem(at: file, to: kept)
+            file = kept
+            manual = true
+            await UIApplication.shared.open(file)
+        } catch {
+            errorText = "The update didn't download. \(AppStore.friendly(error))"
+        }
+    }
+}
+
+/// On the Mac, above the inbox when a newer build is waiting.
+struct MacUpdateBanner: View {
+    @State private var updater = MacUpdater.shared
+
+    var body: some View {
+        if let update = updater.available {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle.fill").font(.system(size: scaled(20))).foregroundStyle(Theme.primary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Hermit \(update.version ?? "") is ready").font(.system(size: scaled(15), weight: .semibold))
+                        Text(updater.downloading ? "Updating…"
+                             : updater.manual ? "Quit Hermit, drag it into Applications, then reopen it."
+                             : "Hermit installs it and reopens.")
+                            .font(.system(size: scaled(12))).foregroundStyle(Theme.secondary)
+                    }
+                    Spacer()
+                    Button("Update") { Task { await updater.install() } }
+                        .buttonStyle(.prominent)
+                        .disabled(updater.downloading)
+                }
+                if let errorText = updater.errorText {
+                    Text(errorText).font(.system(size: scaled(12))).foregroundStyle(Theme.danger)
+                }
+            }
+            .padding(14)
+            .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+        }
+    }
+}

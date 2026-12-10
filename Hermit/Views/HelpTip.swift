@@ -1,0 +1,133 @@
+import SwiftUI
+
+/// One piece of the areas and projects guide (docs/AREAS-GUIDE.md), shown where it applies: what the thing is,
+/// how to use it, and an example. The examples are made up, so they suit anyone.
+struct HelpTopic: Sendable {
+    let title: String
+    let text: String
+    var example: String? = nil
+}
+
+enum Help {
+    static let areas = HelpTopic(
+        title: "Areas and projects",
+        text: "Areas are the big parts of your work or life, each with its own rules: what a project is there, its stages, its bots and where its records are kept. Projects live in an area: one ongoing thing worth following, with its own page. Everything else in an area is its pulse. Bots suggest new projects; you choose.",
+        example: "Area: Sales. Projects: Acme deal, Globex deal. Pulse: a one-off intro and a newsletter.")
+    static let projectIs = HelpTopic(
+        title: "What a project is here",
+        text: "One line that lets bots tell a project from a one-off, so only things worth following become projects.",
+        example: "Sales: \"a deal with one customer\". Family: \"a trip or an event\". Engineering: \"a release\".")
+    static let stages = HelpTopic(
+        title: "Stages",
+        text: "The order your work moves through, separated by commas. They label and order the stage strip on the area's page. With a source of truth, each project's stage is the record's own, and stages the record uses that aren't listed still show.",
+        example: "Lead, Demo, Proposal, Won, Lost")
+    static let sourceOfTruth = HelpTopic(
+        title: "Source of truth",
+        text: "Where this area's records are kept. Each project's stage, dates and next step are copied from its record, never guessed, by the bot under Read by, which needs a connector to that system. Records are read every six hours and when you open a page. When newer mail shows one is out of date, you approve the change.",
+        example: "HubSpot, read by your sales bot: the Acme deal shows Deal Stage \"Contract Sent\" from HubSpot. Jira: each project is an epic, and its stage is the epic's Status.")
+    static let whereItLives = HelpTopic(
+        title: "Where it lives",
+        text: "The apps this area's work happens in. Their links lead each project's Sources, so what matters is at the top. Bots are told where to look. Connectors your bots have, such as meeting transcripts, are listed below the apps: a bot searches the ones you choose for each project.",
+        example: "Sales: Gmail, Calendar and HubSpot. Engineering: GitHub and Jira.")
+    static let bots = HelpTopic(
+        title: "Bots",
+        text: "The bots that work in this area. Their cards are sorted into it and its projects, and they can suggest new projects here.",
+        example: "Sales: your sales bot and your chief of staff.")
+    static let rules = HelpTopic(
+        title: "Rules",
+        text: "Prepare drafts and updates: what's open on your side of each project is made ready to approve by its bot, such as a reply with Send or a record change with Approve. Nothing is sent or changed until you tap. Bots add projects: without it, a bot suggests and you choose. Quiet after: a project with nothing new goes quiet by itself.",
+        example: "With Prepare on, \"Reply to Dana about pricing\" arrives as a drafted reply, ready to send.")
+    static let pulse = HelpTopic(
+        title: "Pulse",
+        text: "Everything in this area that isn't a project, newest first: one-off cards, notices, small asks. Hold an item to make it a project.",
+        example: "\"Intro from Sam to Globex\" in the pulse, held and made into the Globex deal.")
+    static let deck = HelpTopic(
+        title: "Waiting on you",
+        text: "The cards waiting for you, full size. Swipe sideways to go through them and answer each right here. A tap never waits on a busy bot: it runs alongside the others, and the card leaves at once. The strip underneath shows where each went. × dismisses a card as not needed.",
+        example: "Tap Not needed on one card and Send on the next; both run, and the strip shows \"Done\" and \"Sent\".")
+    static let tray = HelpTopic(
+        title: "Started here",
+        text: "What you started from these pages in the last two hours: working, done, sent, or Needs you. Your phone is notified when one needs you or doesn't work. Tap a row to open its card.",
+        example: "\"Draft reply · Dana wrote back — Needs you: pick a time\". Tap Finish to choose one.")
+    static let reply = HelpTopic(
+        title: "Your reply, ready",
+        text: "A reply drafted in your voice from the email. Edit it or send it as it is; it goes from your Mac as a reply in the same thread. Send stays off while the draft has a [gap] for you to fill.",
+        example: "\"Thanks Dana, Tuesday at 2 works. I'll send the invite. [your title]\" — fill the gap, then Send.")
+    static let record = HelpTopic(
+        title: "The record",
+        text: "This project's record in its source of truth, as its bot last read it: the status, then the other fields. Hermit never writes it, only copies it. Tap to open the record itself.",
+        example: "HubSpot · Contract Sent. Amount 12,000. Close date Jan 15. Read 2 hours ago.")
+    static let behind = HelpTopic(
+        title: "When the record is behind",
+        text: "Mail or cards newer than the record show something it doesn't have yet. With Prepare drafts and updates on, the record's bot prepares each change as a card to approve, and reads the record again after.",
+        example: "Stage: Contacted → Demo Scheduled, from the calendar invite sent Dec 4.")
+    static let standing = HelpTopic(
+        title: "Where it stands",
+        text: "What's true now, in a line and a few facts. Each fact shows what it rests on: a mail chip opens Gmail, a card chip opens its chat. Hold a fact and choose This is wrong to remove it.",
+        example: "\"Pricing is with Dana's finance team; she expects an answer by Friday.\" Mail: Re: pricing, Dec 2.")
+    static let actions = HelpTopic(
+        title: "Actions",
+        text: "What's still open: yours first, then what you're waiting on from the other side, then what a bot is doing.",
+        example: "You: reply to Dana's note. Waiting on them: the signed order form.")
+    static let sources = HelpTopic(
+        title: "Sources",
+        text: "Every link about this project, by app, the area's key apps first: records, threads, files, events. Links on its cards gather here by themselves; Add a link for anything else.",
+        example: "HubSpot: Acme deal. Gmail: 4 threads. Drive: Acme proposal.")
+}
+
+/// A small ⓘ that opens its topic in a bubble beside it.
+struct HelpButton: View {
+    let topic: HelpTopic
+    var tint: Color = Theme.tertiary
+    @State private var shown = false
+
+    var body: some View {
+        Button {
+            Haptics.tap()
+            shown = true
+        } label: {
+            Image(systemName: "questionmark.circle").font(.system(size: scaled(13), weight: .medium)).foregroundStyle(tint)
+                .frame(width: 26, height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("About \(topic.title)")
+        // Opening down, under the ⓘ: sideways, a bubble near the screen's edge was squeezed and cut its text.
+        .popover(isPresented: $shown, arrowEdge: .top) {
+            HelpCard(topic: topic).presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+struct HelpCard: View {
+    let topic: HelpTopic
+    @State private var height: CGFloat = 240
+
+    var body: some View {
+        // Scrolls inside a capped height: low on a form, a long topic ran out of room and its text was cut.
+        ScrollView {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: 300, height: min(height, 260))
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(topic.title).font(.system(size: scaled(16), weight: .semibold))
+            Text(topic.text).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let example = topic.example {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("EXAMPLE").font(.system(size: scaled(11), weight: .bold)).tracking(0.6).foregroundStyle(Theme.tertiary)
+                    Text(example).font(.system(size: scaled(14))).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .padding(16)
+        .frame(width: 300, alignment: .leading)
+        .foregroundStyle(Theme.primary)
+    }
+}

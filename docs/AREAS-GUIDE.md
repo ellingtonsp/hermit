@@ -1,0 +1,157 @@
+# Areas and projects: a user guide
+
+Hermit's Projects tab answers three questions for the work you care about: **what's true now**, **what's
+waiting on you**, and **what happens next**. It's built from what your bots already do (their cards, your mail,
+your calendar) and, where you have one, the system you keep records in, such as a CRM or a ticket tracker.
+
+This guide covers setting it up, connecting a source of truth, and working through what's waiting.
+The same guide is in the app: tap **ⓘ** beside a heading on Projects, an area or project page, the
+Waiting on you deck or the area editor, for what that part is and an example. Keep the two in step
+(`Hermit/Views/HelpTip.swift`).
+
+## The shape of it
+
+- **Areas** are the big parts of your work or life: *Sales*, *Fundraising*, *Family*. Each has its own
+  rules: what a project is there, its stages, which bots work on it, and where its truth is kept.
+- **Projects** live in an area. A project is one ongoing thing worth following: a deal, a grant, a trip, a
+  release. Each project has its own page.
+- **Pulse** is everything in an area that isn't a project: one-off cards, notices, small asks. It's listed on
+  the area's page, newest first, and any of it can be made into a project.
+
+An area with nothing in it yet is listed last on Projects, dimmed, and opens as soon as you make it.
+
+## Setting up an area
+
+Projects → **New area**, or the **⚙︎** on an area's page to change one.
+
+| Setting | What it does |
+| --- | --- |
+| **Name** and **What it's about** | How bots and you refer to it. Bots read the description when deciding where a card belongs. |
+| **A project here is** | One line, such as "a deal with one customer". Bots use it to tell a project from a one-off. |
+| **Stages** | The order your pipeline runs in, separated by commas. They label and order the stage strip. With a source of truth, the stages come from it (see below). |
+| **Source of truth** | Where this area's records are kept, by name, such as *Notion CRM*, *HubSpot* or *Jira*. Leave it empty if there isn't one. |
+| **Read by** | The bot that reads and changes those records. It needs a connection to that system (see below). |
+| **Where it lives** | The apps this area's work happens in. Their links lead a project's Sources, and bots working on its projects are told to look there. |
+| **Connectors** | Connectors your bots have, such as *Wispr Flow* for meeting transcripts. A bot in the area searches the ones you choose for each live project a few times a day, and what it finds joins the project's Sources and brief. |
+| **Bots** | The bots that work in this area. Their cards are sorted into it. |
+| **Prepare drafts and updates** | Bots get your side of each project ready to approve: reply drafts, record changes, invites. Nothing is sent or changed until you tap. |
+| **Bots add projects without asking** | Off: a bot suggests a new project and you choose. On: it makes it. |
+| **Quiet after** | A project with nothing new for this many days moves to Quiet by itself. |
+| **Colour** and **Symbol** | How it looks on Projects and across its pages. |
+
+## Projects
+
+**Making one.** Any of these:
+- Accept a bot's suggestion on Projects ("Acme Corp: 3 cards in 14 days").
+- Hold a pulse item on an area's page and choose **Make a project**.
+- Ask a bot. Bots can propose areas and projects; each proposal waits for your yes.
+
+**Asking a bot.** The speech-bubble button on a project or area page asks a bot about it: pick the bot, type what
+you want ("What did they say about pricing?", "Draft my next step") or tap a suggestion. The bot answers in its
+chat, told which page you asked from and where that work lives, and any card it makes for you comes back to the
+page. Nothing is sent until you tap.
+
+**Changing one.** Hold a project row to move it to Quiet, archive it or take it out of the area. On its page,
+the menu at the top moves it to another area.
+
+**A project's page**, top to bottom:
+1. **Its record** (with a source of truth): the row's status in large type, its key fields, and when it was
+   last read. Tap it to open the row itself.
+2. **"<Source> is behind"**: what newer mail or cards show that the record doesn't, old value → new value.
+3. **Waiting on you**: the real cards, to act on right there.
+4. **Where it stands**: one line and a few facts that are true now. Each one has chips showing what it rests on;
+   a mail chip opens Gmail, a card chip opens its chat. Hold any fact and choose **This is wrong** to remove it.
+5. **Actions**: what's open, yours first, then the other side's, then the bots'.
+6. **Sources** and **Cards**: every link, file and card about it.
+
+## Sources of truth
+
+Some things should never be guessed, such as a deal's pipeline stage. With a source of truth set:
+
+- **Stage, dates and next step are copied from the record, never inferred.** The page shows the record's own
+  values and when they were read. You can't set a stage in Hermit; it changes in the record.
+- **The bot named in Read by reads the rows**, out of sight, without posting in any chat. It does this every six
+  hours during the day, and whenever you open an area or project page whose row is older than that. It's told
+  to copy values as they are and change nothing.
+- **A project with no row** says "No row in <source> for this project". Create the row in your system, or ask
+  the bot to, and it's picked up on the next read.
+- **When the record falls behind**, for example mail shows a demo was booked but the row still says
+  *Contacted*, the page shows the change. With **Prepare drafts and updates** on, the record's bot makes it a
+  card to approve: the field, its current value and the new one. After you approve, the bot makes the change
+  and reads the row again, so the page only changes once the record has.
+
+### Connecting your system
+
+Any system works if one of your bots can read and write it. Hermit itself never connects to it; the bot does,
+with its own tools.
+
+1. **Give a bot access.** Connect the system to the bot in Hermes, usually as an MCP connector (Settings →
+   the bot → Connectors), or with a skill that can call its API. Check the bot can read a record by asking it
+   in chat, for example "What's the stage of the Acme deal in HubSpot?"
+2. **Name it in the area.** Set **Source of truth** to the name you'd use, such as *HubSpot*, and pick that
+   bot under **Read by**.
+3. **One row per project.** The bot links each project to one record: a deal, an opportunity, an epic, a
+   Jira project. Projects are matched to rows by name, so keep the names close. The first read links them;
+   after that the bot reuses each project's link.
+4. **Teach it where to look, if needed.** If your records are spread out (several databases, several
+   pipelines), write a short skill or note for the bot saying where each kind of record lives. A bot that's
+   unsure leaves a project unlinked rather than guessing.
+
+**The stage** is taken from the record's own status field, whatever it's called: Status, Stage, Deal Stage,
+Lifecycle Stage, Pipeline. Its values are your system's own, such as *Contract Sent* or *In Review*. The area's
+**Stages** list only orders the strip; stages the record uses that aren't in the list still show.
+
+Examples:
+
+| System | Source of truth | A project is | Stage comes from |
+| --- | --- | --- | --- |
+| Notion database | *Notion CRM* | a row | Status |
+| HubSpot | *HubSpot* | a deal | Deal Stage |
+| Salesforce | *Salesforce* | an opportunity | Stage |
+| Pipedrive or Attio | *Pipedrive*, *Attio* | a deal | Stage |
+| Jira | *Jira* | an epic or a Jira project | Status |
+| Linear | *Linear* | a Linear project | Status |
+| Airtable | *Airtable* | a record | your status field |
+
+## Working through what's waiting
+
+The **Waiting on you** deck on area and project pages shows each card full size. Swipe sideways to move between
+them.
+
+- **Answer right there.** Buttons work as they do in the chat. A tap never waits on a busy bot: it runs in a
+  helper alongside other taps, or is queued in the bot's chat. The card leaves the deck at once.
+- **The strip under the deck** shows what you started: *Working in <bot>*, *Done*, *Sent*, *Didn't work*, or
+  **Needs you** with **Finish**, which opens the card. If a helper ends needing you, or fails, your phone gets
+  a notification. A card whose action didn't work comes back to the deck to try again.
+- **Mail notices** ("Sam wrote back") show the email itself: who, the subject, a one-sentence summary, and
+  **Show the whole email**. Under it is **Your reply, ready**: a draft in your voice with **Edit** and **Send**,
+  sent from your Mac as a reply in the thread. Or **No reply needed** and why, for surveys, bulk mail and
+  confirmations. Send stays off while a draft has a gap for you, such as *[date]*.
+- **× dismisses** any card as not needed.
+- Whatever you choose shows on the card in its own chat too, so nothing is left looking unanswered.
+
+## Settings
+
+- **Settings → Features → Projects** turns the whole feature on or off.
+- **Settings → Features → Prepared work** stops all prepared drafts and record changes, whatever each area says.
+- **Settings → Cards → Card helpers** stops taps running apart; they go to the bot's chat instead.
+
+## Limits today
+
+- **Mail is Gmail**, read on your Mac through its Google sign-in. Outlook and other mail aren't read yet.
+- **One record per project.** A project that spans several records (many tickets, say) links to the one that
+  sums it up, such as the epic.
+- **Reads are as good as the bot's access.** If the bot can't open a record, the project shows when it was last
+  read, or that it has no row; nothing is filled in by guessing.
+- **Prepared work runs 7 AM to 9 PM**, at most ten items a day per area, and each open item is prepared once.
+
+## When something looks wrong
+
+- **A fact is wrong**: hold it and choose **This is wrong**. It's removed, the brief is rewritten, and the
+  mistake is kept so it can be measured and fixed.
+- **The stage is wrong**: it's the record's, so check the record (tap the record card). If the record is right
+  and the page isn't, the read is old: the card says when it was read, and opening the page reads it again
+  after six hours.
+- **A project has the wrong row**: tell its bot in chat ("Acme deal's CRM row is the Acme Health opportunity"); it
+  relinks it.
+- **A card is in the wrong area**: open it, and change its project or area from the menu.

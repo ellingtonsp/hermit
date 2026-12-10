@@ -1,0 +1,216 @@
+import Foundation
+import SwiftUI
+
+/// What each build added, shown once after an update. `scripts/release-ios.sh` won't ship a build without one.
+enum WhatsNew {
+    struct Item: Identifiable {
+        let symbol: String
+        let tint: Color
+        let title: String
+        let text: String
+        var id: String { title }
+    }
+
+    struct Release {
+        let build: Int
+        let items: [Item]
+    }
+
+    static let releases: [Release] = [
+        Release(build: 23, items: [
+            Item(symbol: "apple.terminal.fill", tint: .green, title: "Terminal",
+                 text: "A shell on your Mac, or SSH and Mosh to your servers, kept running while you're away. Turn it on in Settings, under Integrations."),
+            Item(symbol: "square.split.2x2.fill", tint: .orange, title: "herdr, images and all",
+                 text: "Open your herdr session with its tabs, agents and pictures, and see who's working at a glance."),
+            Item(symbol: "photo.badge.plus.fill", tint: .pink, title: "Pictures into Claude Code",
+                 text: "Send a photo or a screenshot into a session, as if you'd pasted it at the Mac."),
+            Item(symbol: "lock.shield.fill", tint: .red, title: "A terminal you allow",
+                 text: "Allow it device by device, hear when a session opens, and ask for Face ID if you like."),
+            Item(symbol: "rectangle.stack.fill", tint: .teal, title: "Sessions in the chat",
+                 text: "Turn on Sessions in a chat's menu for your recent sessions, New and More, under the status bar."),
+            Item(symbol: "magnifyingglass", tint: .blue, title: "Search every session",
+                 text: "Results say where they were said, and open right at the message, however far back it is."),
+            Item(symbol: "archivebox.fill", tint: .indigo, title: "Archive with Hermes",
+                 text: "A session you archive stays archived in Desktop and on your other devices."),
+            Item(symbol: "lightbulb.max.fill", tint: .yellow, title: "Tidings, on from the start",
+                 text: "Tips about what you haven't tried yet, until you choose the bots it reads. Dismiss one for good, or for later."),
+        ]),
+        Release(build: 24, items: [
+            Item(symbol: "person.badge.key.fill", tint: .purple, title: "Behind your own sign-in",
+                 text: "Hermit signs in through Authelia, Authentik, oauth2-proxy or Cloudflare Access in front of your server, and stays signed in."),
+            Item(symbol: "checkmark.shield.fill", tint: .green, title: "Pair by signing in",
+                 text: "When your server trusts your sign-in, that's all it takes to pair. No code."),
+            Item(symbol: "sparkles", tint: .yellow, title: "New to Hermes?",
+                 text: "A guide on the first screen and in Settings, from a first chore to a team of agents."),
+            Item(symbol: "ladybug.fill", tint: .red, title: "Report a Problem",
+                 text: "Tell us what went wrong from Settings, with diagnostics you can read before they go."),
+            Item(symbol: "sidebar.left", tint: .blue, title: "Room to read",
+                 text: "On iPad and Mac, hide the inbox for a full-width chat, and see which conversation is open."),
+        ]),
+        Release(build: 25, items: [
+            Item(symbol: "rectangle.3.group.fill", tint: .indigo, title: "Richer cards",
+                 text: "Bots can show numbers, trends, checklists, tables and progress, drawn right in the chat."),
+            Item(symbol: "wand.and.stars", tint: .purple, title: "Design your own cards",
+                 text: "Ask a bot for a card, or tap New Design in Settings, and it keeps using it. See them all under Card designs."),
+            Item(symbol: "bolt.circle.fill", tint: .orange, title: "Buttons that act",
+                 text: "A card's button can update Notion and more directly, once you've seen exactly what it will do. Turn it on under Integrations."),
+            Item(symbol: "slider.horizontal.3", tint: .teal, title: "Fill in a card",
+                 text: "Pick a stage, type a note or set a date right on the card before you send it."),
+            Item(symbol: "arrow.triangle.2.circlepath", tint: .blue, title: "Cards that keep up",
+                 text: "A card can update in place as things change, instead of piling up new ones."),
+        ]),
+        Release(build: 26, items: [
+            Item(symbol: "square.stack.3d.down.forward.fill", tint: .orange, title: "Tap through a stack",
+                 text: "Card buttons a bot marks to run on their own work in the background, so you can tap the next card right away. Each result lands on its card. Needs the latest Hermit on your Mac."),
+            Item(symbol: "phone.fill", tint: .green, title: "Calls that follow you",
+                 text: "A call keeps going while you move around the app."),
+            Item(symbol: "person.crop.square.fill", tint: .purple, title: "Your bots' faces",
+                 text: "Bot icons sit on a round or square tile, photos fill the frame, and cards can show a bot's face."),
+        ]),
+        Release(build: 27, items: [
+            Item(symbol: "eye.fill", tint: .teal, title: "Watching",
+                 text: "Choose what Hermit may keep an eye on for you, source by source and connector by connector. Everything starts off. Settings, under Integrations."),
+            Item(symbol: "text.badge.star", tint: .orange, title: "A watch guide",
+                 text: "Tell Hermit what to look out for in your own words. Your bots can suggest lines, and nothing is added until you accept it."),
+        ]),
+        Release(build: 28, items: [
+            Item(symbol: "person.2.badge.gearshape.fill", tint: .blue, title: "Meeting prep",
+                 text: "A card before a meeting with guests: who it's with and what your recent mail with them was about, with a button to join. Turn it on in Tidings' settings."),
+        ]),
+        Release(build: 29, items: [
+            Item(symbol: "sun.horizon.fill", tint: .orange, title: "Morning brief",
+                 text: "A bot writes your day at the time you choose. Tap Call on its notification to talk it through. Settings, under Tidings."),
+        ]),
+        Release(build: 30, items: [
+            Item(symbol: "bolt.badge.clock.fill", tint: .yellow, title: "Notice as it happens",
+                 text: "New mail and calendar changes are checked every few minutes against your watch guide. Only what matters becomes a card, and only what can't wait taps you. Turn it on in Tidings' settings."),
+        ]),
+        Release(build: 31, items: [
+            Item(symbol: "sun.horizon.fill", tint: .orange, title: "Morning brief, delivered",
+                 text: "The brief now lands in its bot's chat and notifies you with Call. If you set it up before, open Settings, Morning brief once to mend it."),
+        ]),
+        Release(build: 32, items: [
+            Item(symbol: "sun.horizon.fill", tint: .orange, title: "The brief, every time",
+                 text: "Your morning brief arrives as written, even on a quiet day. Open Settings, Morning brief once so your routine picks this up."),
+        ]),
+        Release(build: 33, items: [
+            Item(symbol: "phone.arrow.down.left.fill", tint: .green, title: "Bots can call you",
+                 text: "A routine you choose, or a bot that decides something needs a talk, rings you like a phone call. Turn it on in Settings, Notifications, and try a call there."),
+        ]),
+        Release(build: 34, items: [
+            Item(symbol: "phone.connection.fill", tint: .green, title: "Answered calls connect sooner",
+                 text: "A call a bot started connects the moment you answer, and the bot speaks first to say why it called."),
+        ]),
+        Release(build: 35, items: [
+            Item(symbol: "rectangle.stack.fill", tint: .teal, title: "Switch sessions while one works",
+                 text: "Open another session while a bot is still answering. The reply lands in its own session when it's done."),
+            Item(symbol: "archivebox.fill", tint: .brown, title: "Routines that tidy up",
+                 text: "Turn on Archive when done in a routine, and each run's sessions are archived once it finishes."),
+            Item(symbol: "eye.slash.fill", tint: .indigo, title: "Hide a mini app",
+                 text: "Long-press a mini app under a chat's header to hide it. It stays in the chat's menu."),
+        ]),
+        Release(build: 36, items: [
+            Item(symbol: "checkmark.seal.fill", tint: .green, title: "Steadier sessions and calls",
+                 text: "Switching sessions just as a reply finishes no longer stops the next one, and a bot's call that rings during another call no longer gets in its way."),
+            Item(symbol: "heart.fill", tint: .red, title: "Health, for the bots you choose",
+                 text: "Share a daily summary from Apple Health with Tidings, and with bots you pick, like Fitness. Turn it on under Integrations, then Watching."),
+            Item(symbol: "mappin.and.ellipse", tint: .blue, title: "Places",
+                 text: "Save places like Home or the gym, and Hermit notices when you arrive or leave. Never a trail of where you go."),
+            Item(symbol: "phone.arrow.down.left.fill", tint: .green, title: "A brief that calls ready",
+                 text: "When your morning brief rings, the call already has it and tells you straight away, instead of starting to look things up."),
+        ]),
+        Release(build: 37, items: [
+            Item(symbol: "waveform", tint: .red, title: "Dictation that keeps every word",
+                 text: "Your first and last words stay, soft voices are heard, and it carries on when you switch to AirPods. A waveform shows it's listening."),
+            Item(symbol: "text.magnifyingglass", tint: .blue, title: "Read over as a whole",
+                 text: "After a pause and when you stop, what you said is written out again together, so sentences come out the way you meant them."),
+            Item(symbol: "sparkles", tint: .purple, title: "Tidied when you stop",
+                 text: "Punctuation, numbers and the corrections you say out loud are fixed for you, with Undo. Turn it off under Integrations."),
+            Item(symbol: "arrow.up.circle.fill", tint: .green, title: "Send while dictating",
+                 text: "Tap Send without stopping first. The words are finished, then sent."),
+        ]),
+        Release(build: 38, items: [
+            Item(symbol: "text.word.spacing", tint: .orange, title: "Code that fits",
+                 text: "Long lines in code wrap to fit, and the copy button no longer covers them."),
+            Item(symbol: "doc.on.doc", tint: .teal, title: "Tap to copy",
+                 text: "Tap a command or name shown as code in a reply to copy it."),
+        ]),
+        Release(build: 39, items: [
+            Item(symbol: "circle.hexagongrid.fill", tint: .purple, title: "Projects",
+                 text: "Cards about the same thing gather into areas and projects, each with where it stands and what's next. A preview: turn it on in Settings, under Features."),
+            Item(symbol: "bolt.horizontal.fill", tint: .orange, title: "Cards never wait",
+                 text: "Tap a card while its bot is busy and the work runs alongside. You're told when one needs you."),
+            Item(symbol: "envelope.open.fill", tint: .blue, title: "Replies, ready",
+                 text: "A notice that someone wrote shows the email itself, with a reply drafted in your voice, ready to send."),
+            Item(symbol: "mic.fill", tint: .red, title: "Hold to talk",
+                 text: "Hold the mic and speak. Let go and it's tidied and sent."),
+            Item(symbol: "gearshape.fill", tint: .gray, title: "Settings, tidied",
+                 text: "Grouped by what each part is about: bots, cards, features and voice. Integrations is now your apps and your Mac."),
+        ]),
+        Release(build: 40, items: [
+            Item(symbol: "rectangle.split.3x1.fill", tint: .blue, title: "Made for big screens",
+                 text: "On Mac and iPad, your places sit on the left, their list in the middle, and the chat or page on the right. ⌘1 to ⌘5 switch places."),
+            Item(symbol: "bubble.left.and.text.bubble.right.fill", tint: .teal, title: "Ask a bot from a page",
+                 text: "On a project or an area, ask any bot to look into it. It answers in its chat, and cards come back to the page."),
+            Item(symbol: "waveform", tint: .purple, title: "Meeting notes as sources",
+                 text: "An area can draw on its bots' connectors, such as meeting transcripts, and attach what's relevant to its projects."),
+        ]),
+        Release(build: 41, items: [
+            Item(symbol: "rectangle.fill", tint: .blue, title: "Room for Tidings",
+                 text: "On Mac and iPad, Waiting on You, Tidings and Routines take the whole width beside your places."),
+            Item(symbol: "sidebar.left", tint: .teal, title: "Places, always in reach",
+                 text: "Fold the places away and the page's title takes you anywhere, with a button to bring them back."),
+            Item(symbol: "cursorarrow.click.2", tint: .gray, title: "Right-click a chat",
+                 text: "On the Mac, right-click a chat to pin, mute or hide it."),
+        ]),
+        Release(build: 42, items: [
+            Item(symbol: "photo.fill", tint: .pink, title: "Pictures in the chat",
+                 text: "A screenshot, chart or GIF a bot sends shows right in its message. Tap one to zoom, save or share it."),
+            Item(symbol: "lock.shield.fill", tint: .red, title: "A safer terminal",
+                 text: "The first device allowed to use the terminal is now chosen at your Mac, and an allowed device is never dropped."),
+            Item(symbol: "doc.on.doc.fill", tint: .orange, title: "Copies aren't bots",
+                 text: "A copy of a bot's folder on your Mac no longer turns up as a bot, with \"not found\" over your chats."),
+        ]),
+        Release(build: 43, items: [
+            Item(symbol: "photo.stack.fill", tint: .pink, title: "Pictures, full screen",
+                 text: "Tap a picture and it opens out of the chat. Swipe through the rest of the message's pictures, and pull down to close."),
+            Item(symbol: "plus.magnifyingglass", tint: .blue, title: "Zoom where you tap",
+                 text: "Pinch or double-tap to zoom. A long screenshot opens as wide as the screen, so you can read it straight away."),
+            Item(symbol: "square.and.arrow.down.fill", tint: .green, title: "Save a picture",
+                 text: "Share hands over the picture as it came, and Save Image puts it in your photos."),
+        ]),
+        Release(build: 44, items: [
+            Item(symbol: "mic.fill", tint: .orange, title: "Dictation sends at once",
+                 text: "Your message shows the moment you tap Send, and tidies itself up on the way."),
+            Item(symbol: "rectangle.on.rectangle.angled.fill", tint: .blue, title: "Answers you can see",
+                 text: "Bots answer with a card when there's something to look at, and a card that's only for reading never waits on you."),
+            Item(symbol: "clock.badge.checkmark.fill", tint: .green, title: "Routines report back",
+                 text: "A routine's result comes back as a card, and asks you something only when it needs your go-ahead."),
+        ]),
+    ]
+
+    private static let seenKey = "whatsNew.seenBuild"
+
+    static var currentBuild: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0 }
+
+    /// What's new since the build last opened, newest first, or nothing. A fresh install sees nothing; an
+    /// update from before these notes existed counts from the build just before this one.
+    static func pending(paired: Bool) -> [Release] {
+        let defaults = UserDefaults.standard
+        let current = currentBuild
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["HERMES_WHATSNEW"] == "1" { return Array(releases.suffix(1)) }
+        #endif
+        guard let seen = defaults.object(forKey: seenKey) as? Int ?? (paired ? current - 1 : nil) else {
+            defaults.set(current, forKey: seenKey)
+            return []
+        }
+        let due = releases.filter { $0.build > seen && $0.build <= current }.sorted { $0.build > $1.build }
+        if due.isEmpty { defaults.set(current, forKey: seenKey) }
+        return due
+    }
+
+    static func markSeen() {
+        UserDefaults.standard.set(currentBuild, forKey: seenKey)
+    }
+}

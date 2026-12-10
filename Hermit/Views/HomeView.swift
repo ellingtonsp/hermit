@@ -1,0 +1,1382 @@
+import SwiftUI
+
+struct HomeView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var selected: Bot?
+    @State private var showWaiting = false
+    @State private var hits: [SearchHit] = []
+    @State private var unlocked: AchievementList.Achievement?
+    @State private var showAchievements = false
+    @State private var showHidden = false
+    @State private var muting: Bot?
+    @State private var removing: Bot?
+    @State private var path: [Bot] = []
+    @State private var search = ""
+    @AppStorage(Integrations.subjects) private var projectsOn = false
+    /// Chats or Projects, while Projects is on.
+    @State private var showsProjects = false
+    @State private var showSettings = false
+    @State private var showTidingsSettings = false
+    @State private var showWatching = false
+    @State private var showPlaces = false
+    @State private var showBrowser = false
+    @State private var showWatchGuide = false
+    @State private var showBrief = false
+    @State private var showReport = false
+    @State private var showCardDesigns = false
+    @AppStorage("sidebarHidden") private var sidebarHidden = false
+    @State private var showTidings = false
+    @State private var hasRoom = true
+    @State private var threeColumns = true
+    /// The places column, which the Mac lets you fold away by dragging its divider.
+    /// Not kept between launches: a window always opens with its places showing.
+    @State private var placesShown = ProcessInfo.processInfo.environment["HERMES_PLACES"] != "folded"
+    /// The place shown in the middle column of a wide window.
+    @AppStorage("place") private var placeName = HomePlace.chats.rawValue
+    /// A project's or area's page open on the right, in place of a chat.
+    @State private var openPage: PageRef?
+    @State private var showRoutines = false
+    @State private var showHub = false
+    @State private var editor: BotEditorMode?
+    @State private var showNewGroup = false
+    @State private var openRoom: GroupRoom?
+    @State private var showModels = false
+    @State private var showVoices = false
+    /// Set in the background, so coming back can tell a real return from a passing Face ID prompt.
+    @State private var wasAway = false
+    @FocusState private var searchFocused: Bool
+
+    private func matches(_ entry: InboxEntry) -> Bool {
+        guard !search.isEmpty else { return true }
+        if entry.name.localizedCaseInsensitiveContains(search) { return true }
+        guard case .bot(let bot) = entry.item else { return false }
+        return store.summaries[bot.id]?.preview.localizedCaseInsensitiveContains(search) ?? false
+    }
+
+    private func hitRow(_ hit: SearchHit) -> some View {
+        let bot = store.bots.first { $0.profile == hit.profile && $0.usesBotChat }
+        return Button {
+            guard let bot else { return }
+            // Opened in the session it was found in, which may not be the one the chat is showing.
+            let chat = store.chat(for: bot)
+            if hit.inBotChat { if !chat.bot.followsBotChat { chat.open(session: nil) } } else { chat.open(session: hit.session) }
+            store.pendingJump = .init(profile: hit.profile, message: hit.id, search: true, newer: hit.newer)
+            show(bot)
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                if let bot { BotFace(bot: bot, size: 34) }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(hit.role == "user" ? "You to \(bot?.name ?? hit.profile)" : bot?.name ?? hit.profile)
+                            .font(.system(size: scaled(14), weight: .medium))
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        Text(hit.place)
+                            .font(.system(size: scaled(11.5), weight: .medium))
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Theme.pill.opacity(0.18), in: Capsule())
+                        Spacer(minLength: 4)
+                        Text(hit.date.listLabel).font(.system(size: scaled(13))).foregroundStyle(Theme.tertiary)
+                    }
+                    Text(hit.highlighted).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary).lineLimit(3)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// One badge at a time, for a few seconds, and only when Playful touches are on.
+    private func checkAchievements() async {
+        guard Whimsy.isOn, let profile = store.pairedProfiles.first,
+              let list = try? await store.api(for: profile)?.achievements(),
+              let badge = list.newUnlocks().first else { return }
+        withAnimation(.spring(duration: 0.4, bounce: 0.3)) { unlocked = badge }
+        try? await Task.sleep(for: .seconds(6))
+        withAnimation(.snappy) { unlocked = nil }
+    }
+
+    private func open(_ entry: InboxEntry) {
+        switch entry.item {
+        case .bot(let bot):
+            store.markRead(bot)
+            show(bot)
+        case .group(let room):
+            store.updateGroup(room) {
+                $0.lastRead = Date.now.timeIntervalSince1970
+                $0.markedUnread = false
+            }
+            if isSplit { selected = nil }
+            openPage = nil
+            openRoom = room
+        }
+    }
+
+    var body: some View {
+        Group {
+            if isSplit {
+                // Always side by side. Left to itself the list slides over the chat in a narrower window, or
+                // hides with no way back, since there's no toolbar to bring it out again.
+                // The owner can hide it with the button beside a chat or ⌃⌘S, and it stays hidden until shown.
+                // Places on the left, the place's list in the middle, and what's open on the right. A window
+                // too narrow for all three keeps the middle and right, with the places in the middle's title.
+                Group {
+                    if place.isFeed {
+                        // Waiting, Tidings and Routines are whole pages: they take the width beside the places,
+                        // and a chat opened from one opens in Chats.
+                        if threeColumns {
+                            NavigationSplitView(columnVisibility: Binding(get: { placesShown ? .all : .detailOnly },
+                                                                          set: { placesShown = $0 != .detailOnly })) {
+                                sidebar
+                            } detail: {
+                                feedPage
+                            }
+                        } else {
+                            feedPage
+                        }
+                    } else if threeColumns {
+                        NavigationSplitView(columnVisibility: Binding(
+                            get: { sidebarHidden ? .detailOnly : placesShown ? .all : .doubleColumn },
+                            set: {
+                                sidebarHidden = $0 == .detailOnly
+                                if $0 != .detailOnly { placesShown = $0 == .all }
+                            })) {
+                            sidebar
+                        } content: {
+                            middleColumn
+                        } detail: {
+                            detailColumn
+                        }
+                    } else {
+                        // iPad in portrait or a narrower window: two columns, with the places in the middle's title.
+                        // A three-column view told to show two still showed all three on iPad, and squeezed the chat.
+                        NavigationSplitView(columnVisibility: Binding(get: { sidebarHidden ? .detailOnly : .all },
+                                                                      set: { sidebarHidden = $0 == .detailOnly })) {
+                            middleColumn
+                        } detail: {
+                            detailColumn
+                        }
+                    }
+                }
+                .navigationSplitViewStyle(.balanced)
+                // ⌃⌘S, as in Apple's apps. Here rather than in the app's menus: a menu group placed beside the
+                // system's sidebar items took the iPad down while it built its menus.
+                .background {
+                    Button(sidebarHidden ? "Show Inbox" : "Hide Inbox") { withAnimation(.snappy) { sidebarHidden.toggle() } }
+                        .keyboardShortcut("s", modifiers: [.command, .control])
+                        .opacity(0)
+                        .accessibilityHidden(true)
+                }
+            } else {
+                NavigationStack(path: $path) {
+                    // A call follows you out of its chat, to the inbox and every other chat. Each screen
+                    // carries it, since the stack ignores an inset from outside it.
+                    home
+                        .followsCall()
+                        .navigationDestination(for: Bot.self) { bot in
+                            ChatView(chat: store.chat(for: bot)).followsCall()
+                        }
+                        .navigationDestination(item: $openRoom) { room in GroupChatView(room: room).followsCall() }
+                }
+            }
+        }
+        .onChange(of: store.pendingScreen, initial: true) { _, screen in
+            guard screen == "watch-guide" || screen == "tidings" else { return }
+            store.pendingScreen = nil
+            dismissSheets()
+            showTidings = false
+            TerminalStore.shared.isPresented = false
+            // A bot's proposal opens the guide; a meeting prep card opens the feed it's in.
+            if screen == "watch-guide" { showWatchGuide = true } else { go(.tidings) }
+        }
+        .onChange(of: store.pendingChat) { _, bot in
+            guard let bot else { return }
+            store.pendingChat = nil
+            dismissSheets()
+            showTidings = false
+            TerminalStore.shared.isPresented = false
+            show(bot)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+            hasRoom = $0 >= Self.splitWidth
+            threeColumns = $0 >= Self.threeColumnWidth
+        }
+        // Resizing a window across the line keeps the open chat open.
+        .onChange(of: isSplit) { _, split in
+            if split {
+                if let bot = path.first { selected = bot }
+                path = []
+            } else if let bot = selected {
+                path = [bot]
+            }
+        }
+        .task {
+            // Asked once there's a real bot to hear from, not in a demo.
+            if !store.isDemo { PushManager.requestPermission() }
+            // Unread counts are one quick request, so they don't wait behind every row's reload.
+            async let counts: Void = store.refreshInbox()
+            await store.refresh()
+            await counts
+            await checkAchievements()
+            await MacUpdater.shared.check()
+            #if DEBUG
+            let env = ProcessInfo.processInfo.environment
+            if let name = env["HERMES_OPEN"], let bot = store.bots.first(where: { $0.name == name }) { show(bot) }
+            if env["HERMES_SCREEN"] == "settings" { showSettings = true }
+            if env["HERMES_SCREEN"] == "tidings-settings" { showTidingsSettings = true }
+            if env["HERMES_SCREEN"] == "watching" { showWatching = true }
+            if env["HERMES_SCREEN"] == "projects" { go(.projects) }
+            if env["HERMES_SCREEN"] == "places" { showPlaces = true }
+            if env["HERMES_SCREEN"] == "browser" { showBrowser = true }
+            if env["HERMES_SCREEN"] == "watch-guide" { showWatchGuide = true }
+            if env["HERMES_SCREEN"] == "morning-brief" { showBrief = true }
+            if env["HERMES_SCREEN"] == "tidings" { go(.tidings) }
+            if env["HERMES_SCREEN"] == "report" { showReport = true }
+            if env["HERMES_SCREEN"] == "card-designs" { showCardDesigns = true }
+            // HERMES_FILE=<full path> opens that file a moment after launch, over whatever screen is up.
+            if let path = env["HERMES_FILE"] {
+                Task {
+                    try? await Task.sleep(for: .seconds(4))
+                    FilePresenter.show(path, bot: nil)
+                }
+            }
+            if env["HERMES_SCREEN"] == "create" { editor = .create }
+            if env["HERMES_SCREEN"] == "routines" { go(.routines) }
+            if env["HERMES_SCREEN"] == "hub" { showHub = true }
+            if env["HERMES_SCREEN"] == "waiting" { go(.waiting) }
+            if env["HERMES_SCREEN"] == "profile", let bot = store.bots.first { editor = .edit(bot) }
+            if env["HERMES_SCREEN"] == "models" { showModels = true }
+            if env["HERMES_SCREEN"] == "voices" { showVoices = true }
+            if env["HERMES_SCREEN"] == "terminal" { TerminalStore.shared.isPresented = true }
+            // HERMES_PAGE=area:<name> or project:<name> opens that page, beside its list in a wide window.
+            if let page = env["HERMES_PAGE"], let colon = page.firstIndex(of: ":") {
+                let name = String(page[page.index(after: colon)...])
+                let ref: PageRef = page.hasPrefix("area") ? .area(name) : .project(name)
+                if isSplit {
+                    placeName = HomePlace.projects.rawValue
+                    openPage = ref
+                }
+            }
+            #endif
+        }
+        .task {
+            // Status every three seconds, which also reloads a row the moment it changes. Every half minute
+            // all the rows are reloaded anyway, for anything the status can't show.
+            var ticks = 0
+            await store.refreshTidings()
+            await store.refreshOverview()
+            await store.refreshPluginUpdate()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                // An open chat on a phone covers the list and keeps the status fresh itself.
+                guard scenePhase == .active, isSplit || path.isEmpty else { continue }
+                ticks += 1
+                if ticks % 10 == 0 {
+                    await store.refresh()
+                    await store.refreshTidings()
+                    await store.refreshOverview()
+                }
+                await store.refreshInbox()
+            }
+        }
+        // Coming back to the app or to the list is when it has to be right, so don't wait for the next tick.
+        // Only a return from the background reloads everything. Face ID, Control Center and a notification
+        // banner also pass through inactive and back, and the counts are enough for those.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wasAway = true }
+            guard phase == .active else { return }
+            let full = wasAway
+            wasAway = false
+            Task {
+                await store.refreshInbox()
+                guard full else { return }
+                await store.refresh()
+                await store.refreshTidings()
+                await store.refreshOverview()
+                await store.refreshPluginUpdate()
+                await MacUpdater.shared.check()
+            }
+        }
+        .onChange(of: path.count) { _, depth in
+            guard depth == 0 else { return }
+            Task {
+                await store.refreshInbox()
+                await store.refresh()
+            }
+        }
+        // Message search, after a short pause in typing.
+        .task(id: search) {
+            let text = search.trimmingCharacters(in: .whitespaces)
+            guard text.count >= 2, let profile = store.pairedProfiles.first else { hits = []; return }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            hits = (try? await store.api(for: profile)?.search(text)) ?? []
+        }
+        .onChange(of: store.wantsSettings) { _, wanted in
+            guard wanted else { return }
+            store.wantsSettings = false
+            showSettings = true
+        }
+        // Also as the inbox first appears, and again once the bots are known. A shortcut that starts the app
+        // names its bot before there's an inbox to hear it, and the chat never opened.
+        .onChange(of: store.pendingProfile, initial: true) { openPending() }
+        .onChange(of: store.bots.map(\.profile)) { openPending() }
+        .onChange(of: store.bots.map(\.name), initial: true) { store.publishShortcutNames() }
+        .confirmationDialog(muting.map { "Mute \($0.name)" } ?? "Mute",
+                            isPresented: Binding(get: { muting != nil }, set: { if !$0 { muting = nil } }),
+                            titleVisibility: .visible) {
+            if let bot = muting { muteChoices(bot) }
+        } message: {
+            Text("Notifications stop until then. The chat stays in your inbox.")
+        }
+        .confirmationDialog(removing.map { "Remove \($0.name) from this \(Device.name)?" } ?? "Remove",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { if let bot = removing { store.remove(bot) } }
+        } message: {
+            Text("The bot keeps running on your \(Host.name). To get it back here, you'd connect again.")
+        }
+        .sheet(isPresented: $showSettings) { SettingsView().environment(store).followsCall(always: true) }
+        .sheet(isPresented: Binding(get: { !whatsNew.isEmpty }, set: { if !$0 { whatsNew = [] } })) {
+            WhatsNewView(releases: whatsNew)
+        }
+        .task {
+            // A moment after opening, so it doesn't land on top of a chat a notification is opening.
+            try? await Task.sleep(for: .seconds(1))
+            guard !store.isDemo, store.pendingProfile == nil else { return }
+            whatsNew = WhatsNew.pending(paired: !store.bots.isEmpty)
+        }
+        // So the button's dot shows sessions already running on the Mac.
+        .task(id: showsTerminal) { if showsTerminal { await TerminalStore.shared.refresh() } }
+        .sheet(isPresented: Binding(get: { TerminalStore.shared.isPresented }, set: { TerminalStore.shared.isPresented = $0 })) {
+            TerminalSheet(terminal: TerminalStore.shared).environment(store).followsCall(always: true)
+        }
+        .sheet(isPresented: $showTidingsSettings) { NavigationStack { TidingsSettingsView() }.environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showWatching) { NavigationStack { WatchingView() }.environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showPlaces) { NavigationStack { PlacesView() }.environment(store).followsCall(always: true) }
+        .fullScreenCover(isPresented: $showBrowser) { NavigationStack { BotBrowserView() }.environment(store) }
+        .sheet(isPresented: $showWatchGuide) { NavigationStack { WatchGuideView() }.environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showBrief) { NavigationStack { MorningBriefView() }.environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showReport) { NavigationStack { ReportProblemView() }.environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showCardDesigns) { NavigationStack { CardDesignsView() }.environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showRoutines) { RoutinesView().environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showHub) { HubView().environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showWaiting) {
+            WaitingView { bot, card in
+                showWaiting = false
+                if let card { store.pendingJump = .init(profile: bot.profile, message: card) }
+                show(bot)
+            }
+            .environment(store)
+            .followsCall(always: true)
+        }
+        .sheet(isPresented: $showTidings) {
+            TidingsView(open: { bot in
+                showTidings = false
+                show(bot)
+            }, chat: { bot, quote in
+                showTidings = false
+                store.pendingQuote = PendingAsk(profile: bot.profile, text: quote)
+                show(bot)
+            }, settings: {
+                showTidings = false
+                showTidingsSettings = true
+            }, go: { destination in
+                showTidings = false
+                switch destination {
+                case .settings: showSettings = true
+                case .tidingsSettings: showTidingsSettings = true
+                case .terminal: TerminalStore.shared.isPresented = true
+                }
+            })
+            .environment(store)
+            .followsCall(always: true)
+        }
+        .sheet(isPresented: $showAchievements) { NavigationStack { AchievementsView() }.environment(store).followsCall(always: true) }
+        #if DEBUG
+        .sheet(isPresented: $showVoices) {
+            NavigationStack { VoicePickerView(bot: store.bots.first) }.environment(store)
+        }
+        .sheet(isPresented: $showModels) {
+            if let profile = store.pairedProfiles.first {
+                NavigationStack { ModelPickerView(scope: .bot(profile), current: nil) {} }.environment(store)
+            }
+        }
+        #endif
+        .sheet(isPresented: $showNewGroup) { NewGroupView { openRoom = $0 }.environment(store) }
+        .sheet(item: $editor) { mode in BotSheet(mode: mode).environment(store).followsCall(always: true) }
+    }
+
+    /// The inbox: header, list and bottom bar.
+    private var home: some View {
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            if projectsOn, showsProjects, !isSplit { ProjectsView() } else { list }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 10) {
+                if store.isDemo, !Self.marketingShots { DemoBanner() }
+                if store.bridgeMissing {
+                    FinishSetupBanner(title: "Finish setting up Hermit", detail: "Cards and notifications need one step on your \(Host.name).")
+                } else if !store.botsNeedingSetup.isEmpty {
+                    FinishSetupBanner(title: Self.needsSetup(store.botsNeedingSetup.map { Bot.displayName(for: $0) }),
+                                      detail: "It can chat, but cards and notifications need setup run again.")
+                }
+                if showsPluginUpdate { PluginUpdateBanner() }
+                #if targetEnvironment(macCatalyst)
+                MacUpdateBanner()
+                #endif
+                if showsTidingsOffer {
+                    TidingsOfferCard {
+                        store.tidingsOfferSeen = true
+                        showTidingsSettings = true
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if let unlocked {
+                    UnlockBanner(badge: unlocked) {
+                        showAchievements = true
+                        withAnimation(.snappy) { self.unlocked = nil }
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if search.isEmpty, !searchFocused, store.overview?.on == true || showsTerminal {
+                    HStack(alignment: .center, spacing: 10) {
+                        if let overview = store.overview, overview.on {
+                            InboxSummaryStrip(overview: overview)
+                        } else {
+                            Spacer()
+                        }
+                        if showsTerminal { TerminalButton(terminal: terminal) }
+                    }
+                    .padding(.horizontal, 14)
+                    .transition(.opacity)
+                }
+                bottomBar
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// Narrower than this, a list and a chat side by side leave the chat too little room.
+    private static let splitWidth: CGFloat = 760
+
+    private var isSplit: Bool { sizeClass == .regular && hasRoom }
+
+    /// Narrower than this, the places fold into the middle column's title.
+    private static let threeColumnWidth: CGFloat = 1060
+
+    /// Tidings while the Mac has it, and Projects while it's on.
+    private var places: [HomePlace] {
+        HomePlace.allCases.filter {
+            switch $0 {
+            case .tidings: showsTidingsButton
+            case .projects: projectsOn
+            default: true
+            }
+        }
+    }
+
+    private var place: HomePlace {
+        let chosen = HomePlace(rawValue: placeName) ?? .chats
+        return places.contains(chosen) ? chosen : .chats
+    }
+
+    private var placeBinding: Binding<HomePlace> {
+        Binding(get: { place }, set: { placeName = $0.rawValue })
+    }
+
+    private func placeCount(_ place: HomePlace) -> Int {
+        switch place {
+        case .chats: store.entries().reduce(0) { $0 + ($1.hidden ? 0 : $1.unread) }
+        case .waiting: waitingCount
+        default: 0
+        }
+    }
+
+    private func placeDot(_ place: HomePlace) -> Bool { place == .tidings && store.tidingsOn && store.tidingsHasNews }
+
+    /// Waiting, Tidings and Routines in the middle of a wide window; sheets on a phone.
+    private func go(_ place: HomePlace) {
+        if isSplit {
+            placeName = place.rawValue
+            if sidebarHidden { sidebarHidden = false }
+            return
+        }
+        switch place {
+        case .chats: path = []
+        case .waiting: showWaiting = true
+        case .tidings: showTidings = true
+        case .projects: showsProjects = true
+        case .routines: showRoutines = true
+        }
+    }
+
+    private var sidebar: some View {
+        PlacesSidebar(place: placeBinding, places: places, count: placeCount, dot: placeDot,
+                      settings: { showSettings = true }, newBot: { editor = .create },
+                      newGroup: { showNewGroup = true }, more: { showHub = true })
+            .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
+            .toolbar(removing: .sidebarToggle)
+            .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// The places are out of sight: in a narrower window, or folded away on the Mac by dragging the divider.
+    /// The place's title is then the way to them, with a button to bring the column back.
+    private var placesFolded: Bool { !threeColumns || !placesShown }
+
+    private var switcher: PlaceSwitcher? {
+        guard placesFolded else { return nil }
+        return PlaceSwitcher(place: placeBinding, places: places,
+                             showPlaces: threeColumns ? { withAnimation(.snappy) { placesShown = true } } : nil)
+    }
+
+    private var feedPage: some View {
+        placeList
+            .environment(\.placeSwitcher, switcher)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.background)
+            .toolbar(.hidden, for: .navigationBar)
+            .followsCall()
+    }
+
+    private var middleColumn: some View {
+        placeColumn
+            .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 480)
+            // Hermit's own button beside the chat does this, so the system's would be a second one.
+            .toolbar(removing: .sidebarToggle)
+            .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// What's open on the right: a chat, a group, or a project's or area's page.
+    @ViewBuilder private var detailColumn: some View {
+        if let page = openPage, openRoom == nil {
+            // Pages bring their own stack, for a project opened from an area.
+            pageView(page).id(page).followsCall()
+        } else {
+            NavigationStack {
+                if let room = openRoom {
+                    GroupChatView(room: room).id(room.id).environment(\.besideList, true).followsCall()
+                } else if let selected {
+                    ChatView(chat: store.chat(for: selected)).id(selected.id).environment(\.besideList, true).followsCall()
+                } else {
+                    VStack(spacing: 12) {
+                        Image("HermitMark").resizable().frame(width: 72, height: 72).foregroundStyle(Theme.tertiary)
+                        Text("Choose a bot to chat with").foregroundStyle(Theme.tertiary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // Where the chat header puts it, so it doesn't jump when a chat opens or closes.
+                    .overlay(alignment: .topLeading) { SidebarToggle().padding(.horizontal, Theme.gutter).padding(.top, 6) }
+                    .background(Theme.background)
+                    .toolbar(.hidden, for: .navigationBar)
+                    .followsCall()
+                }
+            }
+        }
+    }
+
+    /// The middle column: the chosen place's list.
+    @ViewBuilder private var placeColumn: some View {
+        switch place {
+        case .chats:
+            home
+        default:
+            VStack(spacing: 0) {
+                // Waiting, Tidings and Routines head their own pages; Projects needs a title.
+                if place == .projects {
+                    PlaceHeader(place: placeBinding, places: places, switcher: placesFolded, showPlaces: switcher?.showPlaces)
+                }
+                placeList
+                    .environment(\.placeSwitcher, switcher)
+            }
+            .background(Theme.background)
+        }
+    }
+
+    @ViewBuilder private var placeList: some View {
+        Group {
+            switch place {
+            case .chats: EmptyView()
+            case .waiting:
+                WaitingView { bot, card in
+                    if let card { store.pendingJump = .init(profile: bot.profile, message: card) }
+                    show(bot)
+                }
+            case .tidings:
+                if store.tidingsOn {
+                    TidingsView(open: { show($0) }, chat: { bot, quote in
+                        store.pendingQuote = PendingAsk(profile: bot.profile, text: quote)
+                        show(bot)
+                    }, settings: { showTidingsSettings = true }, go: { destination in
+                        switch destination {
+                        case .settings: showSettings = true
+                        case .tidingsSettings: showTidingsSettings = true
+                        case .terminal: TerminalStore.shared.isPresented = true
+                        }
+                    })
+                } else {
+                    NavigationStack { TidingsSettingsView() }
+                }
+            case .projects: ProjectsView()
+            case .routines: RoutinesView()
+            }
+        }
+        .environment(\.inColumn, true)
+        .environment(\.openPage) { page in
+            openRoom = nil
+            openPage = page
+        }
+    }
+
+    @ViewBuilder private func pageView(_ page: PageRef) -> some View {
+        Group {
+            switch page {
+            case .project(let name): NavigationStack { SubjectView(name: name).toolbar(.hidden, for: .navigationBar) }
+            case .area(let name): AreaView(name: name)
+            }
+        }
+        .environment(\.inColumn, true)
+    }
+
+    /// "Therapist needs setup", "Therapist and Coach need setup", "3 bots need setup".
+    static func needsSetup(_ names: [String]) -> String {
+        switch names.count {
+        case 1: "\(names[0]) needs setup"
+        case 2: "\(names[0]) and \(names[1]) need setup"
+        default: "\(names.count) bots need setup"
+        }
+    }
+
+    /// On iPad and Mac the chat opens beside the list. On iPhone it replaces it, one level above the inbox,
+    /// so opening a chat that's already showing (from a notification, say) never stacks another copy.
+    private func show(_ bot: Bot) {
+        openRoom = nil
+        openPage = nil
+        // From Waiting or Tidings, the chat opens in Chats, beside the inbox.
+        if isSplit, place.isFeed { placeName = HomePlace.chats.rawValue }
+        if isSplit {
+            selected = bot
+        } else if path.map(\.id) != [bot.id] {
+            path = [bot]
+        }
+    }
+
+    /// A notification tap lands in its chat, not under whatever sheet happened to be open.
+    private func dismissSheets() {
+        showSettings = false
+        showRoutines = false
+        showHub = false
+        showWaiting = false
+        showAchievements = false
+        showNewGroup = false
+        showModels = false
+        showVoices = false
+        showReport = false
+        showCardDesigns = false
+        showTidingsSettings = false
+        showWatching = false
+        showWatchGuide = false
+        editor = nil
+    }
+
+    private var header: some View {
+        HStack {
+            if isSplit {
+                // Settings, More and New are at the top of the places beside it.
+                PlaceHeader(place: placeBinding, places: places, switcher: placesFolded, padded: false, showPlaces: switcher?.showPlaces)
+            } else {
+                Button { showSettings = true } label: {
+                    InitialsBadge(name: store.userName, size: 46)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
+                Spacer()
+            }
+            ComputerButton()
+            BotBrowserButton()
+            if !isSplit {
+            GlassCircleButton(systemName: "ellipsis", label: "Routines, tools, connectors and usage") { showHub = true }
+            Menu {
+                Button("New Bot", systemImage: "sparkles") { editor = .create }
+                Button("New Group", systemImage: "person.3") { showNewGroup = true }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: scaled(18), weight: .medium))
+                    .foregroundStyle(Theme.primary)
+                    .frame(width: 46, height: 46)
+                    .glass(Circle())
+            }
+            .accessibilityLabel("New")
+            }
+        }
+        .frame(minHeight: isSplit ? 40 : nil)
+        .padding(.horizontal, 20)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
+        .overlay(alignment: .bottom) {
+            if projectsOn, !isSplit {
+                // Projects sit beside the chats rather than behind another button.
+                Picker("Show", selection: $showsProjects.animation(.snappy)) {
+                    Text("Chats").tag(false)
+                    Text("Projects").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 200)
+                .offset(y: 44)
+            }
+        }
+        .padding(.bottom, projectsOn && !isSplit ? 44 : 0)
+    }
+
+    private var list: some View {
+        let entries = store.entries()
+        let found = entries.filter(matches)
+        let flat = !search.isEmpty
+        let sections = InboxEntry.sections(found)
+        // Pinned chats are ordinary rows kept at the top, so pinning never hides a chat's preview.
+        let rows = search.isEmpty ? sections.pinned + sections.rows : found
+        return List {
+            if let error = store.loadError {
+                Button {
+                    Haptics.tap()
+                    Task {
+                        await store.refresh()
+                        await store.refreshInbox()
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "wifi.exclamationmark").font(.system(size: scaled(15), weight: .semibold))
+                        Text(error).font(.system(size: scaled(15))).lineLimit(2)
+                        Spacer(minLength: 8)
+                        Text("Retry").font(.system(size: scaled(15), weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.primary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
+                .buttonStyle(.plain)
+                .inboxRow()
+            }
+            ForEach(rows) { entry in row(entry) }
+            if rows.isEmpty {
+                Text("No matches")
+                    .foregroundStyle(Theme.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 60)
+                    .inboxRow()
+            }
+            if !flat, !entries.isEmpty, entries.allSatisfy({ $0.unread == 0 && $0.needs.isEmpty }) {
+                CaughtUpHermit().inboxRow()
+            }
+            if !search.isEmpty, !hits.isEmpty {
+                Text("In messages").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
+                    .padding(.horizontal, 20).padding(.top, 14).inboxRow()
+                ForEach(hits) { hit in hitRow(hit).inboxRow() }
+            }
+            if !flat, !sections.hidden.isEmpty {
+                Button {
+                    withAnimation(.snappy) { showHidden.toggle() }
+                } label: {
+                    HStack {
+                        Text("Hidden")
+                        Text("\(sections.hidden.count)").foregroundStyle(Theme.tertiary)
+                        Spacer()
+                        Image(systemName: showHidden ? "chevron.up" : "chevron.down").font(.system(size: scaled(13), weight: .semibold))
+                    }
+                    .font(.system(size: scaled(16)))
+                    .foregroundStyle(Theme.secondary)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .inboxRow()
+                if showHidden { ForEach(sections.hidden) { entry in row(entry) } }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable {
+            await store.refresh()
+            await store.refreshInbox()
+        }
+    }
+
+    /// The conversation open beside the list, on iPad and Mac.
+    private func isOpen(_ entry: InboxEntry) -> Bool {
+        guard isSplit else { return false }
+        switch entry.item {
+        case .bot(let bot): return openRoom == nil && selected?.id == bot.id
+        case .group(let room): return openRoom?.id == room.id
+        }
+    }
+
+    private func row(_ entry: InboxEntry) -> some View {
+        Button { open(entry) } label: {
+            switch entry.item {
+            case .bot(let bot):
+                BotRow(bot: bot, entry: entry, summary: store.summaries[bot.id], muted: store.isMuted(bot.profile),
+                       activity: bot.sessionId.flatMap { store.rowLines.activity[$0] },
+                       brief: store.summaries[bot.id].flatMap { store.rowLines.brief(for: bot.id, preview: $0.preview) })
+            case .group(let room):
+                GroupRow(room: room, entry: entry)
+            }
+        }
+        .buttonStyle(.plain)
+        .background {
+            if isOpen(entry) {
+                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.fill).padding(.horizontal, 8)
+            }
+        }
+        .accessibilityAddTraits(isOpen(entry) ? .isSelected : [])
+        .contextMenu { menu(entry) }
+        // Swiping is a touch gesture. On the Mac a trackpad swipe squeezed the row to a sliver around its button,
+        // and the right-click menu has the same actions.
+        #if !targetEnvironment(macCatalyst)
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button { toggleRead(entry) } label: {
+                Label(entry.unread > 0 ? "Read" : "Unread", systemImage: entry.unread > 0 ? "envelope.open" : "envelope.badge")
+            }
+            .tint(.blue)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button { toggleHidden(entry) } label: {
+                Label(entry.hidden ? "Unhide" : "Hide", systemImage: entry.hidden ? "eye" : "eye.slash")
+            }
+            .tint(.indigo)
+            if case .bot(let bot) = entry.item {
+                let muted = store.isMuted(bot.profile)
+                Button {
+                    if muted { store.setMuted(false, profile: bot.profile) } else { muting = bot }
+                } label: {
+                    Label(muted ? "Unmute" : "Mute", systemImage: muted ? "bell" : "bell.slash")
+                }
+                .tint(.gray)
+            }
+            Button { togglePin(entry) } label: {
+                Label(entry.pinned ? "Unpin" : "Pin", systemImage: entry.pinned ? "pin.slash" : "pin")
+            }
+            .tint(.orange)
+        }
+        #endif
+        .inboxRow()
+    }
+
+    @ViewBuilder
+    private func menu(_ entry: InboxEntry) -> some View {
+        Button(entry.pinned ? "Unpin" : "Pin", systemImage: entry.pinned ? "pin.slash" : "pin") { togglePin(entry) }
+        Button(entry.unread > 0 ? "Mark as Read" : "Mark as Unread",
+               systemImage: entry.unread > 0 ? "envelope.open" : "envelope.badge") { toggleRead(entry) }
+        Button(entry.hidden ? "Unhide" : "Hide",
+               systemImage: entry.hidden ? "eye" : "eye.slash") { toggleHidden(entry) }
+        if case .bot(let bot) = entry.item {
+            if store.isMuted(bot.profile) {
+                let end = store.muteEnd(bot.profile)
+                Button(end.map { "Unmute (muted until \($0.formatted(date: .omitted, time: .shortened)))" } ?? "Unmute",
+                       systemImage: "bell") { store.setMuted(false, profile: bot.profile) }
+            } else {
+                Menu("Mute", systemImage: "bell.slash") { muteChoices(bot) }
+            }
+            Button("Customize", systemImage: "paintbrush") { editor = .edit(bot) }
+            Button("Remove", systemImage: "trash", role: .destructive) { removing = bot }
+        }
+    }
+
+    @ViewBuilder
+    private func muteChoices(_ bot: Bot) -> some View {
+        Button("For 1 hour") { store.mute(bot.profile, until: .now.addingTimeInterval(3600)) }
+        Button("Until tomorrow morning") { store.mute(bot.profile, until: Self.tomorrowMorning()) }
+        Button("Until I unmute") { store.setMuted(true, profile: bot.profile) }
+    }
+
+    /// 8 AM tomorrow, local time.
+    static func tomorrowMorning(from now: Date = .now) -> Date {
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        return calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }
+
+    private func togglePin(_ entry: InboxEntry) {
+        Haptics.tap()
+        withAnimation(.snappy) {
+            switch entry.item {
+            case .bot(let bot): store.setPinned(!entry.pinned, bot: bot)
+            case .group(let room): store.updateGroup(room) { $0.pinned.toggle() }
+            }
+        }
+    }
+
+    private func toggleRead(_ entry: InboxEntry) {
+        Haptics.tap()
+        switch entry.item {
+        case .bot(let bot): store.setUnread(entry.unread == 0, bot: bot)
+        case .group(let room):
+            store.updateGroup(room) {
+                $0.markedUnread = entry.unread == 0
+                if entry.unread > 0 { $0.lastRead = Date.now.timeIntervalSince1970 }
+            }
+        }
+    }
+
+    private func toggleHidden(_ entry: InboxEntry) {
+        Haptics.tap()
+        withAnimation(.snappy) {
+            switch entry.item {
+            case .bot(let bot): store.setHidden(!entry.hidden, bot: bot)
+            case .group(let room): store.updateGroup(room) { $0.hidden.toggle() }
+            }
+        }
+    }
+
+    @AppStorage(Integrations.terminal) private var terminalOn = false
+    /// What this build added, shown once after an update.
+    @State private var whatsNew: [WhatsNew.Release] = []
+    private var terminal: TerminalStore { TerminalStore.shared }
+    private var showsTerminal: Bool {
+        #if DEBUG
+        // HERMES_TERMINAL=1 shows it without a device key, against a bridge run by hand.
+        if ProcessInfo.processInfo.environment["HERMES_TERMINAL"] == "1" { return true }
+        #endif
+        return terminalOn && store.hasDeviceKey
+    }
+
+    /// HERMES_MARKETING=1, in a debug build, leaves the demo banner off for screenshots.
+    private static var marketingShots: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["HERMES_MARKETING"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    /// Opens the chat a notification or a shortcut asked for.
+    private func openPending() {
+        guard let profile = store.pendingProfile,
+              let bot = store.bots.first(where: { $0.profile == profile && $0.usesBotChat }) else { return }
+        store.pendingProfile = nil
+        let session = store.pendingSession
+        store.pendingSession = nil
+        // A chat moved to another session goes back to the one the notification is about.
+        if let session, session != bot.sessionId {
+            store.chat(for: bot).open(session: session)
+        }
+        dismissSheets()
+        show(bot)
+    }
+
+    private var showsPluginUpdate: Bool {
+        HomeNotices.showsPluginUpdate(store.pluginUpdate, closed: store.pluginUpdateClosed, demo: store.isDemo)
+    }
+
+    /// There whenever the Mac has Tidings, on or off, so it can be found before it's switched on.
+    private var showsTidingsButton: Bool { store.tidingsOn || store.tidings != nil }
+
+    private var showsTidingsOffer: Bool {
+        HomeNotices.showsTidingsOffer(tidingsOn: store.tidings?.on, seen: store.tidingsOfferSeen, demo: store.isDemo,
+                                      busy: store.bridgeMissing || !store.botsNeedingSetup.isEmpty || showsPluginUpdate)
+    }
+
+    /// Every card and approval waiting, across bots.
+    private var waitingCount: Int { store.entries().reduce(0) { $0 + $1.needs.count } }
+
+    private var bottomBar: some View {
+        // Worked out once: each use sorted and rebuilt every row of the inbox again.
+        let waitingCount = waitingCount
+        return HStack(spacing: 12) {
+            // Beside the places in a wide window, Waiting and Tidings have their own rows there.
+            if !isSplit {
+            Button { showWaiting = true } label: {
+                Image(systemName: "tray")
+                    .font(.system(size: scaled(20), weight: .medium))
+                    .foregroundStyle(Theme.primary)
+                    .frame(width: 50, height: 50)
+                    .glass(Circle())
+                    .overlay(alignment: .topTrailing) {
+                        if waitingCount > 0 {
+                            Text("\(waitingCount)")
+                                .font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
+                                .foregroundStyle(Theme.pillText)
+                                .padding(.horizontal, 5)
+                                .frame(minWidth: 20, minHeight: 20)
+                                .background(Theme.pill, in: Capsule())
+                                .offset(x: 3, y: -3)
+                        }
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Waiting on you")
+            .accessibilityValue(waitingCount == 0 ? "Nothing" : "\(waitingCount)")
+            if showsTidingsButton {
+                // Off, it opens its own settings, which say what it is and hold the switch.
+                Button {
+                    if store.tidingsOn { showTidings = true } else {
+                        store.tidingsOfferSeen = true
+                        showTidingsSettings = true
+                    }
+                } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: scaled(19), weight: .medium))
+                        .foregroundStyle(Theme.primary)
+                        .frame(width: 50, height: 50)
+                        .glass(Circle())
+                        .overlay(alignment: .topTrailing) {
+                            if store.tidingsOn, store.tidingsHasNews {
+                                Circle().fill(Theme.pill).frame(width: 11, height: 11).offset(x: -3, y: 3)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Tidings")
+                .accessibilityValue(!store.tidingsOn ? "Off" : store.tidingsHasNews ? "New" : "")
+            }
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.primary)
+                TextField("Search", text: $search)
+                    .focused($searchFocused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+            }
+            .font(.system(size: scaled(17)))
+            .padding(.horizontal, 16)
+            .frame(height: 50)
+            .glass(Capsule())
+        }
+        .padding(.horizontal, 28)
+        .padding(.bottom, 6)
+    }
+}
+
+private extension View {
+    func inboxRow() -> some View {
+        listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+}
+
+/// The number on a row or pinned face, in the bot's color.
+private struct UnreadBubble: View {
+    let count: Int
+    let accent: BotAccent
+
+    var body: some View {
+        Text(count > 99 ? "99+" : "\(count)")
+            .font(.system(size: scaled(13), weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(accent.ink)
+            .padding(.horizontal, 6)
+            .frame(minWidth: 22, minHeight: 22)
+            .background(accent.fill, in: Capsule())
+            .accessibilityLabel("\(count) unread")
+    }
+}
+
+/// Three dots that take turns, for a bot that's busy.
+struct WorkingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.4)) { context in
+            let step = Int(context.date.timeIntervalSinceReferenceDate / 0.4) % 3
+            HStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle()
+                        .fill(Theme.secondary)
+                        .frame(width: 5, height: 5)
+                        .opacity(reduceMotion || index == step ? 1 : 0.35)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct BotRow: View {
+    let bot: Bot
+    let entry: InboxEntry
+    let summary: BotSummary?
+    let muted: Bool
+    /// What the bot is doing right now, in a few words.
+    var activity: String?
+    /// A short summary standing in for a long reply.
+    var brief: String?
+
+    private var isUnread: Bool { entry.unread > 0 }
+
+    var body: some View {
+        HStack(spacing: 16) {
+            BotFace(bot: bot, size: 52)
+                .modifier(Breathing(active: entry.working))
+                .hop(on: entry.unread)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(bot.name)
+                        .font(.system(size: scaled(19), weight: .regular))
+                        .foregroundStyle(Theme.primary)
+                        .lineLimit(1)
+                    if entry.pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: scaled(11)))
+                            .foregroundStyle(Theme.tertiary)
+                            .accessibilityLabel("Pinned")
+                    }
+                    if muted {
+                        Image(systemName: "bell.slash.fill")
+                            .font(.system(size: scaled(12)))
+                            .foregroundStyle(Theme.tertiary)
+                            .accessibilityLabel("Muted")
+                    }
+                    Spacer(minLength: 8)
+                    if let date = summary?.date {
+                        Text(date.listLabel)
+                            .font(.system(size: scaled(14)))
+                            .foregroundStyle(Theme.tertiary)
+                    }
+                }
+                HStack(spacing: 8) {
+                    detail
+                    if isUnread {
+                        Spacer(minLength: 0)
+                        UnreadBubble(count: entry.unread, accent: AvatarStore.shared.accent(for: bot))
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
+    }
+
+    /// What needs you comes first, then what the bot is doing, then its latest message.
+    @ViewBuilder
+    private var detail: some View {
+        if let need = entry.needs.first {
+            Text(need.label)
+                .font(.system(size: scaled(16.5)))
+                .foregroundStyle(need.kind == "approval" ? Theme.danger : Theme.primary)
+                .lineLimit(1)
+        } else if entry.working {
+            HStack(spacing: 7) {
+                Image(systemName: ActivityIcon.symbol(forTool: entry.tool))
+                    .font(.system(size: scaled(14), weight: .medium))
+                    .foregroundStyle(Theme.secondary)
+                    .symbolEffect(.pulse, options: .repeating)
+                    .contentTransition(.symbolEffect(.replace))
+                    .accessibilityHidden(true)
+                Text(activity ?? (entry.tool == nil ? "Thinking" : "Working"))
+                    .font(.system(size: scaled(16.5)))
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+                WorkingDots()
+            }
+            .animation(.easeInOut(duration: 0.25), value: activity)
+        } else if let brief {
+            // A summary, not the reply itself, so it's marked with a sparkle.
+            HStack(spacing: 6) {
+                Image(systemName: "sparkle")
+                    .font(.system(size: scaled(12), weight: .semibold))
+                    .foregroundStyle(Theme.tertiary)
+                Text(brief)
+                    .font(.system(size: scaled(16.5)))
+                    .foregroundStyle(isUnread ? Theme.primary : Theme.secondary)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Summary: \(brief)")
+        } else {
+            if summary?.isHandoff == true {
+                Image(systemName: "paperplane")
+                    .font(.system(size: scaled(14)))
+                    .foregroundStyle(Theme.secondary)
+            }
+            Text(summary?.preview.isEmpty == false ? summary!.preview : "Say hello")
+                .font(.system(size: scaled(16.5)))
+                .foregroundStyle(isUnread ? Theme.primary : Theme.secondary)
+                .lineLimit(1)
+        }
+    }
+}
+
+private struct GroupRow: View {
+    let room: GroupRoom
+    let entry: InboxEntry
+
+    var body: some View {
+        HStack(spacing: 16) {
+            GroupFaces(members: room.members)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(room.name)
+                        .font(.system(size: scaled(19)))
+                        .foregroundStyle(Theme.primary)
+                        .lineLimit(1)
+                    if entry.pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: scaled(11)))
+                            .foregroundStyle(Theme.tertiary)
+                            .accessibilityLabel("Pinned")
+                    }
+                }
+                Text("\(room.members.count) bots")
+                    .font(.system(size: scaled(16.5)))
+                    .foregroundStyle(entry.unread > 0 ? Theme.primary : Theme.secondary)
+            }
+            Spacer()
+            if entry.unread > 0 {
+                Circle()
+                    .fill(Theme.pill)
+                    .frame(width: 10, height: 10)
+                    .accessibilityLabel("Unread")
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
+    }
+}
+
+struct InitialsBadge: View {
+    let name: String
+    var size: CGFloat
+
+    private var initials: String {
+        name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+    }
+
+    var body: some View {
+        Text(initials)
+            .font(.system(size: scaled(size * 0.36), weight: .semibold))
+            .foregroundStyle(Theme.primary)
+            .frame(width: size, height: size)
+            .background(Theme.surfaceRaised, in: Circle())
+            .overlay(Circle().stroke(Theme.hairline, lineWidth: 1))
+    }
+}
+
+/// A newer plugin is published than the one on the Mac. Most "it doesn't do that for me" comes down to this.
+private struct PluginUpdateBanner: View {
+    @Environment(AppStore.self) private var store
+    @State private var confirming = false
+    @State private var errorText: String?
+
+    private var detail: String {
+        if let errorText { return errorText }
+        if store.pluginUpdating { return "Updating. Bots will be back in about a minute." }
+        if store.pluginUpdate?.canUpdate == true { return "New features and fixes for your \(Host.name)." }
+        return "Update it on your \(Host.name) for new features and fixes."
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill").font(.system(size: scaled(20))).foregroundStyle(Theme.primary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Plugin update \(store.pluginUpdate?.latest ?? "")")
+                    .font(.system(size: scaled(15), weight: .semibold)).lineLimit(1)
+                Text(detail).font(.system(size: scaled(12)))
+                    .foregroundStyle(errorText == nil ? Theme.secondary : Theme.danger)
+            }
+            Spacer(minLength: 4)
+            if store.pluginUpdating {
+                ProgressView()
+            } else {
+                if store.pluginUpdate?.canUpdate == true {
+                    Button("Update") { confirming = true }.buttonStyle(.prominent)
+                }
+                Button { withAnimation(.snappy) { store.pluginUpdateClosed = true } } label: {
+                    Image(systemName: "xmark").font(.system(size: scaled(13), weight: .semibold))
+                        .foregroundStyle(Theme.secondary).frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+        }
+        .padding(14)
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 14)
+        .confirmationDialog("Update and restart?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Update and Restart") {
+                Task {
+                    do {
+                        try await store.installPluginUpdate()
+                        errorText = nil
+                    } catch {
+                        errorText = AppStore.friendly(error)
+                    }
+                }
+            }
+        } message: {
+            Text("Every gateway and dashboard on your \(Host.name) will restart. Any reply in progress will stop.")
+        }
+    }
+}
+
+/// Tidings is off until it's switched on, and easy to never find. Shown once, and closing it is an answer.
+private struct TidingsOfferCard: View {
+    @Environment(AppStore.self) private var store
+    let setUp: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles").font(.system(size: scaled(20))).foregroundStyle(Theme.primary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Try Tidings").font(.system(size: scaled(15), weight: .semibold)).lineLimit(1)
+                Text("Suggestions from the chats you choose. It's off until you switch it on.")
+                    .font(.system(size: scaled(12))).foregroundStyle(Theme.secondary)
+            }
+            Spacer(minLength: 4)
+            Button("Set Up", action: setUp).buttonStyle(.prominent)
+            Button { withAnimation(.snappy) { store.tidingsOfferSeen = true } } label: {
+                Image(systemName: "xmark").font(.system(size: scaled(13), weight: .semibold))
+                    .foregroundStyle(Theme.secondary).frame(width: 30, height: 30)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Not now")
+        }
+        .padding(14)
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 14)
+    }
+}
+
+/// Chat works with only an API key, but cards, notifications and the inbox need Hermit's setup on the Mac.
+private struct FinishSetupBanner: View {
+    let title: String
+    let detail: String
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.circle.fill").font(.system(size: scaled(20))).foregroundStyle(Theme.primary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: scaled(15), weight: .semibold)).lineLimit(1)
+                Text(copied ? "Now send it to your Hermes bot." : detail)
+                    .font(.system(size: scaled(12)))
+                    .foregroundStyle(Theme.secondary)
+            }
+            Spacer()
+            Button(copied ? "Copied" : "Copy Prompt") {
+                UIPasteboard.general.string = SetupPrompt.text
+                Haptics.step()
+                copied = true
+            }
+            .buttonStyle(.prominent)
+        }
+        .padding(14)
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 14)
+    }
+}

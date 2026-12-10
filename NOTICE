@@ -1,0 +1,17 @@
+Hermit
+Copyright 2026 Stephen Ellington
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes or uses the following third-party software, each under its own license:
+
+- blobatar 2.7.0 (bridge/third_party/blobatar), MIT License, Copyright (c) 2026 Alain.
+  https://github.com/Alain00/blobatar
+- SwiftTerm, MIT License, Copyright (c) 2019-2022 Miguel de Icaza and (c) 2017-2019 the xterm.js authors.
+  https://github.com/migueldeicaza/SwiftTerm
+- argmax-oss-swift (WhisperKit), MIT License, Copyright (c) 2024 argmax, inc.
+  https://github.com/argmaxinc/argmax-oss-swift
+- Swift Argument Parser, Apache License 2.0, Copyright (c) Apple Inc. and the Swift project authors.
+  https://github.com/apple/swift-argument-parser
+- WebRTC (downloaded by scripts/fetch-webrtc.sh, not stored here), BSD 3-Clause License,
+  Copyright (c) The WebRTC project authors. https://github.com/stasel/WebRTC

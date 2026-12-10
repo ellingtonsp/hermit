@@ -1,0 +1,158 @@
+import AppIntents
+import SwiftUI
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
+
+// MARK: - Widgets
+
+extension AppStore {
+    /// Saves what the widgets show and asks them to redraw, only when something changed.
+    func publishSnapshot() {
+        let items = entries().compactMap { entry -> InboxSnapshot.Item? in
+            guard case .bot(let bot) = entry.item, bot.usesBotChat, !entry.hidden else { return nil }
+            return InboxSnapshot.Item(profile: bot.profile, name: bot.name, preview: summaries[bot.id]?.preview ?? "",
+                                      unread: entry.unread, need: entry.needs.first?.label,
+                                      colorHex: Self.hex(AvatarStore.shared.accent(for: bot).fill))
+        }
+        // Needs first, then unread, keeping the inbox's order within each.
+        let ordered = items.filter { $0.need != nil } + items.filter { $0.need == nil && $0.unread > 0 }
+            + items.filter { $0.need == nil && $0.unread == 0 }
+        guard InboxSnapshot(items: ordered, updated: .now).save() else { return }
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadTimelines(ofKind: "Inbox")
+        #endif
+    }
+
+    static func hex(_ color: Color) -> String {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: nil)
+        return String(format: "%02X%02X%02X", Int(red * 255), Int(green * 255), Int(blue * 255))
+    }
+}
+
+// MARK: - Shortcuts and Siri
+
+/// A bot you can pick in Shortcuts.
+struct BotEntity: AppEntity {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Bot")
+    static let defaultQuery = BotQuery()
+
+    let id: String
+    let name: String
+
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+}
+
+struct BotQuery: EntityQuery {
+    @MainActor
+    private func all() -> [BotEntity] {
+        AppStore.shared.sortedBots.filter { $0.usesBotChat && $0.hidden != true }
+            .map { BotEntity(id: $0.profile, name: $0.name) }
+    }
+
+    func entities(for identifiers: [String]) async throws -> [BotEntity] {
+        await all().filter { identifiers.contains($0.id) }
+    }
+
+    func suggestedEntities() async throws -> [BotEntity] { await all() }
+}
+
+/// Opens a bot's chat.
+struct OpenBotIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open Bot"
+    static let description = IntentDescription("Opens a bot's chat in Hermit.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Bot") var bot: BotEntity
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppStore.shared.pendingProfile = bot.id
+        return .result()
+    }
+}
+
+/// Opens a bot's chat and sends it a message, so you see the reply arrive.
+struct AskBotIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ask Bot"
+    static let description = IntentDescription("Sends a message to a bot and opens its chat.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Bot") var bot: BotEntity
+    @Parameter(title: "Message", inputOptions: String.IntentInputOptions(multiline: true)) var message: String
+
+    static var parameterSummary: some ParameterSummary { Summary("Ask \(\.$bot) \(\.$message)") }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return .result() }
+        AppStore.shared.pendingAsk = PendingAsk(profile: bot.id, text: text)
+        AppStore.shared.pendingProfile = bot.id
+        return .result()
+    }
+}
+
+/// Opens a bot's chat and starts a phone call with it, as the call button there does.
+struct CallBotIntent: AppIntent {
+    static let title: LocalizedStringResource = "Call Bot"
+    static let description = IntentDescription("Starts a phone call with a bot in Hermit.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Bot") var bot: BotEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("Call \(\.$bot)") }
+
+    /// Why this bot can't be called, in words Siri and Shortcuts show. Nil when it can.
+    nonisolated static func problem(name: String, callsAllowed: Bool, demo: Bool, inCall: Bool) -> String? {
+        if demo { return "Calls aren't part of the demo." }
+        if inCall { return "You're already on a call in Hermit." }
+        if !callsAllowed { return "Voice calls are off for \(name)." }
+        return nil
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let store = AppStore.shared
+        if let problem = Self.problem(name: bot.name, callsAllowed: store.voicePrefs(for: bot.id).calls,
+                                      demo: store.isDemo, inCall: CallSession.shared.isActive) {
+            throw CallBotProblem(text: problem)
+        }
+        store.pendingCall = bot.id
+        store.pendingProfile = bot.id
+        return .result()
+    }
+}
+
+struct CallBotProblem: Error, CustomLocalizedStringResourceConvertible {
+    let text: String
+    var localizedStringResource: LocalizedStringResource { "\(text)" }
+}
+
+struct PendingAsk: Equatable {
+    let profile: String
+    let text: String
+}
+
+extension AppStore {
+    /// Tells Siri the bots' names. Without this it never learns them, and a phrase with a bot's name in
+    /// it, such as "Ask Family in Hermit", isn't recognised at all.
+    func publishShortcutNames() { HermitShortcuts.updateAppShortcutParameters() }
+}
+
+struct HermitShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        // Never "Call": Hermit places calls through CallKit, so Siri takes "Call Family in Hermit" for a
+        // phone call of its own kind, which Hermit doesn't offer, and answers that it can't be used.
+        AppShortcut(intent: CallBotIntent(), phrases: ["Talk to \(\.$bot) in \(.applicationName)", "Talk with \(\.$bot) in \(.applicationName)",
+                                                       "Speak to \(\.$bot) in \(.applicationName)",
+                                                       "Voice chat with \(\.$bot) in \(.applicationName)",
+                                                       "Talk to a bot in \(.applicationName)"],
+                    shortTitle: "Call Bot", systemImageName: "phone")
+        AppShortcut(intent: AskBotIntent(), phrases: ["Ask a bot in \(.applicationName)", "Ask \(\.$bot) in \(.applicationName)"],
+                    shortTitle: "Ask Bot", systemImageName: "bubble.left.and.text.bubble.right")
+        AppShortcut(intent: OpenBotIntent(), phrases: ["Open \(\.$bot) in \(.applicationName)"],
+                    shortTitle: "Open Bot", systemImageName: "bubble.left")
+    }
+}

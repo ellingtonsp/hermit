@@ -1,0 +1,1480 @@
+# Engineering notes
+
+Why things are built the way they are, and the traps already hit. Check here before changing these areas.
+
+## Chat
+
+- **Bot Chat is the conversation.** Main bots use each profile's canonical Bot Chat, found with
+  `/api/sessions?title=Bot%20Chat&include_hidden=1`, so history is shared with Desktop. Turns go through
+  `/v1/runs`, and messages load with `?order=latest&limit=`.
+- **A main bot can leave its Bot Chat** from the session pills, or with New Conversation. `pickedSession`
+  marks it, and `followsBotChat` is what the Bot Chat lookups check: the chat's load, the inbox refresh
+  every five minutes, and `isViewing`, which keeps notifications quiet. Leave any of them on `usesBotChat`
+  and the chat jumps back to the Bot Chat in the middle of reading. A tapped notification opens the session it
+  came from (`pendingSession`), and `open(session:)` treats the Bot Chat's own id as a request to go back.
+  Pills are fetched from 100 sessions, because routine runs fill most of a profile's 40 newest sessions.
+- **Only the Bot Chat follows the live feed.** A session moved off the Bot Chat streams through its run's own
+  events, like a side chat. With the live feed too, every word arrived twice and the reply came out
+  interleaved ("Ready.Ready. This This is").
+- **The chat starts below the measured header stack**: the header, a call's bar, the pinned line and the
+  session pills. It used a fixed 70 points for the header alone, so the first message in a short chat sat
+  under the pinned line and the pills.
+- **The terminal runs on the Mac.** The bridge starts `ssh`, `mosh`, a login shell or `tmux` in a pty, keeps
+  the last megabyte of output with a running offset, and streams it as server-sent events from any offset, so
+  a phone that reconnects asks for exactly what it missed. Typing goes up as POSTs, sent one at a time in
+  order by each tab. Traps: the child needs `TIOCSCTTY` after `setsid` or ssh has no controlling terminal; the
+  child's environment is built from scratch, since the bridge's own holds keys; launchd's `PATH` lacks
+  Homebrew, so programs are looked up in `TERMINAL_PATH`, and the far end's non-login shell lacks it too, so
+  `REMOTE_PATH` goes before `mosh-server` and the multiplexer there ("mosh-server: command not found"); host, user and tmux names are checked against
+  strict patterns and passed as arguments, never through a shell. Only device keys open it
+  (`terminal_allowed`), with the `terminal` switch on. Sessions live in the bridge process, so restarting
+  the bridge ends them, but tmux sessions survive. SwiftTerm is pinned to 1.10.1, the last release without
+  a build-tool plugin, which would need plugin trust in every build script and in CI.
+- **What's New** shows once after an update, on Home, from `WhatsNew.releases` (build numbers, newest last).
+  `whatsNew.seenBuild` remembers the build last seen. A fresh install sees nothing; an update from before
+  the screen existed counts from the build just before this one, so it still sees this build's notes.
+- **Who gets a shell.** Every holder of a device key could open the terminal, and device keys are easy to
+  get: `/pair/new` takes any device key or the default bot's, so a bot can be asked for a pairing code, and
+  `/access/enroll` trades a profile key for a device key. So the terminal is allowed per device
+  (`"terminal": true` in `access.json`), set by `/access/terminal` from a device already allowed. The first
+  is set at the computer, by `hermes hermit setup --terminal` (`allow_terminal_here`), which wants someone
+  typing. It used to be the first device to ask, for itself, while none was allowed, and a review showed two
+  ways to that state for a device nobody chose: getting there before the owner, and pairing enough devices
+  that `DEVICES_KEPT` dropped the owner's phone. So `new_device` never drops an allowed device, and "none
+  allowed" opens nothing. Any later per-device allowance should follow the same three rules. Bots run as the
+  same user and already have a shell, so this guards against a device, not against them. Each open is logged with the device's name and pushed to every
+  device (`announce_terminal`). Plain shells idle for 12 hours close (`terminal_reaper`, every 10 minutes).
+- **herdr and images.** herdr re-sends a pane's images to the outer terminal as kitty graphics: raw pixels
+  (`a=t,f=32`), then a placement at the cursor (`a=p` with columns, rows and `C=1`). It does so without
+  checking `TERM_PROGRAM`, and SwiftTerm 1.10.1 draws all of that, along with sixel and iTerm2 images. Agent
+  counts come from `herdr [--session name] api snapshot`, read by the bridge every five seconds while the
+  sheet is open, for herdr on the Mac only. Test with a herdr session of your own name, never `default`: a
+  second client attaching resizes the owner's panes.
+- **Touch in programs that want the mouse.** SwiftTerm 1.10.1 on iOS reports a tap as the middle button and a
+  drag as middle-button motion, so herdr ignored both. `allowMouseReporting` is off, and `TerminalTab` sends a
+  left click for a tap and a scroll-wheel step per line of a swipe, only while `mouseMode` isn't `.off`. In a
+  plain shell SwiftTerm's own scrollback, selection and keyboard taps are unchanged. Cell size is worked out
+  as SwiftTerm does: the height of ascender to descender plus leading, the width of "W".
+- **Pasting a picture into a session** works the way herdr's own image paste does: the bridge puts the PNG on
+  the Mac's clipboard with `osascript` (as `«class PNGf»`) and writes Ctrl+V (`0x16`) to the pty. Claude Code
+  reads an image from the clipboard on Ctrl+V, and herdr bridges a clipboard image to the remote server for
+  `herdr --remote`. The app sends PNG only, at most 2000 points on a side; the bridge takes up to 12 MB.
+- **Archiving is Hermes's own flag** (`PATCH /api/sessions/{id}` with `archived`), so Desktop agrees. The
+  gateway's list leaves archived sessions out and has no way to include them, so the bridge's
+  `/sessions/archived` reads them from `state.db` for the More list. Sessions archived on a phone before
+  this are archived in Hermes the next time the pills load (`moveLocalArchive`).
+- **Search opens old messages where they are.** The bridge searches every session but routine runs, and only
+  plain messages: hidden turns and notifications match but never show, so they can't be opened. Each hit
+  carries `newer`, the count of messages after it, with compacted rows counted and rewound ones left out,
+  which matches Hermes's offsets when `include_compacted=true`. `reveal` fetches pages of 500 back from the
+  loaded rows to that point (5,000 at most) and keeps them one unbroken run, so later replies merge as usual.
+  Two traps: the chat's own first load could finish after the older pages and replace them, so a full
+  reload keeps loaded rows older than its own; and a jump starts at the end, so the first scroll callback
+  read as "back at the end" and pinned the list there. `seekingUntil` ignores that for a second, and the
+  opening settle skips the end while a search result opens.
+- **Hermes refuses a session title that's already used** (400, `invalid_title`, "already in use"). A new
+  session is named after the first line of its first message, and gets the date and time added when that's
+  taken too. Named after the bot, every new session after the first one failed.
+- **The list is a `UICollectionView`** (`ChatTranscript`) with its own layout and heights known in advance.
+  SwiftUI's lazy stack blanked out and lost text, and a plain stack had to build every row.
+- **Message text is laid out once, in `TextLayout`,** away from the main thread. That one layout gives the
+  bubble its height and is what `MessageTextView` paints, in strips near the screen. Don't put a
+  `UITextView` back in a message: it laid the text out a second time on the main thread while scrolling,
+  and with TextKit 2 its paragraphs shifted and overlapped mid-scroll.
+- **Code blocks wrap, and their height comes from `MessageRendering.codeText` at `codeWidth`.** The block
+  view draws the same string at the same width, so change both together. The copy button has a column of its
+  own (`codeButtonGutter`). Sideways scrolling left long commands running off the bubble and under the button.
+  Inline code carries `MessageRendering.inlineCode`, and a tap on it copies it (`TextLayout.code(at:)`).
+- **Measure scrolling with Settings, Show scrolling stats.** It shows open time, refresh rate and late
+  frames at the top of a chat. Tap the line to copy it. Compare before and after on a real phone.
+  Hermit Dev logs the same numbers for every chat opened, and `scripts/dev.sh stats` prints them. Check
+  the Mac's load first: with other projects' test suites running, the simulator and the bridge both crawl,
+  and that has been mistaken for a regression in the app.
+- **Scroll distance:** use `geometry.visibleRect.maxY`. `containerSize` already excludes insets, so adding
+  them counted twice and left the jump arrow stuck on at the bottom. Two reasoned fixes failed here before
+  anyone measured it.
+- **Streaming:** tokens reach the phone in bursts, so the app reveals text at a steady pace, described
+  under "How a reply streams". A turn guard stops late events from an old turn creating stray bubbles.
+- **Sending while a bot works** queues, steers or interrupts, by the owner's setting (`BusySend`). Steer
+  and redirect go through the bridge's `/controls/correct`.
+- **Replying to a message** is a leftward drag, since a rightward one goes back to the inbox. The quote
+  travels as a hidden `replyPrefix` line, and a Tidings quote starts with `tidingQuotePrefix`.
+- **Composer:** `ComposerField` is a native text view, because SwiftUI's field kept sent text.
+- **Hidden message text:** `ChatModel.split` hides everything agent-only. That covers attachment lines, the
+  `finalDraftMarker` and `alreadySentMarker` blocks, and the `[Spoken summary]` tag that `clean` removes.
+  Add new agent-only text the same way, and test it after a reload as well as live.
+- **Image messages** use a plain instruction with hidden lines. An earlier wording was read by the agent
+  as a system notice.
+
+- **Startup:** previews are cached in `summaries`, and each chat's last transcript in Caches through
+  `ChatCache`, so Home and chats show at once and then update. Launch work runs in parallel, and nothing
+  waits on groups, because the gateway's socket can stall for half a minute during a restart.
+- **Projects pages:** `ProjectsView` is rebuilt each time Home switches between Chats and Projects, and its
+  `@State` goes with it. So the Projects list and each area and project page are kept in `PageCache` (decoded
+  in memory, raw in Caches) whenever they load, and the views start from it, then refresh. Responses from
+  `/projects` posts update it too. Unpairing clears it.
+- **Observable state:** never read and write the same `@Observable` collection in one expression, such as
+  `inbox[x]?.unread = max(inbox[x]?.unread ?? 0, 1)`. That's an exclusivity conflict, and it crashed the app.
+
+- **Pushes:** the bridge skips a push only when the app has said in the last 75 seconds that the chat is on
+  screen. It used to skip when the phone held a live stream open, but iOS keeps that open after the phone
+  locks, so locking to watch a Live Activity silenced the push.
+
+- **Rows drawn by SwiftUI and the safe area:** a hosted row adds any safe area it overlaps to its own
+  height. Cards, time separators and handoff rows grew by the status bar's height as they passed under it
+  and by the composer's or keyboard's near the bottom, then shrank, so one card was measured eight times in
+  a scroll and everything around it wobbled. `.ignoresSafeArea()` inside the row changes nothing. The list
+  itself reports no safe area (`PinnedCollectionView.safeAreaInsets` is zero), since the chat screen
+  already gives it its insets.
+- **The live row at the end of a reply:** the finished reply and the streamed one change in one step, but
+  the live row reports the streamed reply's height once more in that pass and corrects itself a pass later.
+  Taking it made the list a whole reply too tall for a frame, so the reply left the screen and slid back
+  over 0.4 seconds. `update()` sets the live row to a point when `ChatModel.liveIsBare`, and the layout
+  refuses a height over 60 from that row while it's bare. `liveIsBare` is kept beside the values it's made
+  from and isn't watched, so reading it doesn't redraw the chat for every word.
+- **The chat screen's body is expensive:** it rebuilds the header, composer and transcript. Anything that
+  depends on the inbox, which every poll replaces, goes in a small view of its own (`WaitingTray`,
+  `AwayLine`). `updateUIView` returns at once when the rows, width, top and pending set are unchanged,
+  because that body also runs on every keystroke.
+- **A finished reply arrives ready:** `ChatModel.load` parses and lays out the newest rows off the main
+  thread with `MessageRendering.warm`, using the column, size and colours the transcript last drew with
+  (`MessageRendering.screen`).
+- **Only a folded reply is a row of its own kind:** `keepsState` is true for cards and for replies that
+  `CardEcho` folds. Every reply after a card used to be, each with a reuse kind of its own and a guessed
+  height.
+- **The keyboard:** when the list's bottom inset changes it pins to the end if following, and otherwise
+  moves the offset by the same amount, so the messages rise with the keyboard wherever you are.
+- **A card's field and the keyboard:** while a field inside a row has the keyboard, the composer and what
+  sits above it step aside (`onRowEditing`), and the list moves so the card's bottom, where Send is, sits
+  above the keyboard without the field going under the header. The composer rode up on the keyboard and
+  covered Send, with Dictate over it. The list notices the field through UIKit's begin and end editing
+  notifications for any text field inside it, so no card has to report its own focus. SwiftUI's
+  `ScrollViewReader` in a card does nothing here, since the list is UIKit's.
+
+## Name and affiliation
+
+- Nous Research, which makes Hermes Agent and holds the HERMES AGENT mark, complained to Apple about the
+  listing name "Hermit for Hermes" (Apple ref. APP288922-E, December 2026). The listing is now "Hermit: AI
+  Agent Inbox" ("Hermit" alone is taken on the App Store), and its description names Hermes Agent once, as
+  what Hermit works with, followed by a non-affiliation line. In the app, `IndependentNote` says the same at
+  the bottom of Settings, Connection and the pairing screen. Don't brand anything new with "Hermes", and
+  don't use names that echo "Hermes Agent" (the owner's reply to Nous committed to that).
+
+## Cards
+
+- A card is the JSON result of the `hermes_card` tool, so it survives reloads. `answeredCards.<session>` and
+  `editedCards.<session>` in `UserDefaults` hold what happened to it, on that phone only.
+- The plugin enforces content rules because agents ignored instructions alone: `INTERNAL_FIELDS` are
+  dropped, labels are limited to 22 characters, and options can't mix with buttons. Errors are written so
+  the model can correct itself.
+- Bot Chat turns drop per-request instructions, so phone guidance rides on the U+2063 marker through
+  `pre_llm_call`. A double marker means a call and adds the voice guide.
+- `clarify` can't reach the phone from Bot Chat, so questions are cards with `option` actions.
+- Information cards (`CARD_GUIDE`, `info`): bots answered in prose unless something needed approving, because
+  the guide asked a card only for drafts and questions and told them to lead with the answer and "a few short
+  bullets". The guide now asks for a card when the answer is something to look at. Two traps came with it.
+  Any card with a `message` button waited on the owner (`card_need`, `Decisions.asksSomething`), so every
+  dashboard with a Refresh button would have sat in Waiting on You for a week: `info: true` makes a card's
+  buttons offers, and both rules skip it. And any Mail card with a reply button was a draft (`isMailDraft`,
+  kind "draft"), so "what I did in your inbox" came up editable and waited as "Draft ready": a draft is now
+  mail addressed to someone (a To field or `mail`), and `info` is dropped only there, on a question, a text to
+  send and a browser entry. Dropped quietly, since refusing cost a second model turn for a card that was
+  otherwise right. An older app ignores `info` and reads the Mac's waiting list, so it agrees while the Mac is
+  reachable.
+- Routine results (`ROUTINE_GUIDE`): a routine's output is handed to the bot's chat with no app marker, so it
+  got no guide at all. Over two weeks of the owner's bots, 60 of 322 such turns answered with a card and 128
+  with three or more bullets. The guide rides on `routine_name(user_message)`, after the morning brief's veto,
+  so the brief is still posted as written. It can't tell whether the owner reads the chat in Hermit: in
+  another Hermes client the card is a tool result and the reply is one sentence, which is why the Information
+  cards switch covers it. What the wording had to say: "only if the output itself needs the user's go-ahead"
+  and "never invent a question to offer help" (a brief came back with "What should I do first?", which then
+  waits a week and puts buttons on the notification), "each option says what it does in plain words" (options
+  were "Approve P1"), and "if nothing needs the user's attention, send no card" (with the tool's new
+  description alone, "All 42 checks passed" became a card). A reply that ends on a question card already puts
+  its choices on the notification (`reply_push`), so a routine's decision can be answered from the lock screen.
+  Cards a routine sends inside its own run are untouched: with `deliver: local` only waiting ones surface.
+- Tuning the guide: `scripts/card-reach-check.py --against <commit>`. What moved the numbers: "three or more
+  bullets of facts is a card" (a person's details kept coming back as bullets), "don't only advise in prose"
+  for a choice (a model asked "should we" gives its opinion and stops), and "send kind only for a saved design
+  named in this message" (models invent a kind such as `hotel_comparison`). Hermes's default model can't be
+  asked from the bundled Python on this Mac at the moment (the OpenAI client imports a Python 3.14
+  `pydantic_core` under 3.11), so only Sonnet was measured.
+- Blocks and kinds (HER-15): the plugin refuses an unknown block with a reason the model can act on, and the
+  app decodes every block leniently (`CardBlock`), so a newer plugin's block is skipped rather than costing the
+  card. `RichCard` lists its coding keys, so a new card key must be added there too, or it silently never
+  arrives (blocks did exactly that on the first try).
+- Card calls (HER-17) run in the plugin's `pre_llm_call`, which may end a turn with `{"action": "block"}`
+  and no inference. That turn is the bot's own, so Hermes's per-profile connector scope, lazy connections,
+  trust gates and spend limits all apply, which a call from the bridge would have had to rebuild. The app
+  sends `label` plus `[Card call: {"title", "label"}]`; the plugin finds the newest card with that title in
+  `conversation_history` and runs only its `call` and `with`. Hermes stores the prompt as
+  `[Message withheld: ...]`, which the app hides, and the block message as the reply. Every app message ends with
+  the U+2063 marker, so the plugin strips it before matching the call line (0.37.0 missed taps because of it).
+- Solo buttons (`solo: true`, optional `about`) run apart from the chat, so a stack of cards can be cleared
+  without each tap waiting for the bot's turn. The app posts `/cards/solo` with only the session, card (the
+  tool row's id) and label, plus what was typed; the bridge reads the button back from that bot's `state.db`
+  and runs its message in `hermes -p <bot> chat --oneshot --source tool` (hidden from session lists, then
+  archived). Up to four run at once; taps with the same `about` take turns. Results settle on the card
+  (`SoloJob`), with Got it and Talk about this. 45 seconds after the last one settles, the bridge posts one
+  `[Card results: {...}]` turn to the bot's session; the plugin answers it with the summary and no inference,
+  so the bot knows later what was done. A 404 from an older bridge sends the tap to the chat as before. The
+  gateway CLI path refuses `--run-budget`, so the bridge's own timeout bounds a run. Measured on Chief of
+  Staff (2026-11-16): one tap 26 s; eight taps a second apart settled 49 s after the last tap, against 147 s
+  one at a time. Side runs started without `GOG_KEYRING_PASSWORD` in their terminal env (the bot loads it, but
+  commands see only names in `terminal.env_passthrough`), so each first gog call failed and the bot fetched it
+  itself; one of the eight gave up. Listing it in the bot's `env_passthrough` fixes that, outside this repo.
+- Taps never wait on a busy bot (`Triage.route`). With the bot free, a tap goes to its chat as always. While it
+  works: a card from the running turn steers it; a simple choice (an option, a question card, or a label such as
+  Approve, Skip, Later) is queued for when the turn ends; anything that asks for work goes to a helper, the solo
+  path above with `helper: true`, so the bridge accepts any button with a message unless the bot pinned it with
+  `solo: false`. Taps about one project take turns (the card's `subject` is the helper's `about`). A helper the
+  bridge refuses (Card helpers off, an older bridge) falls back to the queue, pinned so it can't loop. Waiting
+  on You no longer greys its buttons while a bot works, and a card with a helper on it leaves the list until it
+  fails. Settings → Cards → Card helpers, on by default, enforced in `start_solo`.
+- `{{input.x}}` is left alone when a kind is filled (`fill(..., tapped=False)`), so a template can carry it to the
+  card. The app puts entered values into a message itself, but for a call it sends them in the tap's JSON and
+  the plugin fills the bot's own `with` (`tapped=True`), after `take_inputs` keeps only plain values.
+- A bot in a long session can keep an old description of `hermes_card` from an earlier `tool_describe` and
+  never send a newer parameter: on 0.40.0 Family's bot dropped `id` even when asked by name, and sent it once
+  told to look the tool up again. The per-message phone guide (always current) names the newer features and
+  says to look the tool up again, and the saved designs list rides with it.
+- Kinds are filled in by the plugin, not the app: the transcript keeps the finished card, so it survives
+  reloads and shows on older apps. The kind's preview runs through the same `build_card` as a real card, so a
+  kind that saves is a kind that shows.
+
+## Links
+
+- `AutoLinks` runs at display time on any text in `MarkdownText`, so transcripts stay unchanged. Models don't
+  reliably follow the "link what you mention" guidance, so this doesn't depend on it.
+- Only identifiers with a fixed address can be linked this way. Notion pages, emails and Slack threads need
+  an ID that's only in the agent's tool output, so those still rely on the agent writing the real URL.
+- A bare number like 2748 is never linked, because it can't be told from a year or a count. The plugin asks
+  agents to write IDs in full instead.
+
+- `AppLinks` handles every `https` link through the root `openURL` action, trying universal links first,
+  then Google's URL scheme, then the browser. Gmail needs the scheme, because its app doesn't claim
+  `mail.google.com`. The scheme's message format isn't documented by Google. Calendar's scheme can only
+  open the app.
+- **That same handler is a filter.** A link in bot text opens only if it's `https` (through `AppLinks.open`)
+  or one of `http`, `mailto`, `tel`, `sms` and `vnc`, which go to the system. `hermit-file:` is taken by
+  `MarkdownText` first. Everything else is discarded without a word, so a bot can't write a link that
+  opens another app's settings or runs a shortcut. The cost is that links the app builds itself must never
+  go through `openURL`. Use `UIApplication.shared.open` or `TidingsOpen.open`. Forgetting this has broken
+  Calendar, Reminders, the computer button and the link to iPhone Settings, each time silently.
+- A link's short name comes from `LinkName`: Google's kinds of document, Maps, Jira and Confluence by
+  path, and about fifty sites by host. Add a site there, with a test in `LinkNameTests`.
+
+## Live Activities
+
+- `ContentState` in `Shared/BotActivity.swift` and `live_state` in the bridge must keep the same keys.
+- `Activity` isn't Sendable, so anything touching it runs in a nonisolated function.
+- `Shared/` is one synchronized group in both the app and `HermitLive`. A `LiveActivityIntent` must exist in
+  both, and iOS runs it in the app.
+- The island refuses large images and shows a gray placeholder, so extensions use `<profile>-small.png`.
+  Indeterminate `ProgressView` doesn't animate there either, so the compact view shows a timer.
+- `ChatModel.isVisible` also requires the app to be active. A chat left open when the phone locks stays
+  open, and treating that as seen cleared Live Activities and unread counts the moment a reply landed.
+- Live Activities only show progress. Decisions go in notifications instead, so there's one place to act.
+  The push's `aps.category` picks the buttons: `hermit.approval`, `hermit.reply`, or `hermit.question`,
+  which the Notification Service Extension turns into a category built for that question's choices.
+- A notification action runs in the app in the background, through `NotificationActions`.
+- Use the completion-handler form of `didReceive`, and call it on the main thread. The async form finished
+  off the main thread, and UIKit aborted when a notification was tapped.
+- Hermex, Conduit and Vory have their own Live Activities. They can't change Hermit's, but iOS shows a
+  limited number in the island at once.
+- Apple limits update frequency, so the bridge skips repeats and steps within 8 seconds of the last one.
+- Live Activities use the same APNs key with the topic `<bundle id>.push-type.liveactivity`.
+- Registrations are held in memory, so a bridge restart mid-turn stops that activity's updates. The app still
+  ends it when the turn finishes, if it's running.
+
+## Messages and Notes on the Mac
+
+- The Read messages, Notes and summary switches are the Mac's, kept in `integrations.json`, and every copy
+  of the app shows them. An app reads them on each sync (`GET /integrations`) and writes only the one the
+  owner just moved, named in `changed`. Until 0.33.5 every copy sent all of its own on every sync, so a
+  phone, a Mac app or a simulator that still had Notes off switched it off for the others within the
+  minute, and a bot was told access was off while the owner looked at a switch that was on.
+- An app from before that still sends everything. For those the bridge counts only what differs from what
+  the same copy sent last time, and remembers that in memory, so its first word after a restart changes
+  nothing. A simulator paired with the live Mac can no longer undo the owner's switches.
+
+- The gateway runs under `/usr/bin/osascript`, so macOS checks Full Disk Access against osascript, not Python.
+- `on_pre_tool_call` returns `{"action": "block", "message"}` to stop a call, and the message becomes the
+  tool result. The patterns in `GUARDED` match how the skills work, so they're a guard, not a sandbox.
+- The app sends both switches on every refresh and on change, and the last device to sync wins.
+
+## Inbox
+
+- Home is a `List`, because `swipeActions` only work there. `inboxRow()` strips its styling.
+- Unread state lives in the bridge's `inbox.json`, keyed by `profile:session`. A chat seen for the first time
+  starts read, or years of history would count as new.
+- Only final replies count. Rows with `tool_calls` are mid-turn text, and silent replies never show.
+- The app polls `/inbox/state` every 6 seconds on Home. A rising count triggers a full refresh for previews.
+- The bridge reads `Watcher.pending` directly and never calls `snapshot()`, because that marks the turn as
+  being watched and would suppress the "Needs your OK" push.
+- `Bot.pinned` is false after unpinning, because nil lets a pin set in Hermes come back on the next sync.
+
+## Waiting cards
+
+- One rule, in `Decisions` and the bridge's `session_counts`: a card waits until a later message from you
+  matches one of its answers, it's closed in the app, or it's a week old. "You said anything after it" was
+  wrong, because routines post after cards without you replying.
+- Closed cards live in `inbox.json` under `closed`, keyed `profile:session:card`, where the card is the
+  transcript message ID. The app's card line ID is that same number.
+- Every card answer carries a hidden `[Card answer: ...]` line naming the card and the choice. Without it,
+  an answer like "Yes" from the tray or a notification read as a reply to the bot's latest message.
+- The tray reads the Mac's list when it has one, so a card dismissed on another device disappears here too.
+- Waiting on You (`WaitingView`) lists every bot's needs from the inbox, and loads each chat for what the
+  cards say. A need whose card the chat can't show, because it's far back or was answered on this device
+  while the Mac wasn't listening, is drawn as its title alone with an X, so it can always be cleared. On
+  opening, the view tells the Mac again about every card this device already answered. Before that, such a
+  row could sit there for good.
+
+## Areas
+
+- Projects built bottom-up from card subjects became topics, not projects: 19 all Active, duplicates
+  (two names for one deal), events (a recurring catch-up) and a 59-card digest stream ("CI
+  spend") burying the deals. Areas put the owner's structure on top: `areas` in `projects.json`, each
+  `clean_area`-ed. With any area, `projects_view` lists only kept projects; unkept subjects become suggestions
+  (3+ cards in 14 days, 5 at most), and the backfill may only use existing project names (`BACKFILL_AREAS`).
+  Without this the first area run invented ~40 names like "Pat Smith thread".
+- Cards in no kept project carry an area of their own in `project-cards.json` (`areas`, `area_checked`); that's
+  the pulse. `pulse_items` sorts across bots (each bot's cards come newest first, bots one after another) and
+  shows a repeated title once with a count.
+- Suggestions: stored bot proposals (`take_proposal`, from `propose` request files) plus derived subject ones;
+  ids are a hash of kind and names, and `declined` keeps the no. An area with `bots_add` takes a bot's new
+  project directly.
+- Quiet is worked out, not stored: Active with no new card for the area's `quiet_days`. Times come from cards
+  only once there are areas, since `changed` moves whenever the owner tidies a project.
+- The owner's six areas were set up on Dec 2 from a script that merged the duplicate deals and forgot the
+  streams; their cards became the ops area's pulse after the next sort.
+
+## Staying true
+
+- The owner's bar: a 10% error rate makes every claim need checking, so it's worth nothing. Walking five
+  projects on Dec 2 found two false (two "send the video" items whose videos had gone out a day or two
+  earlier) and five false waits on one deal. Cards are what a bot believed then; nothing reconciled them.
+- `settle_cards` (every 10 minutes): for each waiting card with a Gmail link, the thread is read and a SENT
+  message after theirs settles it; a mail draft card settles on sent mail to its one recipient since. Kept in
+  `settled.json` by bot home and message id; `session_counts` skips them, so every waiting count agrees. The
+  first run settled 12. Mail where the owner is only on Cc or Bcc never waits ("fyi"), and a notice whose thread
+  has a newer inbound message gives way to it ("newer").
+- On the project page, Decisions are waiting cards that ask the owner to choose; a notice about mail (one with a
+  Gmail link) isn't one, and shows as "Reply to…" among the brief's actions. Information is the state now, not
+  a history, and a card's claim more than five days old with nothing newer behind it is left out.
+- `DecisionDeck` (project and area pages): the bridge sends each waiting card whole (`subject_view` items,
+  `area_waiting`), since most come from routine sessions the app hasn't loaded (Chief of Staff's mail checks).
+  A card in the loaded chat goes through `ChatModel.perform`; any other runs through `/cards/solo` with
+  `helper: true` for its own session, and a refusal (pinned with `solo: false`, a connector `call`, helpers off)
+  opens the chat at the card. Mail Send goes to `/mail/send` either way.
+- `prepare_actions` runs after each brief in an area with `prepares`: the brief's "you" actions, less any whose
+  evidence is a card already waiting, are sent to the project's bot (its most frequent area bot) in its main
+  chat as one `[Note from Hermit]` turn, a prefix the app hides, so the chat shows the bot's cards and not the
+  instruction. Keyed by the evidence an item rests on, not its words, so a reworded brief doesn't prepare it
+  twice. 7:00 to 21:00 only, 10 a day per area. Enforced with Settings → Features → Prepared work (`prepareWork`).
+- `readable_mail`: the full email cut at the quoted thread (an "On … wrote:" line, often wrapped onto two lines,
+  or an Outlook header) and its ~72-character wrapped lines joined into paragraphs; applied when served, so kept
+  notes are fixed too. A helper whose run fails because Hermes is restarting (`SOLO_RESTARTING`, as during a
+  bridge update) waits 20 s and tries again, up to four times; two taps during the 0.75.3 update failed on it.
+  The deck's height follows `current(live)`: a card that left kept its height and cut off the next one.
+- Card answers on the Mac: `/inbox/close` takes `label`, kept in the inbox state's `answers` (1000 at most);
+  `GET /inbox/answers?profile=&session=` returns them, and a chat merges them on load (`catchUpAnswers`), so a
+  card answered from a deck or another device shows it in its own chat. `close(card:session:)` and
+  `sendMail(session:)` answer a card in a chat other than the bot's main one, such as a routine's. `settle_solo`
+  records a finished helper's label on its card and pushes "Needs you" or "Didn't work". `DeckTray` (shared by
+  every deck) lists the last two hours of taps and polls the helpers' sessions through each card's own bot's API;
+  the deck once used `bridgeAPI`, the first paired bot's, which can't find another bot's card.
+  `HERMES_TRAY=1` fills it with samples in a debug build.
+- `GET /mail/note` (`mail_note`): Gmail's plain body (`gog gmail get` full), one model call for a one-sentence
+  summary, whether a reply is expected and the draft, kept in `mail-notes.json` (400 at most) so each email is
+  read once; a newer sent message in the thread turns the reply off ("You replied"). The owner's name comes from
+  the To header, else their sent mail (`owner_name`). `note_waiting_mail` runs from the settle loop by day with
+  Prepared work on. The app sends the draft with `ChatModel.sendMail` on the notice's own card id, so the notice
+  closes and the bot hears the email went. `MailNoticeView` replaces the notice card; only its buttons other
+  than the draft request and the Gmail link stay. The deck takes the height of the page showing
+  (`onGeometryChange` per page), not the tallest.
+- `GET /mail/message?account=&id=` (`mail_message`): sender, subject, Gmail's snippet and whether the owner wrote
+  in the thread since, kept 10 minutes; only for the owner's own accounts. `MailNote` shows it above a deck card
+  whose link is a Gmail message and that isn't itself a draft. The deck's pages are an `HStack`, not lazy: a lazy
+  one kept the first measured height, and the card overlapped what followed when the preview arrived.
+- Records: an area's `record` (such as "Notion CRM") and `record_bot`. `shown_stage` is the row's status field
+  (Status, Stage, Pipeline stage or Deal stage) and nothing else there: `set_stage` and the app's stage change are
+  ignored, and a stage kept from before (the backfill once invented "Proposal" and "Lead") isn't shown. A row is
+  a primary source titled with the record's name, attached by the bot through `hermit_project source`; `missing`
+  marks a project with no row for a day. `start_record_read` runs `hermes chat --oneshot` (like a card helper, so
+  nothing lands in a chat; its session is archived) with `RECORD_ASK`, which says to copy values and change
+  nothing. Every 6 h from the settle loop by day; on opening an area or project page at most every 30 min; one
+  read per area at a time. The record is evidence `r1` in the brief, whose prompt says status, dates and next
+  step come only from it; `behind` items need a field the row has and evidence other than `r1`, and become
+  `prepare_actions` items keyed by evidence plus field, sent to `record_bot`. `brief.record_at` makes the brief
+  rewrite after each read.
+- An area is one `NavigationStack`: projects push with a back button named for the area. A card's subject chip
+  hides on that project's own page (`shownProject`), since it opened the same page in a second drawer.
+- Pages above a chat close when it opens: AreaView dismisses on `pendingChat`, or the chat opened behind it.
+- `write_brief`: the project's people come from its cards' threads (the owner's domains left out), their mail
+  from the last 45 days is read, and each thread's newest message decides who wrote last. A search's `from` is
+  who started the thread: it once produced "Tina replied today" for the owner's own note. Items must cite
+  evidence ids that exist (`c3`, `m2`), or they're dropped. Rewritten when its cards change or it's 30 minutes
+  old. **This is wrong** removes an item and logs it to `brief-wrong.jsonl`, the accuracy count.
+
+## Subjects
+
+- The first step of the information ladder (chat, cards, decisions, apps, Tidings): one name shared by
+  everything about the same thing. It's the card's `subject` field, set by the bot; nothing guesses it.
+- The bridge compares subjects as lowercase words (`subject_slug`), so "Tokyo Trip", "tokyo-trip" and
+  "tokyo trip" are one. A Tidings card matches by its `subject` or its `key`, which is already a slug.
+- `subject_view` reads `hermes_card` rows from every profile's `state.db` for 60 days with a `like` filter
+  first, so only cards that mention a subject are parsed. A card updated in place, or copied when a chat was
+  compacted, shows once. Whether a card still waits comes from `session_counts`, the inbox's own rule.
+- Projects build on subjects. `projects.json` keeps only what the owner shaped: state, Focus order, merges
+  (aliases) and forgotten names; everything else is worked out from cards each time. A rename keeps the old
+  name as an alias and leaves a `merged` stub, so cards with the old words still land in the project.
+- Hermes has its own Projects (per profile, in `projects.db`, built around folders). The bridge mirrors each
+  project the owner shapes into the bots that used it, through the gateway's `projects.get/create/update/
+  archive`, in a background thread. Slugs there are hyphenated. A merged or forgotten project is archived
+  there, never deleted, and a missing one isn't created only to archive it. Hermit never calls
+  `desktop_project switch`, which would move a chat's working folder.
+- The backfill (`backfill_projects`) sorts cards that name no subject, 50 at a time, with the existing
+  project names offered so they're reused word for word. A card is asked about once (`checked`); a batch the
+  model can't answer isn't marked, so it's tried again. `consolidate_projects` then merges names that mean
+  the same thing and lets go of one-card projects, but only among the backfill's own answers: names bots
+  chose and projects the owner shaped never move. `subject_cards` gives sorted cards their subject, so the
+  list, the page and Waiting counts see them like any other. On real data (584 cards, 60 days) the first
+  run took about 3.5 minutes and found 10 projects after tidying, the largest 19 cards. The app's subject
+  label still shows only on cards a bot labeled.
+- Sources: `card_sources` reads a card's `url`, links in its body, subtitle and fields, its event and its
+  reminders; `project_sources` puts attached ones first (the source of truth leading), then those, each link
+  once. Bots attach through `hermit_project`, which writes a request file in their own
+  `hermit/project-sources/` (the watch guide's pattern), taken in by `take_source_requests` whenever the list
+  or a page is read. Only http(s) links are kept, except a source found through a connector (`app`, such as
+  `wispr-flow`): a meeting transcript often has no link, so it's named by its connector and title
+  (`source_key`), with kind `mcp:<connector>`. An area's `apps` can hold those kinds too; `all_connectors`
+  lists them from each bot's `config.yaml` `mcp_servers` (one named like an app already offered, such as
+  `notion`, is that app). `start_connector_read` runs on its own clock (`records_asked["<area>:connectors"]`),
+  on the area bot that reaches the most of them, through the same out-of-sight runner as the record read.
+  `connector_notes` feeds the brief as `n1…`, and `notes_at` rewrites a brief when a new one arrives. The area's
+  apps reached bots nowhere before this; `area_apps_note` now goes into prepared work and nudges.
+- Nudge (`/projects` with `nudge`): posts into the chosen bot's Bot Chat through `/v1/runs`, like prepared
+  work, so the answer is an ordinary turn the owner can follow. It doesn't wait for the answer. Several sources can be key (`primary`) at once, since a
+  deal lives in a CRM row, mail, a Drive folder and Linear issues together; the page groups them by app.
+- Key apps: `projects.json` keeps `types` (name → key app kinds), a project's `type`, and its own `key` list
+  when it differs. `key_apps` resolves own, then type. A source is `key` when its app is key or it was
+  marked by hand (`primary`). The app never says "source of truth": what counts varies by project.
+- Read Hermes databases through `read_only()`, which closes the connection. `with sqlite3.connect(...)` only
+  ends a transaction and leaves the file open until garbage collection; the Projects list opened about 170 at
+  once and the bridge hit macOS's 256-file limit, failing every request until it restarted (0.67.0). Also,
+  `dict.setdefault(key, work())` runs `work()` every time: cache per session with an explicit check.
+- Projects' background work (backfill, tidying names, summaries) uses `projects_model()`: Sonnet through
+  Hermes, then Opus, then any Hermes model, and only then the calls' small local default. Calls and dictation
+  tidy stay on the fast local model, since someone waits on them; nobody waits on these. The local 4B model
+  called a finished trip upcoming; Sonnet wrote specific, correctly dated summaries in 2–5 s.
+- Summaries: `start_summary` runs when a page is opened and the project's cards changed since the last one
+  (count or newest time), in a thread; the page says it's reading and reloads. The model is small, so the
+  input does the work: each card's age ("16 days ago"), today's date, the latest card's age, and a fixed list
+  of types with a word on each. Without those it called a finished trip upcoming and CI spend Fundraising.
+- Kanban tasks join a project by `tenant`, compared the same way as subjects. Only the default board is read.
+- Behind the `subjects` switch (shown as Projects), kept by the bridge like the others, so an older app can't turn it off. The
+  plugin accepts `subject` either way; only the chip and the page are switched.
+
+- A send settles only its own card. "Sent the email", "Sent the message", "Sent the invitation" and the two
+  browser notices each settle the newest card of their kind before them, once (`card_result_kinds` in
+  `session_counts`). They used to count as answers to every card, so one email from a card cleared a whole
+  morning's brief from Waiting on You (11-19). The app also closes the card it sent from.
+
+## Mail cards
+
+- A button with only a label answers with its label ("Discard"), and a Mail card addressed to someone with no
+  buttons gets **Send**. The card tool used to refuse a label-only button; a bot (Family, December 2) then
+  left every button off two drafts, which couldn't be sent and never waited in Waiting on You. Insecure links
+  are still refused.
+
+- Send started as a prompt to the agent. That failed in practice: bots can lack an email tool or refuse
+  by policy, and a model shouldn't be trusted to pass text through unchanged. It now goes through `gog`,
+  and the agent is told afterwards.
+- `RichCard.sendsMail` allows an exact list of labels. Matching on "send" alone would have sent email from
+  a button labeled "Don't send".
+- `mail-sent.json` records `pending` before calling `gog`. Keep that order. A timeout may have sent, so
+  it must block a retry instead of risking a second email.
+- launchd's `PATH` has no Homebrew, and `gog_env.sh` needs `timeout` and `op`. `run_gog` adds it.
+- `source gog_env.sh | something` runs in a subshell, which loses the export.
+
+## Voice
+
+See `VOICE.md`. Key points: calls are GPT-Live client delegation over WebRTC, with the framework vendored
+by `scripts/fetch-webrtc.sh`, or the same delegation run on the Mac or on the device. CallKit is bypassed in the simulator. Voices differ by service, and the wrong
+voice on a subscription gives a silent call, so the bridge rejects mismatches. API-key voices are untested.
+
+A device key is no bot's key, so `voice_allowance` and `voice_profile` take the bot the app names when the
+key is a known device's. Before 0.33.3 they looked only for the bot whose own key made the request, and
+every call from a phone with a device key was refused as "Voice calls are off for this bot".
+
+The call strip (`CallStrip`, added with `.followsCall()`) is attached to each screen, not once around the
+`NavigationStack`: the stack ignores an inset from outside it, and the strip covered the inbox's buttons. It
+stacks in a `VStack` rather than a safe-area inset for the same reason on sheets, whose own `NavigationStack`
+put Done under it. `CallSession.shownChat` keeps it out of the call's own chat; a chat clears it on leaving only
+if it still names that chat, since the next chat can appear first. Sheets pass `always: true`, since the chat
+under them still counts as shown. Sheets opened from places other than the inbox and a chat don't carry it.
+
+A card's `bot` (list items, image blocks) is drawn by `CardBotFace` from `AvatarStore`, the cache the chats
+use, which `syncFromHermes` fills for every bot in `/bots`, paired or not. It never fetches: a face that isn't
+cached falls back to the item's symbol, then initials. The plugin's `build_block` keeps only listed keys, so
+`bot` had to be added there too, and bindings work because `fill` runs before it.
+
+A bot photo is saved as the square fitted in `PhotoCropView`, 512 pixels and opaque. Both borders sit inside
+that square, so changing border keeps the framing. `AvatarStore.isPhoto` tells a photo from a Hermes face by its
+corners: a face's are clear, a photo's aren't. Photos fill the tile; faces sit inside it at 72%.
+
+A call's voice is swappable (`CallVoice`): `LiveVoice` wraps GPT-Live's WebRTC link, and `LocalVoice` runs
+the Mac's service (`MacCallBrain`) and Apple's (`AppleCallBrain`). `CallSession` keeps everything shared:
+CallKit, the job, updates, typing, approvals, the transcript. Traps found building the local ones:
+
+- CallKit's `didActivate` must hand the audio to WebRTC inside the callback, as before, so
+  `VoiceLink.setAudioIfLive` does that only while a GPT-Live call holds it (`useCallKitAudio`). A local call
+  starts its `AVAudioEngine` once both the brain and CallKit's audio are ready, in either order.
+- `AVAudioEngine` raises an uncatchable exception for a 0 Hz input format, which is what a Mac with no
+  microphone gives, so `CallListener` checks the format first. `HERMES_CALL=nomic` lets a local call open
+  without a microphone in debug builds.
+- SpeechAnalyzer results carry their place in the audio. `AppleTranscript` feeds buffers with explicit start
+  times and keeps only words that begin after the last `mark()`, so a sentence that finishes late never leaks
+  into the next one.
+- oMLX answers 500 `invalid_tool_call` when a small model garbles its tool call. The bridge reads the error
+  body and treats it as a handover (see VOICE.md). A plain 500 is tried once more.
+- Local servers get `chat_template_kwargs: {"enable_thinking": false}`. A remote OpenAI-compatible server
+  doesn't, since OpenAI refuses unknown fields.
+- `macCalls` is in `ON_UNLESS_OFF` on the bridge, so a missing setting means on, and an app too old to know
+  the switch leaves it as it was.
+
+The Call Bot shortcut sets `pendingCall` and `pendingProfile`. The chat starts the call after it has
+loaded, so the call begins with the chat's context. Its Siri phrases avoid the word "call": Hermit uses
+CallKit, so Siri reads "Call Family in Hermit" as a phone call of its own kind, which Hermit doesn't
+offer, and answers that the app can't be used. Siri only learns the bots' names when
+`updateAppShortcutParameters()` is called, which the inbox does whenever they change.
+
+## Contact names for Messages
+
+- `imsg` resolves names through the Contacts framework, and macOS only grants that to a process that can
+  show its prompt. Hermes's gateway can't, and `imsg` then returns raw handles with no warning: with and
+  without `--no-contacts` gave the same 5 named chats of 20, four of them group titles.
+- Full Disk Access, which the gateway already has for `chat.db`, also covers the Contacts database, so
+  `hermit_contacts` in the plugin reads `~/Library/Application Support/AddressBook` itself, read-only. The
+  top-level database is nearly empty: the people are under `Sources/<id>/`, one per account, so it reads all.
+- Numbers are compared by their last ten digits. A lookup takes at most 30 handles, a name search returns
+  at most 5 people, and there's no way to list everyone. It's refused while Read messages is off, in the tool
+  itself, since the hook that guards `imsg` only sees other tools' arguments.
+- This shell can't read `chat.db` or Contacts, on purpose. To check either on the live Mac, ask a bot in
+  Family's Bot Chat for counts and column names only.
+
+## Dictation engines
+
+The owner found Apple's dictation unreliable, so the Dictate button can also use the Mac or Whisper on the
+device (`DictationEngine`, Settings > Chat > Dictation). Apple's path in `VoiceSession` is unchanged and
+stays the default. The other two are `StretchDictation`: the call's `CallListener` and `UtteranceDetector`
+record and find the pauses (with `keepsListening`, so a finished stretch doesn't pause it as a call does,
+and `maxLength` 28 s, inside Whisper's 30 s window), and a `StretchTranscriber` writes each stretch out.
+Stretches are written out one at a time, in order, and joined into a growing transcript that goes through
+the same `DictationDraft`, so typing mid-dictation works as before. Stop hands back the stretch in progress
+(`CallListener.finish()`), and Send waits while anything is still being written out. A failure stops
+dictation, keeps what was written and says why; nothing ever falls back to another engine, and nothing
+from Apple runs alongside as a preview. Only the microphone is asked for, not Speech Recognition.
+
+- **A phone's microphone is quiet, and a recording isn't.** Both engines passed in the simulator on generated
+  speech and heard nothing on the phone: dictating, an iPhone gives a room of about 0.005 and speech of 0.01
+  to 0.03. The pause finder's levels now come from that (see docs/VOICE.md). Before trusting a change to it,
+  read real levels with `scripts/dev.sh voice`: Hermit Dev and debug builds log levels, pauses, timings and
+  errors, never words, to `Documents/voice.log` (`VoiceLog`).
+- **Mac**: `POST /dictation` takes 16 kHz WAV and runs `hear_on_mac`, the call's own `VoiceWorker`, so
+  there's one transcription path. It reads the WAV header and refuses more than 60 s, besides the byte cap.
+  A timer stops the worker ten minutes after the last stretch, since only `prune_local_calls` did before.
+  `macDictation` is in `ON_UNLESS_OFF` and `KEPT_INTEGRATIONS`, like `macCalls`.
+- **Trap**: Parakeet reports silence as a failure ("wrote no output file"), so `/dictation/status?check=1`
+  only wakes the worker with half a second of quiet and treats an answer of any kind as alive. Whether
+  hearing really works is `worked`, from the last real stretch.
+- **Whisper**: WhisperKit 1.1.1 (`argmaxinc/argmax-oss-swift`, which `argmaxinc/WhisperKit` redirects to),
+  a Swift package pinned exactly in the project with `Package.resolved` committed. Since 1.0 it has no
+  swift-transformers dependency, only swift-argument-parser for its command line tool, and a cold resolve
+  takes about 3 seconds, unlike WebRTC's binary package, which hung and is still vendored. CI and both
+  release scripts pass `-onlyUsePackageVersionsFromResolvedFile`. Models come from
+  `argmaxinc/whisperkit-coreml` into Application Support/Whisper, marked excluded from backup. The model
+  folders hold no tokenizer, so each model is loaded once right after download, which fetches it and lets
+  Core ML prepare the model; a `.hermit-ready` file then marks it installed, so a half download never
+  counts. WhisperKit is Swift 5 and not `Sendable`: `WhisperEngine` is an actor that makes and uses it
+  only inside itself (a `Task<WhisperKit, _>` crossing out of it drew region-isolation warnings).
+- WhisperKit has streaming (`AudioStreamTranscriber`), but it records with its own audio processor and
+  re-transcribes a growing buffer, so both engines transcribe at pauses instead, with one recorder.
+- **Nothing heard is thrown away.** Dictation's `CallListener` runs with `keepsWholeSession`: it keeps every
+  sample (ten minutes at most) and hands over stretches as ranges of that one recording that meet end to
+  end. Quiet before speech is trimmed to 0.4 s, so a stretch never carries a long silence. A stretch that
+  hits `maxLength` (25 s, leaving room for that lead-in) is cut at the quietest tenth of a second in its last
+  two, not mid-word, and the rest starts the next one. `minSpeech` is 0.2 s for dictation, so "yes" isn't
+  dropped as a cough, and anything shorter still lies inside the span a second pass reads.
+- **Dictation hears softer speech than a call.** The owner's first try on the phone wrote out nothing: the room
+  was 0.0003 to 0.002 and their speech peaked at 0.006 to 0.012, so a call's bar of 0.008, held 0.12 s, was
+  never crossed. Dictation's detector starts at 0.004 and stays in speech down to 0.003 (both still raised by
+  the room's own level). And as a net, Stop with nothing handed over yet but a session peak of 0.004 or more
+  sends the last 25 s as one stretch, since the trimming of quiet had thrown that sound away.
+- **Second pass.** 1.4 s after a stretch with nothing new said, and again at Stop, the trailing stretches that
+  fit the transcriber's `window` (28 s for Whisper, 55 s for the Mac) are written out again as one piece of
+  sound and replace the parts. `DictationRevision.isFaithful` sets an answer aside unless most of the words
+  match in order (longest common run at least 60%, length within 0.6 to 1.6 times): Whisper given odd sound
+  makes up sentences. `DictationDraft.revise` refuses once anything was typed mid-dictation, so a typed edit
+  is never undone; that dictation keeps its first version.
+- **Apple's engine** (`VoiceSession`) had four ways to lose words, all fixed: Stop called
+  `cancelAndFinishNow()`, which drops what the analyzer hadn't finalized (now
+  `finalizeAndFinishThroughEndOfInput()`, four seconds at most); nothing restarted the engine after a route
+  change or an interruption, so AirPods connecting left it dead while it still showed Stop (`MicCapture`
+  now reinstalls the tap, and `AudioFeeder` rebuilds its converter when the format changes); a failing
+  results stream was swallowed by `try?` (now stops dictation and says why); and the microphone only
+  started after the language check and `prepareToAnalyze`, so the first words were lost (`MicCapture`
+  starts on the tap and holds up to 20 s until the analyzer takes it). At Stop the whole recording, up to
+  two minutes, goes through a fresh `SpeechTranscriber` with the `.transcription` preset, and the bots'
+  names are given as `AnalysisContext` contextual strings. It now logs to `VoiceLog` like the others.
+- **Tidy** (`POST /dictation/tidy`, integration `dictationTidy`, on unless off): the call's default model
+  (`front_default`) at temperature 0, with instructions to fix only punctuation, sentence breaks, fillers,
+  spoken self-corrections, number formats and obvious mishearings. It reads the reply itself rather than
+  through `front_answer`, which strips characters to make text speakable. Both the bridge and the app run
+  the same faithfulness test. With the local Qwen 4B it took 3.0 s cold and 0.6 to 0.7 s warm for two
+  sentences. The app skips it under four words.
+- **Send doesn't wait on the tidy.** On a phone it took 1.6 to 4.5 s, all of it with a spinner where Send
+  was. Now `DictationController.send(then:)` waits only for the words to be written out (and Apple's
+  read-over), then hands the composer a `TidyLater`: the tidy request already under way, the dictation's
+  `DictationDraft` copy and the text as sent. `ChatModel.stage` shows the bubble at once, as said, and
+  queues the message under an id in `tidying`; when the answer comes (or after `tidyWait`, 6 s) the queued
+  input and the bubble become the tidied text and `sendNextQueued` sends it. A queued message waiting only
+  on its tidy isn't shown as pending, and "Reading your message" shows meanwhile. Order holds:
+  `sendNextQueued` won't pass a message still tidying, and anything sent meanwhile is queued behind it (as
+  `.queue`, since there's no turn to steer). Send during "Tidying" (after a plain Stop) takes over the
+  composer's request rather than asking again; `round` keeps a finished tidy from stopping a newer
+  dictation. A reply quote is added after the tidy, since `DictationDraft.revise` needs the composer's text
+  exactly. Undo isn't offered on a sent message. Slide-away on hold still tidies in the box.
+- `DictationController` owns one composer's dictation for every engine: the phases ("Starting",
+  "Listening", "Writing out", "Reading it over", "Tidying"), the waveform's levels at 15 Hz, "Can't hear
+  you" after 5 s with nothing above 0.007, and Stop's sequence. Stop tapped while the microphone is still
+  starting waits for it. Send and Return mid-dictation call `stop(then:)`, so nothing is sent before the
+  words are finished.
+- Hold to talk is in `ChatView.dictateButton`: a `DragGesture` held 0.35 s starts dictation, and letting go
+  calls `stop(then:)` and sends. The button and its hold state share one branch of `trailingControls`, or
+  the touch is lost when recording starts and the controls change. A touch taken away, such as by the first
+  permission prompt, never calls `onEnded`, so `@GestureState` catches it and stops without sending.
+- `HERMES_DICTATION_FILE=<wav>` (debug) plays a file through the listener in place of the microphone, which
+  is how dictation was tried end to end on this Mac, which has none. `WhisperLiveTests` downloads real models
+  and transcribes when `TEST_RUNNER_HERMIT_WHISPER_AUDIO` names a folder of WAVs; it's skipped otherwise.
+
+## iPad and Mac
+
+- The split view's column visibility follows `@AppStorage("sidebarHidden")`: `.detailOnly` when hidden,
+  `.all` otherwise, so the system never slides the list over the chat on its own. `SidebarToggle` sits where the
+  back button is on iPhone (`besideList`), in chats, group chats and the empty detail. The system's own toggle
+  is removed with `.toolbar(removing: .sidebarToggle)`, or the empty detail shows two.
+- ⌃⌘S is a hidden button on the split view, not a menu command: a `CommandGroup(before: .sidebar)` crashed the
+  iPad at launch while UIKit built its menus (SIGABRT in `UIMenuBuilder`).
+
+- Wide windows (1060 points and up) use three columns: `PlacesSidebar`, the place's list (`placeColumn`), and
+  `detailColumn`. Narrower regular windows use a separate two-column split with the places in the list's title
+  (`PlaceTitle` reads `placeSwitcher`). A three-column split given `.doubleColumn` still showed all three on an
+  iPad in portrait and squeezed the chat, so the two layouts are different views, not one view's visibility.
+- Waiting, Tidings and Routines (`HomePlace.isFeed`) get a two-column split, places and the page, since in the
+  middle column they were squeezed while the right sat empty. `show(_:)` from one switches to Chats.
+- The Mac folds the places column when its divider is dragged; the visibility binding records that in
+  `placesShown`, and the page's title then offers a button back (`PlaceSwitcher.showPlaces`). Before, the
+  binding ignored it and the places were gone until relaunch. It isn't saved: a new window shows them.
+- Swipe actions on inbox rows are compiled out on Mac Catalyst. A trackpad swipe squeezed the row to a sliver.
+- Debug walk-through of the Mac app without clicking: `HERMES_PAIR_ADDRESS` and `HERMES_PAIR_CODE` pair at
+  launch (make the code with the bridge's `new_pair_code`, never print it), `place` in the app's defaults picks
+  the place, `HERMES_PAGE=area:<name>` or `project:<name>` opens a page, `HERMES_PLACES=folded` starts with
+  the places folded.
+- Pages shown in a column get `inColumn` (no close button) and Projects gets `openPage`, which puts a project
+  or area page on the right instead of opening a sheet. `show(_:)` clears the page, so a chat opened from a
+  page replaces it.
+- Regular width uses `NavigationSplitView`, and `HomeView.show(_:)` picks the column or the stack. Anything that
+  opens a chat must go through it.
+- ActivityKit doesn't exist on Mac Catalyst, so `LiveActivities` and `BotActivity` compile to stubs there, and
+  the `HermitLive` extension is filtered to iOS in the project file.
+- Extensions embedded in the app must also set `SUPPORTS_MACCATALYST`, or the Mac build refuses them.
+- `MacDesktop` gives the window what an iPad app doesn't: no title over the content, a smallest size, and
+  Esc closing whatever is on top. Claude can't press keys or click in the Mac app, so shortcuts need the
+  owner to try them.
+- The Mac app updates itself (`MacUpdater`). It reads `mac.json` at the root of the public `hermit-bridge`
+  repo, downloads only from that repo's releases, checks the disk image's fingerprint, and a small script
+  checks the developer's signature, waits for the app to quit, swaps the copy and opens it. The build
+  number decides what's newer, so iPhone, iPad and Mac share one.
+
+## Swift 6
+
+Closures that iOS calls on background queues must be defined outside `@MainActor` types. Inside one, they
+inherit its isolation and crash at runtime. This caused the first voice crash, and `VoiceSession.swift`
+shows the pattern. A second crash came from an `AVAudioEngine` tap with a bad format, so keep the format
+guard. `HermitNotifications` is Swift 6, and `HermitShare` is Swift 5.
+
+## Hermes
+
+- One session ID can exist in several profiles' databases, as stale imported copies under other titles.
+  `session_owner` prefers the copy titled Bot Chat. Where the profile is already known, such as a Live
+  Activity's registration, use that instead of looking it up.
+- Check a profile's own database. Stale session copies in the default database caused 404s for four bots.
+- Approvals only reach a turn with a viewer attached, which is why the bridge's `Watcher` attaches to
+  phone-started turns. Dropping the socket leaves the turn running.
+- Group calls need the local socket, with a host-scoped ticket (`scope="host"`).
+- `profiles.configure` is Hermes's own editor, so its cost and data-policy confirmation still applies.
+- Hermes has no model allow-list, and its catalog lists everything a provider sells. The picker's
+  configured list is built from each bot's model and fallbacks.
+
+## Edges and fades in a chat
+
+- Everything in a chat shares one gutter, `Theme.gutter` (16 points): the header, the pinned line, the
+  bubbles and the composer. They used to sit at 20, 12 and 24.
+- The chat is solid behind the header and behind the composer, then clears, drawn as each one's
+  `.background` so it's always as tall as what's really there. Glass by itself left the text behind it
+  readable, which looked like two things printed on each other while scrolling.
+- On a Tidings card the kind's icon sits level with the middle of the title, however many lines that is,
+  and the text starts under the icon at the card's edge, as the buttons and source do.
+
+## How a reply streams
+
+- The network delivers a reply in bursts, so it's held back and revealed by a pacer (`StreamPace`): a
+  word at a time, at a speed that eases towards clearing the backlog in two seconds, between 50 and 190
+  characters a second. When the turn ends the limit lifts and the rest is revealed over two or three
+  seconds. It is never dropped in at once. Before this, a fourteenth of the backlog went out every tick,
+  which was fifty words a second after a burst.
+- New words fade in without any per-word timer. `StreamEdge` is a `TextRenderer` that draws the last
+  eighteen letters of the growing block faint, so a letter brightens because more arrived after it. When
+  the words stop for a moment, `settled` animates the faint end to full.
+- The list glides to the end when a reply grows by a line (`glide` in `ChatTranscript`). Anything bigger
+  still lands at once. Snapping a line at a time made the whole screen judder.
+- When the turn ends, the finished reply takes the streamed one's place in a single step: `load` clears
+  `streamingText` in the same statement that sets the new lines (`endsStream`). A moment apart, the list
+  held both, jumped to fit them, went blank for a frame, then slid back. The streaming text's blocks are
+  thirteen points apart to match the finished message exactly, so nothing moves at the swap, and the list
+  doesn't glide for half a second after its rows change.
+- What a bot is doing away from this chat (`awayActivity`) floats above the composer and is not a row in
+  the list. The Mac reports a bot as working for a little while after a turn, and the bot may tidy its
+  memory then, so as a row it appeared the moment a reply landed, pushed the reply up, and let it drop
+  back when it went.
+- Floating means that line could sit over the bottom of the last bubble. The list keeps a fixed 26 points
+  free under its last row for it (`activityRoom`), whether the line is showing or not, so nothing moves
+  and nothing overlaps. Stretching the composer's fade up behind the line was tried first and shipped in
+  build 19: it faded out the last lines of a reply, which is worse than the overlap it fixed.
+- `StreamingMarkdown.tidied` keeps half-typed marks out of sight: an open bold or code mark is closed for
+  now, and a link still receiving its address shows its words alone.
+- To measure it, record the simulator with `xcrun simctl io recordVideo` and compare frames
+  with ffmpeg's `tblend=difference,signalstats`. A smooth stream changes a steady amount each frame.
+
+- A streaming reply's blocks are views of their own (`MarkdownBlock`). One the reply has finished with is
+  told apart by its place and the reply's number and skipped, without comparing its text.
+- A list item or heading is finished when its line ends, and anything else at a blank line. A line with a
+  bar in it waits for the blank line, since the next line could make it a table's header. Parsing in pieces
+  has to give the same blocks as parsing the whole reply, which `StreamingTests` checks by feeding replies
+  a few letters at a time.
+
+## Where we left off
+
+- A summary of one chat for an owner coming back to it. The app keeps, per device, when each chat was
+  last on screen (`recap.seen.<profile>:<session>`, set on leaving and on the app going inactive) and asks
+  for a summary when that's older than the owner's setting. A first visit only starts the clock.
+- The Mac writes it (`chat_recap`), not the phone's own model, so it's the same on every device and can
+  read more of the chat. It's kept in `recaps.json` against the id of the chat's newest message, so the
+  model is asked once for each state of the chat. Raise `RECAP_PROMPT` when the ask changes.
+- The Tidings bot writes it, because it's the one profile with no tools, connectors or memory. Running
+  the chat's own bot as a one-off would load its plugins, add a session to its history and could send a
+  push. The Tidings soul says to answer with cards, so the ask opens by saying this one is different, and
+  `tidy_recap` refuses an answer that is JSON after all.
+- The switch travels with the Mac integrations as `recaps`, and the bridge refuses while it's off. An app
+  too old to know the switch leaves it as it was (`KEPT_INTEGRATIONS`). Otherwise the TestFlight copy
+  would switch it off each time it synced while Hermit Dev had it on.
+- Speech has three voices. Apple's is on the device. "Your Mac" calls Hermes's own `text_to_speech_tool`
+  in a subprocess, so whatever the owner set up for Hermes is used with nothing configured twice. Hermes
+  names the file it made, the bridge takes it only from the folder it gave, and turns Ogg into AAC with
+  ffmpeg because iOS can't play Ogg. OpenAI's uses the key saved for calls. A Codex subscription has no
+  speech of its own to borrow.
+- ChatGPT's voice is a fourth (`LiveReader`). A ChatGPT sign-in has no "text in, sound out" service, only
+  the live voice calls use, so reading aloud is a short call: the microphone is muted, the text is handed
+  over as something to say word for word, and the call ends when the voice has been quiet for a few
+  seconds. It needs the microphone's permission, because iOS won't open two-way audio without it. The
+  service never speaks unless sound is arriving, so it can't be tried in the simulator on a Mac with no
+  microphone. `purpose: "read"` tells the bridge to leave the bot's character and memory out.
+- `RecapPlayer` falls back to the device's voice when the Mac's doesn't answer, and says so on the card.
+  Play is off during a call, which has the speaker.
+- The card sits under the header and not in the list. The list opens at its end, so a note at its top is
+  out of sight in any chat long enough to need one.
+- `HERMES_RECAP=30` in a debug build treats the opened chat as last seen thirty hours ago.
+- The inbox has a summary of its own (`write_overview`), in a strip above Home's search field. Its switch,
+  the chats it reads and whether it hears what's waiting all live on the Mac in `overview.json`, so every
+  device shows the same line. Until the owner chooses, it reads what Tidings reads.
+- Looking at Home is what asks for a new one (`GET /overview` calls `start_overview`), but a model is only
+  asked when the material's hash has changed and half an hour has passed since the last try, failed tries
+  included. So a glance never costs a call, and a model that's down isn't asked every thirty seconds. The
+  arrow on the strip shortens the wait to a minute.
+- The answer comes back at once with `running`, and the writing happens on a thread. The strip looks again
+  every three seconds only while `running` is true.
+- Waiting cards are read from `inbox.json`'s list of the chats the app tracks, with the same
+  `session_counts` the inbox uses, so the summary and the tray can't disagree about what waits.
+
+## The demo
+
+- A demo has a made-up Mac inside the app (`DemoServer`). `store.api(for:)` returns a client for
+  `demo.hermit.invalid`, and `HermesAPI.send` answers requests to that host from fixtures without touching
+  the network. So screens load through their normal code, and a new screen works in the demo once its
+  route has a fixture. An unknown read is a 404 with the demo's notice as its message, and an unknown
+  write succeeds and does nothing.
+- `DemoServerTests` calls the real `HermesAPI` methods for every fixture, so a model that gains a field
+  fails a test and not the review video.
+- The chats are made in `DemoData`, not served, and `ChatModel.load` does nothing in a demo. Home's
+  previews, what needs you and the waiting cards are read from those chats so they can't disagree, and the
+  fixtures tell the same story as the chats (the Contoso reply, the Lisbon trip, the checkout rollback).
+  Change one and check the other.
+- Small state is kept for the session (a closed Tidings card stays closed, a paused routine stays
+  paused) and is reset on entering the demo. Nothing a demo does is saved: `persist`, device registration
+  and the Keychain are all skipped.
+- A made-up bot's reply goes through the same pacer as a real one, after a thought and a step.
+- App Review uses the demo, so every fixture is fictional: `example.com` addresses and invented companies.
+
+## File links
+
+- A file name in bot text is a `hermit-file:` link. `MarkdownText` opens it itself (`OpensFileLinks`), so it
+  works on every screen that shows bot text, and `FilePresenter` puts the viewer on top of whatever is
+  showing with UIKit, since a SwiftUI sheet can't open from under another sheet.
+- A screen says whose files its text names with `.environment(\.fileBot, bot)`. Without one, only a full
+  path opens, through any paired bot's connection, and a name alone does nothing.
+- The chat's finished messages are drawn by UIKit and keep their own handler in `ChatView`.
+
+## Pictures in messages
+
+- **What Hermes sends.** A bot attaches a file by writing `MEDIA:<path>` in its reply (Hermes's
+  `MEDIA_TAG_CLEANUP_RE`), sometimes with `[[as_document]]` or `[[audio_as_voice]]`. Other platforms take the
+  tag out and deliver the file. Hermit gets the text in three forms, all checked against a live bot: the
+  stored transcript keeps the tag as written, and that is what a chat loads; a streamed reply carries it as
+  written too; and a finished run's `output` may have an image tag replaced with the picture itself as
+  `![image](data:image/png;base64,…)`, megabytes of letters. The app uses `output` only for the inbox preview
+  and a call's spoken reply, so `MessageMedia.plain` and `.preview` drop the data there, and the bridge's
+  `without_media` does the same for notifications, search results and a call's notes.
+- **One parser.** `MessageMedia.take` reads a line and gives back its text and its pictures. Tags, the two
+  flags and markdown images are cut from the text. A named image file (the ones `FileLinks` already links)
+  stays as its link and shows as a picture too. Only `https` addresses load from the web; `http`, `file`,
+  `data` and anything else is left as text. A tag for a document becomes a file link. Nothing inside a code
+  block is read, so a bot can still explain the tag. `MarkdownDocument` turns a line's pictures into a
+  `.media` block where they were named, joins neighbours into one grid, and shows a picture named twice once.
+- **The size comes before the picture.** A row's height is fixed before it's drawn, so a picture's size has
+  to be known first. `MediaSizes` keeps every picture's pixel size on disk (`Caches/chat-media/sizes.json`).
+  A picture seen before is laid out exactly. One not seen yet holds a four-to-three space, and when it
+  arrives `ChatTranscript` forgets that message's layout, measures it again and corrects the scroll position
+  for rows above the screen (`TranscriptLayout.correct`), so what you're reading doesn't move. A grid never
+  changes height, whatever its pictures turn out to be. `ChatModel` starts fetching the newest replies'
+  pictures while the chat loads, so most rows know their shape before they're shown.
+- **A reply that is still arriving.** Recording a live reply showed three things, each fixed. The streamed
+  bubble first took the guessed shape and then settled back when the picture landed, so a lone picture never
+  seen before now takes no room until its size is known, for up to 1.5 seconds (`MediaGallery`). The list
+  resizes a self-sizing row with an animation, which suits a line of text, but a row growing by a picture
+  was drawn under the message above it for a third of a second while the list had already jumped to its
+  end: `TranscriptLayout` calls `liveJumped` for a growth of 90 points or more and `PinnedCollectionView.land`
+  turns UIKit animations off for that one pass. Stripping the cells' layer animations afterwards did nothing,
+  because the SwiftUI content follows the list's animation on its own. And the finished reply waits up to
+  0.4 seconds for its pictures before it replaces the streamed one (`MediaStore.settle`), so it's drawn once.
+  A view that waits on `MediaSizes.changed` has to read the counter it bumps in every branch of its body, or
+  the branch showing nothing never redraws.
+- **Never full size.** `MediaStore.decode` uses ImageIO's thumbnail call at 1024 pixels (1440 on a wide
+  column), away from the main thread, so a 4K screenshot is never decoded whole. Three fetches run at once,
+  a second request for the same picture joins the first, the small copy is kept in memory (48 MB) and on
+  disk, and unpairing clears both. A GIF plays if it's under 8 MB, 150 frames and 48 MB decoded; past that it
+  shows its first frame with a GIF mark, and the viewer plays the file.
+- **The bridge serves nothing new.** A local picture is `GET /files`, the same call and the same rules as a
+  file link: inside the bot's own folder, a type on the list, 25 MB at most. Anything else is refused, and
+  the message shows a line with the picture's name. A refusal is remembered so scrolling past doesn't ask
+  again; a network hiccup isn't. **The way for an outside process to show a picture is to put it in the bot's
+  folder** and name it from there. A routine's script, a test runner or another tool copies its screenshot
+  into the delivering bot's profile folder first, then writes `MEDIA:` with that path.
+- **Routines.** A routine's output reaches the bot as a turn the person never sees, and only the bot's reply
+  is shown. The plugin's `pre_llm_call` adds `MEDIA_GUIDE` to such a turn when it has `MEDIA:` lines, asking
+  the bot to repeat them, and the phone guide says how to show a picture. It also adds `ROUTINE_GUIDE` (see
+  Cards), joined with a space when both apply.
+- **Traps.** `MEDIA:` is matched in capitals only and needs a path starting with `/` or `~/`, or "social
+  media: /tmp/x.png" becomes a picture. A streamed reply is parsed in pieces that must equal the whole, so a
+  picture named twice keeps its first place, and a block of pictures isn't called finished while more could
+  join it (`StreamingTests`). A half-typed tag is held back while streaming (`MessageMedia.heldBack`) so the
+  path never flashes. The setting is read in `MessageMedia.isOn`, where the text is parsed, so off means
+  nothing is fetched, and local pictures also need Files on, checked again in `MediaStore.fetchLive`.
+- A tapped picture opens in `MediaViewerController`, put over whatever is showing by `FilePresenter.view`: a
+  page controller whose pages are zooming scroll views. It's UIKit because a scroll view zooms to the point
+  you tap and hands a sideways swipe on to the next page once it can't pan further; SwiftUI's gestures, as in
+  the `PhotoViewer` it replaced, do neither. Both tap paths pass the message's whole list and the index tapped:
+  `MessageCell` gathers every gallery in the bubble, and `MediaGallery` passes its own.
+- `MediaViewing.opening` decides what a tap opens. A picture that can't be shown is left out of the swipe, and
+  a tap on one still opens the file viewer (`LinkedFileView`, QuickLook), because that's where the Mac's reason
+  is shown. A picture from the web opened that way is downloaded to a temporary file with an image ending,
+  since QuickLook goes by the name.
+- The chat's copy of a picture is 1024 pixels at most, so each page fetches the file again with
+  `MediaStore.original`, shows the small copy meanwhile, and keeps the big one only while the page lives. It's
+  decoded to 16 million pixels at most (`viewerSide`): a long screenshot keeps every pixel, and only something
+  far bigger is made smaller. The two copies are the same shape, so the swap moves nothing.
+- `MediaViewing.fit` opens a picture whole, except one much taller than the screen, which opens at the
+  screen's width from its top, never past twice its own pixels. Fitted whole, a long screenshot is a sliver.
+- Pull down to close is the viewer's own pan, begun only when the pull starts downward on a picture that isn't
+  zoomed in and is at its top. While it runs, the page's scroll view and the pager's are switched off, or the
+  picture bounces and the page slides under the same finger.
+- Save Image in the share sheet needs `NSPhotoLibraryAddUsageDescription`, which the app had never set.
+- The viewer brings itself in and takes itself out: it's presented and dismissed without animation, and
+  flies a copy of the picture between its tile and where its page draws it (`MediaViewing.rest`, which must
+  agree with the page's own insets). The tile is found by looking for a `MediaTileView` with that picture under
+  the presenting screen (`MediaTileView.showing`), so no screen hands its tiles over, and a picture whose tile
+  has scrolled away or sits behind "+3" falls back to a fade. The tile is hidden while its picture is out,
+  including during a pull. Reduce Motion takes the fade.
+- Photos you send open in the same viewer as `ViewedPicture.photo`, already in hand, so nothing is fetched.
+  `AttachmentStack` gives its own place as the origin and brings the photo you close on to the front first.
+
+## Text size
+
+- One setting sizes all the app's text. Write a size as `.font(.system(size: scaled(15)))`, with the number
+  for the usual setting: `scaled` multiplies it by the owner's choice (`TextScale`). Don't use `.footnote`
+  and the other system styles, which follow iOS's own setting and not this one.
+- `scaled` reads an `@Observable` value, so any view that sizes text with it draws again when the setting
+  changes, with nothing to pass down. Chat messages read the same setting directly (`chatTextSize`).
+- A pill or button that holds a line of text takes its height from `scaledHeight(34)`. It grows half as
+  fast as the text and never shrinks below its usual size. Heights of 44 and more are left alone, since
+  the largest text fits them. Still check a new screen at Largest.
+- A segmented picker is UIKit's, and takes its text size from `TextScale.styleSegments()`. Only pickers
+  made afterwards follow, so `SegmentRow` makes its picker again when the setting changes.
+
+## Keeping polls cheap
+
+- The app polls the Mac every few seconds, so anything a poll does when nothing changed is paid for all
+  day. An `@Observable` property only skips telling its views when the new value is `Equatable` and equal.
+  A write into a dictionary entry or an array index (`inbox[key] = value`, `bots[index] = bot`) always
+  tells them, equal or not. So state a poll replaces must be `Equatable` and compared before it's written,
+  and entries are written only when they differ. Before this was done, every inbox poll redrew Home and
+  the whole open chat, and re-diffed the transcript.
+- Refreshes of one kind share a run (`AppStore.once`): a second call made while one is going waits for it.
+  Coming back from the background does the full refresh. Coming back from a Face ID prompt, Control Center
+  or a banner only refreshes the counts.
+- A view that needs one fast-changing value should be a small view of its own (`WaitingTray` in the chat),
+  so the value's changes redraw that view and not its parent.
+- A streaming reply's finished paragraphs are parsed once (`StreamingMarkdown`). Only the text after the
+  last blank line outside a code fence is parsed again on each tick.
+- A chat's reload asks for its newest 60 rows and joins them to the rows it has, when the oldest of the
+  60 is one it has (`ChatModel.merge`). Otherwise, on first opening and after a slash command, it takes
+  the whole transcript, which the Mac caps at its newest 500 rows: about 930 KB for Family, against
+  75 KB. The joined rows are saved for the next launch the same way.
+- News in an inbox poll reloads only the rows that changed. It used to reload every row and the bot list.
+  The half-minute refresh looks each main bot's Bot Chat up at most every five minutes, or after an error,
+  instead of on every row every time.
+- `Keychain.read` remembers each key. The app asks for a bot's key on every request, and each read was a
+  trip to another process: 77 reads in 45 seconds of ordinary use before, 4 after.
+- Reading the calendar for clashes and for Tidings is done off the main thread (`comingEvents`), and the
+  app icon's badge is set only when the count changes.
+
+## Meeting invitations
+
+- Apple's calendar can't add guests to an event, so a Calendar card whose event has `guests` is a different
+  card (`InviteCardBody`): the Mac makes the event in Google Calendar with `gog calendar create ...
+  --send-updates=all`, and Google emails the invitations. It follows the mail card's rules. The bot never
+  creates the event itself, the card goes out once (`invites-sent.json`, keyed by chat and card), and the
+  bot hears afterwards through a hidden "already sent" note.
+- A guest the bot only knows by name arrives as that name, and the card asks for the address before Send
+  invites is offered. Title, time, place, guests, the Meet link and the Google account can all be changed
+  on the card first. Google counts an all-day event up to and not including its last date, so the bridge
+  adds a day.
+- "Meeting invitations" under Integrations turns the card back into the plain Add to Calendar one.
+
+## Watching
+
+- `watching.json` in the bridge state folder holds `sources` (the ids in `WATCH_SOURCES`) and `connectors`
+  (`"<profile>/<name>"`). Anything missing or unknown is off. `watching_on(source)` and
+  `connector_watched(profile, name)` are what every proactive reader must ask before it reads, on the
+  bridge, not in the app.
+- Turning on needs a device key (`change_watching(fields, device)` raises `PermissionError` without one).
+  Bots can read their own profile key, so a profile key may only turn things off.
+- Tidings' Calendar and Reminders switches are Watching's now. `tidings_state` reads them from Watching,
+  `change_tidings` writes an older app's `calendar`/`reminders` through to Watching, and `save_tidings`
+  leaves them out of `tidings.json` so a stale copy can't return. The first read of Watching copies them
+  from `tidings.json` and saves at once, since Tidings stops keeping them.
+- `WATCH_SOURCES[...]["uses"]` is what Settings shows under each switch. Add the reader's name when
+  something starts reading a source.
+- `watch_connectors` asks every bot's gateway at once on threads with an 8-second cap, so one gateway
+  that's down shows as "didn't answer" rather than holding the screen. Fifteen bots took about 0.3 s.
+- Connectors are watched by the bot that owns them, never the Tidings bot, which stays without tools.
+
+## Health and Places
+
+- The phone reads; the Mac keeps. `HealthSummary` turns HealthKit into plain lines by day (statistics
+  collection queries, so a watch and a phone aren't counted twice; sleep and mindful intervals are merged
+  before they're added). `Places` watches saved circles with `CLLocationManager.startMonitoring(for:)`.
+- `POST /device/data` takes `health` (lines, replaced whole) and `places` (`events` added to a week's list,
+  `saved` names), only with a device key, and only for a source on in Watching. It answers `on`, the sources
+  that are on, and the phone keeps that in `AppStore.deviceSourcesOn` so it reads nothing for one that's off.
+  `withdrawn` takes back only what that device sent. Turning a source off in Watching forgets its data.
+- `watching.json` gains `readers`: source to bot profiles. Adding one needs a device key, like turning a
+  source on. The plugin's `hermit_device` reads `watching.json` and `device-data.json` itself and answers only
+  a named bot for a source that's on and sent within three days. Tidings reads both through
+  `tidings_material` whenever they're on.
+- Health wakes the app with `HKObserverQuery` and background delivery (workouts at once, sleep hourly); the
+  observer is set up at launch, since Health only delivers to an app that asked again. Places sets the
+  manager's delegate at launch for the same reason: a crossing relaunches Hermit in the background.
+- A place's first reported side is only noted, so saving Home while at home isn't "arrived at Home".
+- **The simulator can't monitor regions** (`isMonitoringAvailable` is false), so Places events can only be
+  checked on a phone. `CLMonitor` was tried first: its name must be letters and digits only, or Core
+  Location stops the app, and `await CLMonitor(name)` on the main actor never returned.
+
+## Notice as it happens (signals)
+
+- `signals_loop` runs `run_signals` every five minutes. It needs Tidings on, `live` on, and Watching's `mail`
+  or `google-calendar`. Every `gog` call is `--readonly`.
+- `signals.json` keeps seen mail thread ids (14 days), the calendar as it last stood (meetings with guests in
+  the next two days, by id and start), whether the first mail look is done, and today's notification times.
+  The first look at each source only records, so switching on doesn't replay old mail.
+- Facts are one-line strings ("New mail from X: subject", "Moved: title, from … to …", "Cancelled or removed:
+  …"). A meeting counts as gone only if it vanished while starting within 40 hours, so the edge of the
+  two-day window doesn't read as a cancellation.
+- `triage_signals` asks the tool-free Tidings bot (`tidings_oneshot`, shared with meeting prep) with the watch
+  guide and the feed's open titles, and keeps only answers naming a real fact. Cards are `headsup` with
+  `signal: true`; a card whose subject is already in the feed or was closed is dropped (`same_subject`).
+- Notifications: only when the bot says it can't wait, at most `SIGNAL_NOTIFY_DAY` (6) a day, none in
+  `SIGNAL_QUIET` (10 PM to 7 AM). On the owner's real inbox the bot picked 4 of 15 threads for cards and
+  none to notify.
+
+## Morning brief
+
+- A job made over the API server delivers `local` unless told otherwise, which keeps the result inside Hermes:
+  no chat message, so no notification. The brief passes `deliver: "bot-chat"`, and the screen mends one
+  made by builds 29 and 30 when it opens. Routines made in the Routines editor still deliver `local`.
+- `bot-chat` doesn't post the output. It hands it to the bot as `[Cronjob "Morning brief" output … Review it,
+  act on anything … and summarize]`, and the bot's answer is what reaches the chat and the notification. In
+  the first live run Chief of Staff took it for SysAdmin's work brief and replied "Nothing new in this
+  brief". The plugin's `pre_llm_call` now vetoes that turn with the brief itself (`brief_text`), so it posts
+  as written with no model call, and `post_llm_call` still tags it with the routine for `hermit.brief`.
+- Hermes tells every routine it may answer `[SILENT]` to deliver nothing. The prompt forbids that, since a
+  missing brief looks broken, and the screen mends a routine whose prompt is older (build 32).
+- `scripts/brief-check.py` tests all of this. Offline it runs the plugin's hooks and the bridge's push with
+  sending stubbed, on a sample or a bot's latest real brief (`--from`), and `--sim` shows the notification
+  on a simulator (long-press for Call). `--live <profile>` runs the real routine, refuses on a plugin older
+  than 0.48.0, and checks the chat got the brief word for word and the bridge pushed. Live notifies the owner.
+- Notification text is cut to 180 characters on a whole word, since the bot's face shares the 4 KB push.
+- The app makes a Hermes job named `Morning brief` (`MorningBriefView.name`, `BRIEF_ROUTINE` on the bridge)
+  on the chosen bot, with `MorningBrief.prompt` and a cron line like `30 7 * * 1-5`. Moving it to another bot
+  deletes it from the first, so there's one.
+- `reply_push` gives that routine's reply the `hermit.brief` category: **Call** (foreground) sets
+  `pendingProfile`, `pendingSession` and `pendingCall`, so the chat opens and calls, the same path as the
+  Call Bot shortcut. The call's context already includes recent chat, so the brief is in it.
+- Ringing is general, not the brief's: see Bot calls.
+
+## Switching sessions mid-turn
+
+`ChatModel` is one per bot, so a turn's stream writes into whichever session is showing. Leaving one turned
+the next session's transcript into the old turn's tokens, which is why the pills used to be disabled while a
+bot worked. Now `leaveTurn()` cancels the run's task, the pacer and the ticker, and bumps `turn` so the Bot
+Chat's live feed drops out. The run itself keeps going on the Mac, the same as when the app is backgrounded.
+`run()` returns early when cancelled, before it would set an error or reload the session now on screen.
+Switching waits for `turnSubmitted`: before `startRun` returns, cancelling would lose the message. A message
+queued behind the turn also keeps the chat where it is, since it belongs to that session. Coming back, the
+session's working state comes from the inbox (`awayActivity`), like a turn started on another device.
+
+`turnSubmitted` goes false again the moment `run()` passes its cancellation check, not at the very end. The
+tail after it (a 250 ms wait, `finishPacing`, the reload) runs for seconds, and a switch inside it cancelled
+the task without stopping it: cancelled sleeps return at once, and the tail then reset `isRunning`, bumped
+`turn` and flushed the pacer of the *next* session's turn. A voice call waiting on the turn (`onReply` set)
+also blocks switching, or the call heard the job had failed while it was still running. On the call side,
+answering a bot's call only succeeds when that call's own session started, and `CXEndCallAction` ends the
+current call only when it's that call's id, so declining a second ring doesn't hang up the first.
+
+## Bridge state files
+
+`read_json` raises on an unreadable file on purpose: the integration and voice settings that read it then
+fail closed. Bookkeeping that's safe to start over (the inbox's read marks, tidy routines) goes through
+`read_state`, which logs and returns empty, and `load_devices` treats an unreadable list as no devices, since
+each app registers again when it opens. Before that, one half-written `devices.json` stopped every push until
+the file was mended by hand. `write_json` fsyncs before the rename for the same reason. `Handler.timeout` is
+60 s so a stalled peer frees its thread; the event streams ping every 15 s, well inside it. `guarded` logs the
+method and path with a gateway error, since `invalid_params` alone couldn't be traced to a call.
+
+## Routines that archive their sessions
+
+Per routine, by name, in the bridge's `tidy-routines.json`. `tidy_loop` runs every five minutes: a run is a
+`cron` session titled `<routine> · <date>`, and once it has `ended_at` it's archived through Hermes's own API.
+Sessions another bot opened in the others while it ran are `tool` sessions, with no link back but their
+time, so any finished `tool` session that started inside a run's window goes too. On the owner's Mac that
+was exactly the daily report sessions, three per bot. Pinned sessions are left alone, and turning a routine on
+reaches back thirty days. Archived cron sessions don't show in the Sessions list's Archived section, which
+leaves routine runs out on purpose.
+
+## Bot calls
+
+- Two ways to ring: a routine the owner set to call (`ringing_routines` on the device, from Settings →
+  Notifications → Calls or the brief's "Call me with it"), or a bot that called `hermit_call` with a reason,
+  on a device with "Bots can call you" on (`rings`). Both are enforced in `may_ring` on the bridge, and a
+  muted bot or routine never rings.
+- `hermit_call` only notes the ask. `post_llm_call` adds `ring` to the turn event, and the bridge rings after
+  the turn, so the reply is already in the chat when the call connects. Not while that chat is on screen.
+- A ringing routine must deliver to `bot-chat`, since that's where its routine tag comes from: Hermes's own
+  cron turn starts "[IMPORTANT: You are running as a scheduled cron job", with no name. Turning one on in
+  Settings moves its delivery there.
+- `ring` sends `apns-push-type: voip` to the device's `voip_token` on topic `<bundle id>.voip`, with priority
+  10 and expiration 0. The same .p8 key works. One ring per bot every `RING_GAP_SECONDS` (five minutes);
+  Settings' "Try a call" (`POST /calls/test`) rings only the asking device and skips the gap. The relay
+  carries no VoIP pushes, so a relayed setup notifies but never rings.
+- The app: `IncomingCalls` registers PushKit at launch (iPhone and iPad only), and every push goes to
+  `CallSession.reportIncoming`, which must report a call before PushKit's handler returns or iOS ends the app
+  and stops delivering. One it can't take (another call, an unpaired bot, calls off for that bot) is reported
+  and ended as failed at once. Unanswered after 45 seconds, it ends as missed.
+- Answering (`CXAnswerCallAction`) runs on the main queue and sets everything up before it returns, since
+  CallKit activates the audio right after: it builds the bot's chat from `AppStore.chat(for:)`, loads it, and
+  connects without a chat on screen, so it works from the lock screen. The call doesn't report itself as
+  outgoing, and its first line says why the bot called. It connects at once and loads the chat alongside:
+  waiting for the load first could outlast the ten seconds the phone step allows.
+- Every call keeps a trace of its steps with timings (`mark`: answered, audio on, asking the Mac, voice set
+  up, connected, spoke, heard you, failed at, ended) and posts it to `POST /calls/trace` when it ends, which
+  logs `call <profile>: …` in the bridge log. No words. That's how a call on a phone away from home is read,
+  since TestFlight builds keep no voice log. The first test call (build 33) rang and connected but was
+  silent, before this existed.
+
+## Meeting prep
+
+- `prep_loop` runs `run_meeting_prep` every minute. It does nothing unless Tidings is on, `prep` is on, and
+  Watching has `google-calendar` on. Mail is searched only with Watching's `mail` on.
+- Calendar reads are cached for five minutes (`prep_cache`), since each `gog` call unlocks its keyring.
+  Every `gog` call passes `--readonly`. A meeting is due when it starts between `minutes` − 3 and
+  `minutes` + 2 minutes from now; `meeting-prep.json` remembers prepared ids for a week so each gets one card.
+- `gog gmail search` gives sender, subject and date, not bodies. That's what the note sees.
+- The note comes from the Tidings profile as a one-shot with `-t todo`, so it has no tools, with the watch
+  guide included. If it fails, the card still goes out, saying who it's with.
+- The card is a `headsup` with `prep: true`, inserted straight into Tidings' cards, and its notification
+  carries `screen: "tidings"`. It comes from Tidings' "Chat about this" bot, or the main bot, for a face.
+- Time-sensitive delivery needs the `time-sensitive` entitlement, which the app doesn't have yet, so these
+  are ordinary notifications.
+
+## Watch guide
+
+- `watch-guide.json` holds `owner` (up to 1,500 characters), `entries` (pending or active, each with `by`,
+  `scope`, `until`) and `declined` (normalized text → time, kept 90 days). The bridge is its only writer.
+- Bots never write it. `hermit_watch` drops one JSON file per request in the bot's own
+  `hermit/watch-requests/`, and `take_watch_requests` (every 30 s, and on `GET /watch-guide`) reads and
+  deletes them. The request's folder decides who it's from, so a bot can't propose or withdraw as another.
+- A proposal stays pending until a device key accepts it, because bots read mail and messages, and a
+  crafted message could otherwise talk one into steering what Hermit watches for. Duplicates, recently
+  declined lines and more than ten pending per bot are dropped quietly.
+- Each new proposal pushes from the proposing bot with `screen: "watch-guide"`. The app opens the guide
+  for that, not the bot's chat (`AppStore.pendingScreen`).
+- Tidings: `tidings_state()["guide"]` is the owner's words, which older apps still edit through
+  `/tidings/settings`, and a run's question gets `watch_guide_text()`: the owner's words, then accepted lines.
+  `save_tidings` no longer writes `guide`. The first read copies Tidings' old guide over and saves it.
+
+## Tidings
+
+- **Pictures and photos (prompt 8, bridge 0.70.0).** The writer may add `urgent`, one `visual` (timeline, date,
+  change, choice, queue, place, people) and an `image` that only names what it's of (`link`, `place`,
+  `person`). `tiding_visual` keeps listed keys only and drops a bad visual, never the card; the app decodes
+  `visual` and `image` with `try?` so neither can stop the feed. The app does every countdown, overlap and
+  meter. The bridge fills photos: a trip's link gives its og:image (fetched only from public addresses,
+  `public_url` refuses this Mac, the tailnet and the LAN), shrunk with `sips` to 600 px in
+  `tidings-images/`; a person tries Google Contacts through `gog contacts search`, else the phone's Contacts.
+  Maps photos (Look Around, else satellite) are made on the phone. One card in four keeps a photo
+  (`few_photos`). Every switch is applied twice: when a run writes, and again in `shown_tiding` for cards
+  already kept, so turning a source off takes effect at once. Google contact photos fail until the People
+  API is enabled for gog's OAuth client (`gog auth add <account> --services contacts`).
+
+- **Tidings is on unless switched off** (`saved.get("on") is not False`). That costs nothing until bots are
+  chosen: the Tidings profile is only made when its settings are saved while on, and `run_tidings` returns at
+  once without it, or with nothing to read. Tips (`Tips.swift`) are worked out in the app from this device's
+  settings, not by the model, and dismissed per device: `tips.never`, or `tips.later` with a date two weeks on.
+
+- The feed's bot is a Hermes profile named `tidings`, made by the bridge the first time Tidings is switched
+  on. It's cloned from the default bot for its model sign-in, then stripped of connectors, plugins, skills
+  and memory. `homes()` leaves it out, so it's never listed as a bot or accepted as a key.
+- It runs as a one-off `hermes chat --oneshot`, never through the gateway. `-t ""` means every tool, so a
+  run without web search passes `-t todo`. `--source` breaks the model connection, so it isn't passed.
+- The bridge gathers what the bot reads and puts it in the question, so a switch that's off means that
+  chat is never in front of the model. The answer is JSON, and `tidings_cards` drops any action aimed at a
+  bot that isn't allowed and any link that wasn't in the material unless web search is on.
+- A card's button sends its `message` to that bot's chat as the owner, so the card shows the message first
+  and the app only offers the button for a bot paired on that device.
+- Calendar and Reminders live on the devices, so each device with access sends its next two weeks and open
+  reminders to `/tidings/context` as plain lines. The bridge keeps only a source that's switched on, drops
+  it when the switch goes off, and ignores anything older than three days. The last device to send wins.
+- EventKit calls `fetchReminders`'s closure on its own queue. Inside a `@MainActor` type that closure must
+  be `@Sendable`, or Swift checks for the main thread when it's called and the app stops.
+- Ratings are for improving the prompt, so each one must trace back to what produced its card. Every run
+  writes a line to `tidings-evals.jsonl` with `TIDINGS_PROMPT`, the model, the sources and the settings it
+  ran under, and saves what it read and answered in `tidings-runs/` for as long as "Keep run data" says
+  (60 days unless changed, and zero keeps none). Thumbs and outcomes (done, dismissed) are further lines
+  naming the card and its run. Raise `TIDINGS_PROMPT` whenever the ask or the soul changes. None of this
+  leaves the Mac.
+- A failed run is tried once more after ten seconds, and the log line carries why it failed as `problem`.
+- The bot's folder holds a `.hermit-stripped` marker once it has been stripped. `run_tidings` checks for
+  it and strips again when it's missing, so a profile that was re-cloned or updated never runs with
+  connectors, skills or memory it shouldn't have.
+- The feed draws its own loading, offline and outdated-bridge states. Cards are split into New and
+  Earlier by what this device has seen, and arrive one after another.
+- The feedback box after a thumbs down goes away by itself after seven seconds while it's empty, counted
+  from when it appeared, was tapped or was cleared. With anything written in it, it closes only when sent.
+- Each Calendar and Reminders line goes to the bot with an id (`[c3]`, `[r1]`), and the device sends what
+  shows that item again beside it (`calendar_open`, `reminders_open`: the event's start, the reminder's
+  identifier). A card's `about` ids become its `open` list, drawn as "Open Calendar" and "Open Reminders".
+  The app builds those links itself and opens them with `UIApplication.shared.open`, because the app-wide
+  `openURL` handler drops every scheme a bot shouldn't be writing.
+- Calendar has no link to one event, only to a moment (`calshow:`). So a device sends each event's start and
+  its `calendarItemExternalIdentifier`, which is the same on every device signed in to that calendar, and
+  "Open Calendar" shows that event in an `EKEventViewController` sheet when this device has it. A repeating
+  event shares one identifier across its days, so it's looked up by identifier and start together.
+- A link's button is named by `LinkName` ("Open Docs", "Open GitHub") and carries the site's icon from
+  `AppIconCache`, which has marks of its own for Google's kinds of document. A card's `place` becomes "Open
+  Maps". When the row is tight, `ViewThatFits` drops "Open" from the later buttons, then from all of them,
+  then shows what opens by its icon alone, then puts the request to a bot on a line above what opens, and
+  last puts every button on a line of its own. Its last choice used to be a row that scrolled sideways,
+  which looked cut off ("Book the transfer" beside a "C"), since `ViewThatFits` takes the last choice
+  whenever nothing fits. An icon view must always draw something, since `.task` on an empty `Group` never runs.
+- "Chat about this" opens a source bot's chat with the card quoted above the composer. A card's bots are
+  matched in the app from its `from` names, plus the bot its button asks. The quote starts with
+  `ChatModel.tidingQuotePrefix`, which makes the hidden reply note say it's a Tidings card and not a
+  message from the chat.
+- A card is dismissed by dragging it off either side or with its X. It's hidden in the app at once, so the
+  rest close up without waiting for the Mac, and comes back if the Mac didn't hear.
+- The card swipe is a UIKit pan (`SidewaysPan`) that only begins on a sideways drag. A SwiftUI `DragGesture`
+  on a card, even as a simultaneous gesture, took vertical drags too on a real phone and froze the feed's
+  scrolling, though the simulator scrolled fine.
+- Settings beyond the switches also live on the Mac and are enforced there: which kinds of card it writes
+  (the ask names only those, and `tidings_cards` drops the rest), whether cards may ask a bot, the owner's
+  own guidance (`guide`, put in the ask as outranking its advice), cards per run, days read back, the hours
+  it looks, whether thumbs are taken, and how long run material is kept (zero keeps none and deletes what's
+  there). Every one has a usual value in `tidings_state`, so an older file reads fine. The app hides these
+  sections when the Mac doesn't send `kinds`, which means an older bridge.
+- Two settings only change how the app draws a card, but are kept on the Mac so every device agrees: which
+  button stands out (`lead`) and the bot "Chat about this" uses for a card from no bot (`chat`). Which app
+  opens a place or an event is per device (`TidingsOpen`, in `UserDefaults`), since apps differ by device.
+  Google Maps, Waze and Google Calendar are opened by web address, which reaches the app when installed.
+- Thumbs improve Tidings in two separate ways. Each run reads the owner's latest thumb on recent cards
+  (`tidings_lessons`: 45 days, eight each way, thumbs down with their words) unless "Learn from them" is off.
+  From prompt 7 a card whose button was used is a lesson too ("Acted on", up to eight), unless it has a
+  thumb, which says more. A card put away without its button teaches nothing: the owner said dismissing
+  isn't a failure, since a card can be handled elsewhere or not needed yet.
+  That personalises the feed at once but isn't a better prompt, so each run logs how many lessons it had.
+  Improving the prompt itself is done with `scripts/tidings-eval.py`: it scores each prompt version from the
+  log, and `--replay` asks the current prompt again of saved runs (`tidings_question` rebuilds the question
+  from the saved record), checks the answers in code, and counts how many disliked and liked cards come back.
+  Without `--replay` it also lists each thumbs down and whether a later live run raised it again, which
+  costs no model calls but only sees what the feed has done since.
+  One run in five is held out by a hash of its name, for `--holdout` once a prompt looks good on the rest.
+- A closed card must not come back. It's remembered for 90 days with the key and title it had
+  (`closed_tidings`), apart from the feed's own seven days and thirty cards, which used to take the memory
+  with them. The bot is shown the newest eighty with their titles. The Mac doesn't rely on the bot: a new
+  card is dropped when its key matches, or its title shares three quarters of its words with, anything
+  closed or already in the feed (`same_subject`). Each run logs how many it dropped as `repeats`.
+- Switches, cards and closed cards live in `tidings.json`. The model is passed per run, so "same as default"
+  follows the default bot without rewriting the profile.
+
+## Bridge
+
+- launchd runs the bridge from the installed plugin, not this working tree. A change is live after the
+  plugin's `version` is raised, `scripts/publish-bridge.sh` has copied it to the public `hermit-bridge`
+  repo, and the Mac has updated from Settings in Hermit. The update runs `hermes plugins update`, then
+  restarts every gateway and dashboard and the bridge last, because that ends the process doing it.
+- Hermes scans a plugin on install and update and blocks a "caution" verdict. `scripts/check-plugin-scan.sh`
+  runs the same scan in preflight and before publishing. Read environment variables with
+  `os.getenv("NAME")` in skill text, since the scanner treats `os.environ` as a dump of every secret.
+- `homes()` lists a folder under `~/.hermes/profiles/` as a bot only when its name is one Hermes takes for a
+  profile (`PROFILE_NAME`). A backup copy with a dot in its name has an `.env` too, so it was offered as a
+  bot, every app took it on, and the `/hermes/<profile>/` route, which never matched that name, answered
+  "not found" for its row on every refresh. The app also drops a bot with such a name (`Bot.isProfileName`),
+  since an older bridge may already have handed one over.
+- The app must work against an older bridge. New settings have a usual value on both sides, and the app
+  hides what the Mac doesn't report, as Tidings does when no `kinds` arrive.
+- Read a POST body before replying with an error. Otherwise the leftover bytes corrupt the next request
+  on a kept-alive connection, which shows up as a 501 for a method like `{}POST`.
+- A body that isn't a JSON object gets a 400, not a crash further in.
+- Bridge errors shown in the app must stay free of internals. Log the type or exit code instead.
+- A gateway that isn't answering raises `GatewayUnavailable`, so callers can say "try again" and not treat
+  it as a wrong answer.
+- Check and set shared state in one step under its lock. Two Tidings refreshes arriving together both
+  passed a separate "is one running" check and ran twice.
+- A push Apple refuses is logged with Apple's reason (`apns_outcome`), which is how a dead registration is
+  told from a wrong key.
+- The short pairing code is stored hashed in `pair-code.json`, works once, lasts ten minutes and burns
+  after five wrong guesses. The keys are gathered before it's spent, so a failure there leaves it good.
+
+- **How an update travels:** a merged change is live nowhere. `scripts/publish-bridge.sh` copies it to the
+  public `hermit-bridge` repo, the `version` in `plugin.yaml` is what an offer compares, and each computer
+  updates only when someone taps Update in the app. Nothing is automatic, so a fix can be merged but
+  unpublished, or published but not installed, and a new app on an old plugin just lacks features. The
+  inbox's notice (`HomeNotices`, checked at launch and on return, at most hourly) is what tells a tester.
+
+## Linux
+
+- The bridge and setup run on Linux as well as a Mac. `scripts/linux-box.sh up` starts Ubuntu in Docker
+  with systemd running and an ordinary user, `hermes` installs Hermes there from its own installer, and
+  the plugin is installed from a Git folder made the way `publish-bridge.sh` lays it out. Everything below
+  was found there.
+- **A fresh Hermes has no venv.** Its packages live where only its own launcher finds them, and the path
+  changes with updates. So nothing may assume `hermes-agent/venv/bin/python3`: where it's missing, the
+  service runs `hermes hermit bridge`, which starts the bridge inside Hermes's own process, and a child
+  Python is given this process's import path (`hermes_python`, `speech_env`). A new Mac install has the same
+  layout, so this is not only a Linux matter.
+- **That Hermes ships ruamel.yaml, not PyYAML.** The bridge reads and writes plain mappings, so a small
+  stand-in for `safe_load` and `safe_dump` is used when `yaml` isn't there.
+- **The service is a systemd user unit**, `hermit-bridge.service`, written by setup: no root, restarts
+  itself, logs to the same file as on a Mac. It only outlives a logout with lingering on, which setup
+  reports. Updating restarts the gateways with Hermes's own `gateway restart --all`, then the bridge.
+- **Hermes won't install its gateway as a user service inside a container**, so the box uses its system
+  service. A real server gets the user one.
+- **Faces** are drawn with blobatar, which Hermes only has when Desktop is installed. A copy of its one
+  file is kept in `bridge/third_party/blobatar` (MIT) and used when Hermes has none.
+- **No gog is an ordinary state** on a server: the account lists come back empty, not as an error.
+- **A word can block every update.** Setup's hint once named the command for becoming an administrator,
+  Hermes's install scan read that as privilege escalation, and the update was refused. The local scan
+  catches it, and the box's update path is where it showed first. Run `scripts/check-plugin-scan.sh`
+  after touching anything the plugin ships.
+- **`docker exec` has no umask.** Everything installed through it was writable by anyone, and Hermes
+  refused its own control socket. The box's script sets one.
+- The app asks `/status` for `platform` once a launch and keeps it (`Host`). Sentences name the machine with
+  `\(Host.name)`, never the word Mac, and switches only a Mac can honour are shown `if Host.isMac`. A bridge
+  too old to say is taken to be a Mac.
+- The box has a proxy of its own (Caddy) that puts Hermes at `/` and the bridge at `/app`, as
+  `tailscale serve` does. `scripts/linux-box.sh url` prints its address by number, because iOS only allows
+  plain HTTP to an address, and a debug build pairs with it through `HERMES_URL` and `HERMES_KEY`.
+- Not ported: the mini app sandbox (macOS only, so a server runs them unfenced), and Messages and Notes,
+  which can't be.
+
+## Sign-in proxies
+
+- `ProxyAuth` decides a response is a proxy's login page when the request landed on another host, on a known
+  proxy path (`/oauth2/`, `/outpost.goauthentik.io/`, `/.pomerium/`, `/cdn-cgi/access/`, `/api/oidc/`), or got
+  `text/html` where JSON was asked for. Every request sets `Accept: application/json` for that reason, through
+  `ProxyAuth.decorate`, which also adds the extra headers. `HermesAPI.passProxy` runs after each send, stream,
+  file and the pairing claim; it raises the sign-in sheet and throws a 401 with a plain message.
+- oauth2-proxy answers any request with `Accept: application/json` with a bare 401 instead of its sign-in
+  page, which looks exactly like a key Hermes refused. So after any 401 or 403 that isn't a login page,
+  `ProxyAuth.checkRefusal` asks the server's root as a page (`Accept: text/html`, at most every 20 seconds).
+  A proxy sends that to its sign-in; Hermes's own server answers `/` with 404, so a bad key never raises the
+  sheet.
+- The sheet's web view uses the default website data store. After each page loads, its cookies are copied to
+  `HTTPCookieStorage.shared` and the root is asked again the same way; only when that gets past the proxy
+  are the cookies saved (Keychain `proxy.cookies`) and the sheet closed. `restore()` puts them back at launch
+  and skips expired ones. A load that fails (a wrong address, https against an http server) shows its error
+  in the sheet rather than a blank page.
+- Before pairing, Hermit knows no server, so the Proxy Sign-In screen asks for the address the proxy guards
+  (not the identity provider's) and shares it with the pairing screen's address field. Signing in there goes
+  back to pairing with the address filled in.
+- Only one sign-in at a time. Two web views share one cookie jar, so a second sign-in overwrites the
+  first one's anti-forgery state and the proxy rejects the callback ("expired or didn't start here"). A
+  screen that opens a sign-in sets `ProxyAuth.shownHere`, which keeps the app-wide sheet away.
+- Before the page opens, the sheet asks the root as a page. If no sign-in stands in the way, it says so
+  rather than loading a page that would pass the check and look like a sign-in that worked: an address
+  without the proxy's port did exactly that on the phone.
+- Mini apps open in a private, non-persistent web view, so the proxy's cookies for the server are copied into
+  its store before the first load (extra headers go on that first request only, since WKWebView can't add
+  them to a page's own requests). A redirect away to a sign-in asks for it again.
+- Calls need nothing more: a GPT-Live call only sets up through the bridge (`/voice/session`) and its audio
+  goes between the phone and OpenAI, and "Hermes on your Mac" and Apple calls are ordinary requests. Both
+  checked through the test proxy (HER-7 had assumed audio went to the Mac).
+- The Share extension reads the proxy's cookies and extra headers from the shared Keychain group (accounts
+  `proxy.cookies` and `proxy.headers`, the same service as the bot keys), sends them as a `Cookie` header it
+  builds itself, and says "Open Hermit to sign in again" when the proxy turns it away.
+- Proxies renew their session as they go (a sliding session). `ProxyAuth` saves the server's cookies again a
+  couple of seconds after `NSHTTPCookieManagerCookiesChanged`, so a relaunch restores the newest one, and
+  remembers the server's host (`proxy.host`), since the first saved cookie can be the provider's. Any sign-in
+  request clears `signedInHost`, so Settings stops saying "Signed in" once the proxy has ended the session.
+- Limits: the notification extension doesn't carry the cookies. Google refuses sign-in
+  inside embedded web views, so a proxy that sends people straight to Google may need a different provider
+  or a service token header.
+- Pairing by the proxy's word: `POST /pair/proxy` (no key) answers like `/pair/claim` with a device key when
+  `proxy-trust.json` exists, the proxy vouches for an email, and the email is on its `allow` list (exact, or
+  `*@domain`). The bridge believes only what can't be faked by reaching it another way: a JWT checked with
+  PyJWT against the JWKS (RS256, ES256, PS256 or EdDSA, `exp` required, issuer and audience when set), or a
+  plain email header that arrives with `X-Hermit-Proxy-Secret`. Off (404) without the file, so an older app
+  or a code-only server falls back to codes. The app tries it as the Proxy Sign-In sheet closes on the
+  pairing screen, and shows the server's own refusal ("x isn't allowed") rather than the advice about codes.
+- Don't pass the ID token in `Authorization` for this: after pairing, Hermit sends its device key there, and a
+  proxy that overwrites it breaks every request (HER-6). Use a header of its own.
+- `scripts/fake-oidc-proxy.py` is a real OIDC round trip in the standard library: a provider on
+  `localhost:8663` (authorization code with PKCE, HS256 ID tokens, user demo / hermit) and a proxy on
+  `127.0.0.1:8662` that forwards to the tailnet base, streams included. `--style oauth2-proxy` (the default)
+  gives JSON requests a bare 401; `--style redirect` redirects everything, like Authelia. Launch a debug
+  build with `HERMES_URL=http://127.0.0.1:8662`. Restarting it ends every session, though the app still shows
+  "Signed in" from its saved cookie until a request is refused.
+
+## Problem reports
+
+- Apple gives us almost nothing on its own: TestFlight crash and feedback submissions only when a tester
+  sends them, and App Store diagnostics only from people who share with developers, pooled and late. As of
+  2026-11-13 there were none. So the app keeps its own: `Diagnostics.noteFailure` writes one line per failed
+  request (method, path shape, status, URL error code; last 200), and `CrashCatcher` keeps MetricKit's crash,
+  hang, CPU and disk-write reports (a week, five at most). Both stay in Application Support/Diagnostics.
+- `Diagnostics.shape` keeps a path's shape and drops what could identify anyone: segments after `hermes`,
+  `p` and `avatars` (bot names) and anything id-like. Never record queries or error messages, which can hold
+  words from a chat.
+- Reports go by Mail (or the share sheet when Mail isn't set up), so they reach us from anyone's copy and
+  we can reply. The address is `Diagnostics.supportEmail`; `release-ios.sh` refuses the placeholder.
+- `HERMES_SCREEN=report` opens the screen in a debug build.
+
+## Device keys
+
+- Hermes's own API takes one key per profile, the same for every device, so a single device can't be shut
+  out. A device key (`hd_...`, `access.json`, hash only) is checked by the bridge, and the bridge passes that
+  device's requests to Hermes at `/hermes/<profile>/...` with the real key put in (`hermes_proxy`). A device
+  that holds one never holds a profile key.
+- So with device keys the bridge is the only door, and a proxy on a public address should expose `/app`
+  alone. `tailscale serve` still exposes Hermes at `/` for older apps.
+- `authorized` takes either kind of key. `only` in `access.json` refuses profile keys, and the bridge won't
+  switch it on for a device that would lock itself out by asking.
+- The pass-through streams: with no length from Hermes it closes the connection at the end, which is how
+  a run's events arrive. Its tests put a stand-in Hermes on a real port behind the real handler.
+- Wrong keys are counted per address (`note_wrong_key`), and the address is the last one in
+  `X-Forwarded-For`, which the local proxy wrote and a sender can't forge. Requests with no proxy in front
+  come from this computer and are never counted. A right key for a different bot isn't a wrong key.
+- In the app a device key lives in the Keychain as `hermit.device-key`, shared with the share extension.
+  With one, `store.api(for:)` builds a client with `viaBridge`, whose Hermes requests go to
+  `/app/hermes/<profile>/...`, and the profile keys are deleted. Pairing by code asks for one by naming the
+  device (an older bridge ignores the name and hands over profile keys, which still works). A device
+  already paired trades up in Settings (`adoptDeviceKey`), and its old keys go only after the new one has
+  answered. Disconnecting hands the key back.
+- A debug launch with `HERMES_URL` and `HERMES_KEY` doesn't save its pairing, so to try a device key alone,
+  launch again with the same address and a made-up key: the device key in the Keychain is what's used.
+- The bridge's listen queue is 128 (`Server.request_queue_size`). Python's default is five, and a device
+  with its own key sends every bot's request through the bridge at once. The ones past the fifth were
+  refused before the bridge saw them, with nothing in its log, and Home showed "Hermes is restarting"
+  while chats worked. It only showed on the owner's Mac, with sixteen bots, not in the box with one.
+- The request's address is kept in a thread-local (`request_state`), set in `parse_request`, because
+  `authorized` is called from eighty places that don't have the request.
+
+## Testing lessons
+
+- Verify with a test that can really fail. A weak color test once passed, and an agent's "I guessed" turned
+  out to be wrong, so a test with random codes was needed to settle it.
+- Unsigned simulator builds make `send` fail silently, because Keychain writes fail.
+- A test instruction stays in the conversation. "Do NOT send anything" in a session later blocked a real send.
+- The simulator doesn't settle gestures. A SwiftUI drag on a Tidings card scrolled fine there and froze
+  the feed on a real phone. Anything that competes with scrolling needs the phone.
+- Simulator state carries over between runs. The debug card always has the same id, so once it was marked
+  sent it stayed sent, and a text size left at Largest skewed later screenshots. Clear the app's
+  preferences before trusting a check.
+- To try a bridge change, run this tree's bridge on a spare port with its `TIDINGS_*` paths, and for
+  invitations its `run_gog`, pointed at scratch stand-ins. It otherwise shares the live state folder and the
+  owner's Google account.
+- `.task` on a view that draws nothing never runs. Always draw a placeholder.
+
+- Measure motion, don't look at it. Screenshots missed the end-of-reply jump for weeks. Record with
+  `xcrun simctl io recordVideo`, dump grey frames with ffmpeg, and print where an edge sits in each frame.
+  The jump showed as a bubble's bottom edge going from 631 points to off screen and back.
+- Log every height correction during a scripted scroll (`idb ui swipe` in a loop) to find rows that won't
+  hold still. That is how the safe-area growth of hosted rows was found.
+- A check that passes on a short reply can fail on a tall one. The jump needed a reply taller than a few
+  lines, which the earlier fix's test didn't have.
+- A shortcut or notification that starts the app sets its state before any view exists. Read it with
+  `onChange(..., initial: true)`, and again when what it depends on has loaded.
+- Siri and the Shortcuts app can't be run from here. `HERMES_SHORTCUT_CALL=<profile>` does what the Call
+  Bot shortcut does, which tests the hand-off and nothing of Siri's matching.
+- Stacked PRs don't survive squash merges. Merging the bottom one and deleting its branch closed the PR
+  above it and sent the next into a dead branch. Land them one at a time on main.
+
+## Icon
+
+`design/` holds the light, dark and tinted SVGs. The artwork came from ChatGPT as a traced silhouette. The
+tinted file is white on black, because iOS applies the tint. `HermitMark` in the asset catalog is the same
+mark without its background, as a template image.
+
+## Open source, CI and machine settings
+
+- Hermit is Apache 2.0, and outside contributors sign `CLA.md` once through the CLA workflow
+  (`.github/workflows/cla.yml`). That workflow runs on `pull_request_target`, so it holds a write token
+  while a stranger's pull request is open. It never checks out their code, and its action is pinned to a
+  commit, not a tag. Keep both true.
+- The iOS job builds on the maintainer's own Mac only for pull requests from this repo's branches and for
+  runs a maintainer starts. A fork's pull request builds on GitHub's hosted `macos-latest`, which is free
+  for public repos but slower, and may lag the newest Xcode by a few weeks. Both keep the job name
+  `iOS build and tests`, which `main`'s protection requires. Also keep the repo setting that asks for
+  approval before workflows run for outside contributors.
+- Anything specific to one machine or person stays out of git: `local.env` for settings scripts read
+  (`HERMIT_DEVICE`, `HERMES_BASE`), and `CLAUDE.local.md` for notes. Both are in `.gitignore`.

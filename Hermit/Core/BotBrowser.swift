@@ -1,0 +1,94 @@
+import Foundation
+
+/// The bot browser's live view, from the Mac's bridge: its tabs, one tab's latest picture, and input sent back.
+/// A spike: see docs/BOT-BROWSER.md.
+struct BrowserTab: Decodable, Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let url: String
+    /// The tab that opened this one, for a pop-up or a link that opens a new tab.
+    var opener: String?
+}
+
+struct BrowserFrame: Sendable {
+    let seq: Int
+    let jpeg: Data
+    /// The page's size in CSS pixels, which input is placed in.
+    let size: CGSize
+}
+
+extension HermesAPI {
+    private struct TabList: Decodable { let tabs: [BrowserTab] }
+
+    func browserTabs() async throws -> [BrowserTab] {
+        try JSONDecoder().decode(TabList.self, from: await send(bridgeRequest("/browser/tabs"))).tabs
+    }
+
+    func browserOpen(_ url: String) async throws -> BrowserTab {
+        try JSONDecoder().decode(BrowserTab.self, from: await browserPost("/browser/open", ["url": url]))
+    }
+
+    /// Waits up to five seconds for a picture newer than `after`. Nil when the page hasn't changed.
+    func browserFrame(tab: String, after: Int) async throws -> BrowserFrame? {
+        let query = "tab=\(tab.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")&after=\(after)"
+        var request = try bridgeRequest("/browser/frame?" + query)
+        request.timeoutInterval = 15
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { return nil }
+        if http.statusCode == 204 { return nil }
+        guard http.statusCode == 200 else {
+            let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            throw APIError(status: http.statusCode, message: message ?? "The bot browser didn't answer")
+        }
+        let seq = Int(http.value(forHTTPHeaderField: "X-Frame-Seq") ?? "") ?? after
+        let parts = (http.value(forHTTPHeaderField: "X-Frame-Size") ?? "").split(separator: "x").compactMap { Double($0) }
+        return BrowserFrame(seq: seq, jpeg: data, size: parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : .zero)
+    }
+
+    /// Types a card's entry into a tab on the card's site, and nowhere else.
+    func browserFill(_ entry: RichCard.BrowserEntry, text: String) async throws {
+        var fields: [String: any Sendable] = ["site": entry.site, "text": text, "enter": entry.enter == true,
+                                              "secret": entry.secret == true]
+        if let field = entry.field { fields["field"] = field }
+        // Which field it's for, by its label, when the card doesn't name the field itself.
+        if let label = entry.label { fields["label"] = label }
+        if let tab = entry.tab { fields["tab"] = tab }
+        _ = try await browserPost("/browser/fill", fields)
+    }
+
+    /// What's selected on the page, for the phone's clipboard. Never a password field's text.
+    func browserCopy(tab: String) async throws -> String {
+        struct Copied: Decodable { let text: String? }
+        let data = try await browserPost("/browser/input", ["tab": tab, "kind": "copy"])
+        return (try? JSONDecoder().decode(Copied.self, from: data))?.text ?? ""
+    }
+
+    /// A login from the phone's password manager: the username, then the password and Enter, into the tab,
+    /// and only while it's on `site`.
+    /// One request, so the Mac can wait out a two-step sign-in (Google's): the username and Enter, then the
+    /// password when its page shows it.
+    func browserSignIn(site: String, tab: String, username: String, password: String) async throws {
+        _ = try await browserPost("/browser/signin", ["site": site, "tab": tab, "username": username, "password": password])
+    }
+
+    /// Pastes into the field focused on the page, and says which. Throws when nothing there takes typing.
+    func browserPaste(tab: String, text: String) async throws -> String {
+        struct Pasted: Decodable { let into: String? }
+        let data = try await browserPost("/browser/input", ["tab": tab, "kind": "text", "text": text, "paste": true])
+        return (try? JSONDecoder().decode(Pasted.self, from: data))?.into ?? "the page"
+    }
+
+    func browserInput(tab: String, _ fields: [String: any Sendable]) async throws {
+        var body = fields
+        body["tab"] = tab
+        _ = try await browserPost("/browser/input", body)
+    }
+
+    private func browserPost(_ path: String, _ fields: [String: any Sendable]) async throws -> Data {
+        var request = try bridgeRequest(path)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: fields)
+        return try await send(request)
+    }
+}

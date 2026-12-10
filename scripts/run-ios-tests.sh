@@ -1,0 +1,30 @@
+#!/bin/bash
+# Builds the app and runs its unit tests on the newest available iPhone simulator.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scripts/fetch-webrtc.sh
+# A private simulator, so this can't collide with other projects' jobs on the same Mac.
+read -r type runtime < <(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+runtimes = json.load(sys.stdin)["devices"]
+ios = sorted((r for r in runtimes if "iOS" in r), key=lambda r: [int(n) for n in r.rsplit("iOS-", 1)[1].split("-")])
+print(*next((d["deviceTypeIdentifier"], r) for r in reversed(ios) for d in runtimes[r] if d["name"].startswith("iPhone")))')
+device=$(xcrun simctl create "hermit-tests-$$" "$type" "$runtime")
+trap 'xcrun simctl shutdown "$device" 2>/dev/null; xcrun simctl delete "$device"' EXIT
+# A fresh simulator sometimes refuses to launch the app until it has finished booting.
+xcrun simctl bootstatus "$device" -b >/dev/null
+mkdir -p build/tests
+set +e
+xcodebuild test -project Hermit.xcodeproj -scheme Hermit -destination "id=$device" -derivedDataPath build/tests \
+    -onlyUsePackageVersionsFromResolvedFile \
+    CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= 2>&1 |
+    grep -E 'error:|failed|passed|Executed|recorded an issue|\*\* (TEST|BUILD)' > build/tests/summary.log
+status=${PIPESTATUS[0]}
+set -e
+tail -40 build/tests/summary.log
+# The tail can leave out which tests failed, so they're listed again here.
+if [ "$status" -ne 0 ]; then
+    echo "Failures:"
+    grep -E 'error:|✘|recorded an issue|XCTAssert|Test Case .* failed' build/tests/summary.log | grep -v ' passed' | head -40 || true
+fi
+exit "$status"

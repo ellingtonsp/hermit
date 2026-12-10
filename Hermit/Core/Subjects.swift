@@ -1,0 +1,474 @@
+import Foundation
+
+/// Everything about one subject, as the Mac gathered it: cards from every bot's chats and Tidings cards.
+struct SubjectPage: Decodable, Sendable {
+    let subject: String
+    let items: [Item]
+    /// Where the project lives outside Hermit, by app: sources in its key apps first.
+    var sources: [Source]?
+    /// Where it stands, in a few sentences written from its cards.
+    var summary: String?
+    /// A newer summary is being written.
+    var summarizing: Bool?
+    /// A guess at its type, until one is chosen.
+    var suggested_type: String?
+    /// What kind of project it is, such as Deal, which decides its key apps unless it has its own.
+    var type: String?
+    var key_apps: [String]?
+    /// The key apps are this project's own choice, not its type's.
+    var own_key: Bool?
+    /// Every project type, with its key apps.
+    var types: [ProjectType]?
+    /// Its area and stage, and every area with its stages, once areas are set up.
+    var area: String?
+    var stage: String?
+    var areas: [AreaChoice]?
+    /// What the page leads with once there are areas: facts and open actions, each resting on mail or cards.
+    var brief: Brief?
+    /// Its row in the area's source of truth, such as a Notion CRM, as a bot last read it. Its stage comes from here.
+    var record: Record?
+
+    struct Record: Decodable, Sendable, Hashable {
+        /// The source's name, such as "Notion CRM".
+        let source: String
+        var stage: String?
+        var url: String?
+        var fields: [Source.Field]?
+        /// When a bot last read the row.
+        var checked: Double?
+        /// When a bot looked and found no row.
+        var missing: Double?
+        /// A bot is reading the rows right now.
+        var reading: Bool?
+
+        var link: URL? { url.flatMap(URL.init(string:)) }
+        /// The row's fields other than its status, which shows as the stage.
+        var details: [Source.Field] {
+            (fields ?? []).filter { $0.label != stageLabel }
+        }
+        /// Which field the stage came from, so it isn't shown twice.
+        var stageLabel: String? {
+            (fields ?? []).first { $0.value.split(separator: " ").joined(separator: " ").prefix(24) == (stage ?? "\u{0}") }?.label
+        }
+    }
+
+    struct Brief: Decodable, Sendable, Hashable {
+        let line: String?
+        let information: [Item]?
+        let actions: [Item]?
+        /// Where the record is out of date, by newer mail or cards: a change for you to approve.
+        var behind: [Behind]?
+        /// When it was written, after checking the mail.
+        let at: Double?
+
+        struct Behind: Decodable, Sendable, Hashable {
+            let field: String
+            /// What the record says, and what it should say.
+            let record: String
+            let now: String
+            let evidence: [Evidence]
+        }
+
+        struct Item: Decodable, Sendable, Hashable {
+            let text: String
+            /// "you", "them" or "bot", for actions.
+            let who: String?
+            let evidence: [Evidence]
+        }
+
+        struct Evidence: Decodable, Sendable, Hashable {
+            /// "mail", "card" or "record".
+            let kind: String
+            let title: String
+            let at: Double
+            let url: String?
+            let sent: Bool?
+            let profile: String?
+            let session: String?
+            let message: String?
+        }
+    }
+
+    struct AreaChoice: Decodable, Sendable, Hashable {
+        let slug: String
+        let name: String
+        let stages: [String]
+        var prepares: Bool?
+    }
+
+    struct ProjectType: Decodable, Sendable, Hashable {
+        let name: String
+        let key: [String]
+    }
+
+    /// The apps a project's sources can come from, in the order they're offered.
+    static let apps: [(kind: String, name: String)] = [
+        ("notion", "Notion"), ("gmail", "Gmail"), ("linear", "Linear"), ("drive", "Google Drive"),
+        ("calendar", "Calendar"), ("reminder", "Reminders"), ("github", "GitHub"), ("slack", "Slack"),
+        ("figma", "Figma"), ("zoom", "Zoom"), ("meet", "Google Meet"), ("hubspot", "HubSpot"),
+        ("salesforce", "Salesforce"), ("pipedrive", "Pipedrive"), ("attio", "Attio"), ("jira", "Jira"),
+        ("asana", "Asana"), ("clickup", "ClickUp"), ("monday", "monday.com"), ("airtable", "Airtable"),
+        ("web", "Websites"),
+    ]
+
+    struct Source: Decodable, Sendable, Hashable {
+        /// notion, gmail, linear, drive, calendar, github, slack, figma, web, event or reminder.
+        let kind: String
+        let url: String?
+        let title: String?
+        let primary: Bool?
+        /// From one of the project's key apps, or marked by hand.
+        let key: Bool?
+        let fields: [Field]?
+        let by: String?
+        let at: Double?
+        /// An event's start, or a reminder's due date, as the card gave it.
+        let start: String?
+        let due: String?
+
+        struct Field: Decodable, Sendable, Hashable {
+            let label: String
+            let value: String
+        }
+
+        var identity: String { url ?? "\(kind)/\(title ?? "")" }
+        /// Found through a connector, such as a meeting transcript: what was said is shown in full.
+        var isNote: Bool { kind.hasPrefix("mcp:") }
+        var link: URL? { url.flatMap(URL.init(string:)) }
+        var appName: String {
+            switch kind {
+            case "notion": "Notion"
+            case "gmail": "Gmail"
+            case "linear": "Linear"
+            case "drive": "Google Drive"
+            case "calendar", "event": "Calendar"
+            case "reminder": "Reminders"
+            case "github": "GitHub"
+            case "slack": "Slack"
+            case "figma": "Figma"
+            case "zoom": "Zoom"
+            case "meet": "Google Meet"
+            case "hubspot": "HubSpot"
+            case "salesforce": "Salesforce"
+            case "pipedrive": "Pipedrive"
+            case "attio": "Attio"
+            case "jira": "Jira"
+            case "asana": "Asana"
+            case "clickup": "ClickUp"
+            case "monday": "monday.com"
+            case "airtable": "Airtable"
+            case let connector where connector.hasPrefix("mcp:"): ProjectList.Connector.title(connector)
+            default: link?.host()?.replacingOccurrences(of: "www.", with: "") ?? "Link"
+            }
+        }
+    }
+
+    struct Item: Decodable, Sendable, Hashable {
+        /// "card" or "tiding".
+        let kind: String
+        let profile: String?
+        let session: String?
+        let message: String?
+        let id: String?
+        let title: String
+        let app: String?
+        let status: String?
+        let body: String?
+        let at: Double
+        /// A card still waiting on your answer.
+        let waiting: Bool?
+        /// A notice about mail, answered in Gmail rather than chosen.
+        var mail: Bool?
+        /// The whole card, for one that waits on you.
+        var card: RichCard?
+        /// Dealt with outside the chat, as Gmail shows: "replied" or "sent", and when.
+        var settled: Settled?
+
+        struct Settled: Decodable, Sendable, Hashable {
+            let how: String
+            let at: Double
+        }
+
+        var identity: String { [kind, profile, session, message, id].compactMap { $0 }.joined(separator: "/") }
+        static func == (a: Item, b: Item) -> Bool { a.identity == b.identity }
+        func hash(into hasher: inout Hasher) { hasher.combine(identity) }
+    }
+}
+
+extension SubjectPage.Item {
+    var date: Date { Date(timeIntervalSince1970: at) }
+}
+
+/// The subject a card names, while Subjects is on.
+enum Subjects {
+    static var isOn: Bool { Integrations.isOn(Integrations.subjects, default: false) }
+
+    static func shown(_ card: RichCard) -> String? {
+        guard isOn, let subject = card.subject?.trimmingCharacters(in: .whitespacesAndNewlines), !subject.isEmpty else { return nil }
+        return subject
+    }
+}
+
+/// Every project: the ones you've shaped and the subjects bots named lately.
+struct ProjectList: Decodable, Sendable {
+    let projects: [Project]
+    /// Older cards are being sorted into projects right now.
+    var sorting: Bool?
+    /// When cards were last sorted.
+    var sorted: Double?
+    /// The owner's areas, and what bots suggest. Both empty until areas are set up.
+    var areas: [Area]?
+    var suggestions: [Suggestion]?
+    /// Every connector a bot has, such as Wispr Flow, for an area to name as somewhere its work lives.
+    var connectors: [Connector]?
+
+    struct Connector: Decodable, Sendable, Hashable {
+        /// "mcp:" and the connector's name, such as mcp:wispr-flow.
+        let kind: String
+        let name: String
+        let bots: [String]
+
+        /// A connector's name for people, from its kind: mcp:wispr-flow is Wispr Flow.
+        static func title(_ kind: String) -> String {
+            String(kind.dropFirst(4)).split(whereSeparator: { $0 == "-" || $0 == "_" })
+                .map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+        }
+    }
+
+    struct Project: Decodable, Sendable, Hashable {
+        let slug: String
+        let name: String
+        let type: String?
+        /// "focus", "active", "quiet" or "archived".
+        let state: String
+        let order: Int?
+        let cards: Int
+        let waiting: Int
+        let bots: [String]
+        let tasks: Int
+        let at: Double
+        /// The apps it lives in, such as gmail or notion.
+        var apps: [String]?
+        /// The newest card waiting on you, and the latest card of all.
+        var next: Moment?
+        var latest: Moment?
+        var summary: String?
+        var suggested_type: String?
+        /// The area it lives in, by slug, and its stage there.
+        var area: String?
+        var stage: String?
+
+        var date: Date { Date(timeIntervalSince1970: at) }
+
+        struct Moment: Decodable, Sendable, Hashable {
+            let title: String
+            let at: Double
+            let by: String?
+        }
+    }
+}
+
+/// A part of the owner's life or work, with its own rules: where its truth lives, what a project is there, its
+/// stages and its bots. What isn't a project is its pulse.
+struct Area: Decodable, Sendable, Hashable, Identifiable {
+    let slug: String
+    let name: String
+    var about: String?
+    var project_is: String?
+    var apps: [String]?
+    var stages: [String]?
+    var bots: [String]?
+    var quiet_days: Int?
+    var bots_add: Bool?
+    /// Its bots prepare what's open on your side, ready to approve.
+    var prepares: Bool?
+    /// Where its projects' truth is kept, such as "Notion CRM": their stage and dates are read from there.
+    var record: String?
+    /// The bot that reads its rows there and makes the changes you approve.
+    var record_bot: String?
+    var symbol: String?
+    var color: String?
+    var projects: Int?
+    var waiting: Int?
+    var pulse: Pulse?
+
+    var id: String { slug }
+
+    struct Pulse: Decodable, Sendable, Hashable {
+        let line: String?
+        let waiting: Int?
+        let items: Int?
+        let at: Double?
+    }
+
+    /// Nothing in it yet: listed last on Projects, dimmed.
+    var isEmpty: Bool { (projects ?? 0) == 0 && (pulse?.items ?? 0) == 0 }
+}
+
+/// A bot's proposal, or a subject bots keep naming: a new area or project, a merge, an archive or a move.
+struct Suggestion: Decodable, Sendable, Hashable, Identifiable {
+    let id: String
+    /// "area", "project", "merge", "archive" or "move".
+    let kind: String
+    let name: String
+    var by: String?
+    var at: Double?
+    var why: String?
+    var found: [String]?
+    var area: String?
+    var into: String?
+    var about: String?
+}
+
+/// One area's page: its projects and its pulse.
+struct AreaPage: Decodable, Sendable {
+    let area: Area?
+    var projects: [ProjectList.Project]?
+    /// Every card waiting on you in the area, from its projects and its pulse.
+    var waiting: [Waiting]?
+
+    struct Waiting: Decodable, Sendable, Hashable {
+        let profile: String
+        let session: String
+        let message: String
+        let title: String
+        let project: String?
+        var card: RichCard?
+
+        static func == (a: Waiting, b: Waiting) -> Bool { a.profile == b.profile && a.message == b.message }
+        func hash(into hasher: inout Hasher) { hasher.combine(profile); hasher.combine(message) }
+    }
+    var pulse: [PulseItem]?
+    var suggestions: [Suggestion]?
+
+    struct PulseItem: Decodable, Sendable, Hashable, Identifiable {
+        let profile: String
+        let session: String
+        let message: String
+        let key: String
+        let title: String
+        var app: String?
+        var status: String?
+        let at: Double
+        var waiting: Bool?
+        /// The same card this many times, such as a daily digest.
+        var count: Int?
+
+        var id: String { key }
+        var date: Date { Date(timeIntervalSince1970: at) }
+    }
+}
+
+/// What can be done to a project.
+enum ProjectChange {
+    case area(String?), stage(String?), fromCard(key: String, area: String)
+    case state(String), order([String]), rename(String), merge(into: String), forget, create
+    case addSource(url: String, title: String), removeSource(url: String), primarySource(url: String)
+    /// Takes off something a bot found through a connector, which may have no link: by its connector and title.
+    case removeNote(kind: String, title: String)
+    case type(String), key([String]?), typeKey([String])
+
+    var fields: [String: any Sendable] {
+        switch self {
+        case .area(let area): ["area": area ?? ""]
+        case .stage(let stage): ["stage": stage ?? ""]
+        case .fromCard(let key, let area): ["card": key, "area": area, "state": "active"]
+        case .state(let state): ["state": state]
+        case .order(let names): ["order": names]
+        case .rename(let name): ["rename": name]
+        case .merge(let into): ["merge_into": into]
+        case .forget: ["forget": true]
+        case .create: ["state": "active"]
+        case .addSource(let url, let title): ["source": ["url": url, "title": title] as [String: any Sendable]]
+        case .removeSource(let url): ["source": ["url": url, "remove": true] as [String: any Sendable]]
+        case .primarySource(let url): ["source": ["url": url, "primary": true] as [String: any Sendable]]
+        case .removeNote(let kind, let title):
+            ["source": ["app": String(kind.dropFirst(4)), "title": title, "remove": true] as [String: any Sendable]]
+        case .type(let name): ["type": name]
+        case .key(let apps): ["key": apps.map { $0 as any Sendable } ?? NSNull()]
+        case .typeKey(let apps): ["type_key": apps]
+        }
+    }
+}
+
+extension HermesAPI {
+    func projects() async throws -> ProjectList {
+        try await cached(bridgeRequest("/projects"), key: PageCache.projects)
+    }
+
+    /// Decodes a page and keeps it, so it shows at once the next time it's opened.
+    func cached<T: Decodable & Sendable>(_ request: URLRequest, key: String) async throws -> T {
+        let data = try await send(request)
+        let value = try JSONDecoder().decode(T.self, from: data)
+        PageCache.save(value, data: data, key: key)
+        return value
+    }
+
+    /// Sorts cards that name no project into projects, in the background on the Mac.
+    func sortProjects() async throws -> ProjectList {
+        var request = try bridgeRequest("/projects")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["sort": true])
+        return try await cached(request, key: PageCache.projects)
+    }
+
+    func area(_ name: String) async throws -> AreaPage {
+        var parts = URLComponents()
+        parts.queryItems = [URLQueryItem(name: "name", value: name)]
+        return try await cached(bridgeRequest("/area?" + (parts.percentEncodedQuery ?? "")), key: PageCache.area(name))
+    }
+
+    /// Makes, changes or removes an area. `fields` carries its name and whatever changes.
+    func changeArea(_ fields: [String: any Sendable]) async throws -> ProjectList {
+        try await projectsPost(["area_change": fields])
+    }
+
+    /// Yes or no to a suggestion. Yes can carry a new name, an area, or a project to merge into.
+    func answer(_ suggestion: Suggestion, accept: Bool, rename: String? = nil, area: String? = nil,
+                into: String? = nil) async throws -> ProjectList {
+        var fields: [String: any Sendable] = ["suggestion": suggestion.id, "answer": accept ? "accept" : "decline"]
+        fields["rename"] = rename
+        fields["area"] = area
+        fields["into"] = into
+        return try await projectsPost(fields)
+    }
+
+    private func projectsPost(_ fields: [String: any Sendable]) async throws -> ProjectList {
+        var request = try bridgeRequest("/projects")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: fields)
+        return try await cached(request, key: PageCache.projects)
+    }
+
+    /// Asks a bot something from a project's or an area's page. It answers in its Bot Chat, and its cards come
+    /// back to the page. Returns the bot that was asked.
+    func nudge(project: String?, area: String?, bot: String, text: String) async throws -> String {
+        var request = try bridgeRequest("/projects")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var fields: [String: any Sendable] = ["bot": bot, "text": text]
+        fields["project"] = project
+        fields["area"] = area
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["nudge": fields])
+        let data = try await send(request)
+        struct Asked: Decodable { let bot: String }
+        return try JSONDecoder().decode(Asked.self, from: data).bot
+    }
+
+    /// Says a brief item is wrong. It goes, the brief is written again, and the Mac keeps count.
+    func wrongBriefItem(project: String, text: String) async throws {
+        _ = try await projectsPost(["name": project, "wrong": text])
+    }
+
+    func changeProject(_ name: String, _ change: ProjectChange) async throws -> ProjectList {
+        var request = try bridgeRequest("/projects")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var fields = change.fields
+        fields["name"] = name
+        request.httpBody = try JSONSerialization.data(withJSONObject: fields)
+        return try await cached(request, key: PageCache.projects)
+    }
+}
