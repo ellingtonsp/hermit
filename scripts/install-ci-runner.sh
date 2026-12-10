@@ -3,6 +3,7 @@
 # A personal repo can't share another owner's runner, so this is a second copy. Run it without sudo:
 # it gets a one-hour registration token as you, then asks for your password to install.
 set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
 name=mini-hermit
 version=2.338.2
 checksum=25a065af409ffa317ab4d5a3b614dd15fc9c40f2172bc1b35a1b1258e919a388
@@ -41,6 +42,15 @@ rm -f .runner .runner_migrated .credentials .credentials_migrated .credentials_r
 echo "Registering the runner with GitHub"
 sudo -u ci -H ./config.sh --unattended --replace --url https://github.com/ellingtonsp/hermit \
     --token "$token" --name "$name" --labels self-hosted,macOS,ARM64,xcode-27,hermit --work _work
+
+# Before every job, the runner runs this Mac's copy of the job check, which refuses work from forks. A pull
+# request can't change this copy.
+install -o root -g wheel -m 755 "$here/ci-runner-job-check.sh" "$runner/job-check.sh"
+touch .env
+grep -v '^ACTIONS_RUNNER_HOOK_JOB_STARTED=' .env > .env.new || true
+echo "ACTIONS_RUNNER_HOOK_JOB_STARTED=$runner/job-check.sh" >> .env.new
+mv .env.new .env
+chown ci:staff .env
 
 cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
