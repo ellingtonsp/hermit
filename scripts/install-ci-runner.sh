@@ -35,10 +35,9 @@ tar -xzf "$2" -C "$runner"
 chown -R ci:staff "$runner"
 cd "$runner"
 # A runner set up before, such as for this repo before it moved, is stopped and set up again from scratch.
-if [ -f .runner ]; then
-    launchctl bootout system "$plist" 2>/dev/null || true
-    rm -f .runner .credentials .credentials_rsaparams
-fi
+# Newer runners keep their settings in the *_migrated files, so those go too. rm -f skips any that aren't there.
+launchctl bootout system "$plist" 2>/dev/null || true
+rm -f .runner .runner_migrated .credentials .credentials_migrated .credentials_rsaparams
 echo "Registering the runner with GitHub"
 sudo -u ci -H ./config.sh --unattended --replace --url https://github.com/ellingtonsp/hermit \
     --token "$token" --name "$name" --labels self-hosted,macOS,ARM64,xcode-27,hermit --work _work
