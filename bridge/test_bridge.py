@@ -2961,6 +2961,40 @@ class FreshCardTests(unittest.TestCase):
                             ("tool", "hermes_card", self.CARD, now - 300), ("user", None, "Use A\n[Card answer: ...]", now - 800)])
         self.assertEqual(needs, [])
 
+    def far_back(self, rows, **kwargs):
+        """Read only the newest 3 rows first, as a busy chat does with its 400."""
+        original = bridge.NEEDS_WINDOW
+        bridge.NEEDS_WINDOW = 3
+        try:
+            return self.needs(rows, **kwargs)
+        finally:
+            bridge.NEEDS_WINDOW = original
+
+    def test_an_answer_past_the_rows_read_still_settles_a_compacted_copy(self):
+        now = time.time()
+        # The card, your answer, then the chat compacted and busy since.
+        chatter = [("assistant", None, f"Tick {n}", now - 500 + n) for n in range(5)]
+        needs = self.far_back([("tool", "hermes_card", self.CARD, now - 900), ("user", None, "Use A\n[Card answer: ...]", now - 800),
+                               *chatter, ("tool", "hermes_card", self.CARD, now - 300),
+                               ("assistant", None, "Still ticking", now - 20), ("assistant", None, "And again", now - 10)])
+        self.assertEqual(needs, [])
+
+    def test_an_unanswered_card_past_the_rows_read_still_waits(self):
+        now = time.time()
+        chatter = [("assistant", None, f"Tick {n}", now - 500 + n) for n in range(5)]
+        needs = self.far_back([("tool", "hermes_card", self.CARD, now - 900), ("user", None, "What's the weather?", now - 800),
+                               *chatter, ("tool", "hermes_card", self.CARD, now - 300),
+                               ("assistant", None, "Still ticking", now - 20), ("assistant", None, "And again", now - 10)])
+        self.assertEqual([n["title"] for n in needs], ["Which server?"])
+
+    def test_a_card_dismissed_in_the_app_past_the_rows_read_doesnt_wait(self):
+        now = time.time()
+        chatter = [("assistant", None, f"Tick {n}", now - 500 + n) for n in range(5)]
+        needs = self.far_back([("tool", "hermes_card", self.CARD, now - 900), *chatter,
+                               ("tool", "hermes_card", self.CARD, now - 300), ("assistant", None, "x", now - 20),
+                               ("assistant", None, "y", now - 10)], closed={"1"})
+        self.assertEqual(needs, [])
+
     def test_a_copy_of_an_unanswered_card_still_waits_once(self):
         now = time.time()
         needs = self.needs([("tool", "hermes_card", self.CARD, now - 900), ("tool", "hermes_card", self.CARD, now - 300)])
