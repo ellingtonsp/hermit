@@ -419,14 +419,14 @@ class CardTests(unittest.TestCase):
         for message in [{"to": [], "body": "Hi"}, {"to": ["+1"], "body": ""}]:
             self.assertIn("error", json.loads(cards.handle({"app": "Messages", "title": "T", "message": message})))
 
-    def guard(self, settings, args):
+    def guard(self, settings, args, tool="terminal"):
         with tempfile.TemporaryDirectory() as folder:
             path = pathlib.Path(folder) / "integrations.json"
             if settings is not None:
                 path.write_text(json.dumps(settings))
             original, cards.INTEGRATIONS = cards.INTEGRATIONS, path
             try:
-                return cards.on_pre_tool_call("terminal", args, "s1")
+                return cards.on_pre_tool_call(tool, args, "s1")
             finally:
                 cards.INTEGRATIONS = original
 
@@ -440,6 +440,19 @@ class CardTests(unittest.TestCase):
         on = {"messagesRead": True}
         self.assertIsNone(self.guard(on, {"command": "imsg chats --json"}))
         self.assertEqual(self.guard(on, {"command": "memo notes"})["action"], "block")
+
+    def test_writing_about_a_memo_isnt_reaching_notes(self):
+        # What a bot writes into a file, a patch, its memory or a to-do can't reach Notes or Messages.
+        for tool, args in [("write_file", {"path": "/tmp/plan.md", "content": "Send the memo; check chat.db"}),
+                           ("patch", {"path": "/tmp/plan.md", "old_string": "a memo", "new_string": "imsg"}),
+                           ("memory", {"action": "add", "content": "Prefers a short memo"}),
+                           ("todo_list", {"todos": [{"content": "Write the memo"}]})]:
+            self.assertIsNone(self.guard(None, args, tool), tool)
+        # Running or reading it is still caught, and so is a file written into Notes' own store.
+        self.assertEqual(self.guard(None, {"code": "os.system('memo notes')"}, "execute_code")["action"], "block")
+        self.assertEqual(self.guard(None, {"path": "~/Library/Messages/chat.db"}, "read_file")["action"], "block")
+        self.assertEqual(self.guard(None, {"path": "~/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite",
+                                           "content": "x"}, "write_file")["action"], "block")
 
     def test_other_commands_are_untouched(self):
         for args in [{"command": "ls ~/Documents"}, {"command": "echo memorandum"}, {"query": "message history"}]:
