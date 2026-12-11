@@ -177,6 +177,11 @@ Open decisions sit in a tray just above the composer, so you can answer from the
 the chat. Tap the title to jump to the card, **×** to mark it not needed, and "1 of 2" to see the next one.
 Drafts show **Review**, which jumps to the card.
 
+When none of a card's choices is right, a question card has **Something else** under its options, and a
+card with buttons has a speech-bubble button beside them (**Chat about this**). Either one quotes the card above the composer,
+as swiping on a message does, so you can say what you'd rather. In Waiting on You and on project pages, it
+opens the card's chat with the card quoted.
+
 **Waiting on You**, beside the search field on Home, lists every bot's waiting cards in one view. A choice
 is answered right there and the bot carries on in its own chat, tapping a card opens its chat at that card,
 and **×** clears one, including a card too far back for the view to show. Home, the tray and this view use

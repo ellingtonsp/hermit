@@ -121,6 +121,7 @@ private struct WaitingCard: View {
     let card: RichCard
     let chat: ChatModel
     let openInChat: () -> Void
+    @Environment(AppStore.self) private var store
 
     private var detail: String? {
         [card.subtitle, card.body].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
@@ -165,6 +166,11 @@ private struct WaitingCard: View {
                             choice(action.label, primary: action == card.primaryAction || action.style == "option") {
                                 withAnimation(.snappy) { chat.perform(action, onCard: id) }
                             }
+                        }
+                        // None of them: its chat opens with the card quoted, to say what you'd rather.
+                        choice("Something else", primary: false) {
+                            store.pendingQuote = PendingAsk(profile: chat.bot.profile, text: card.title ?? card.app ?? "This card")
+                            openInChat()
                         }
                     }
                 }

@@ -131,7 +131,16 @@ struct DecisionDeck: View {
         }
     }
 
-    @ViewBuilder private func page(_ card: DeckCard) -> some View {
+    private func page(_ card: DeckCard) -> some View {
+        pageContent(card)
+            // Something else, or Chat about this, on a card here: its chat opens with the card quoted.
+            .environment(\.replyToMessage, ReplyAction { quote in
+                if let bot = bot(card) { store.pendingQuote = PendingAsk(profile: bot.profile, text: quote) }
+                open(card)
+            })
+    }
+
+    @ViewBuilder private func pageContent(_ card: DeckCard) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if let bot = bot(card) { BotFace(bot: bot, size: 20).clipShape(Circle()) }
