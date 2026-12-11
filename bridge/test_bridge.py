@@ -3112,6 +3112,19 @@ class HiddenBotTests(unittest.TestCase):
             self.assertFalse(info["hidden"])
             self.assertEqual(info["title"], "Family")
 
+    def test_a_bot_group_is_read_and_written(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = pathlib.Path(folder)
+            (home / "profile.yaml").write_text("ui_meta:\n  hermes-bots:\n    title: Family\n")
+            self.assertIsNone(bridge.bot_info("family", home)["group"])
+            bridge.update_profile(home, look={"group": bridge.bot_group("  Personal  ")})
+            self.assertEqual(bridge.bot_info("family", home)["group"], "Personal")
+            bridge.update_profile(home, look={"hidden": True})
+            self.assertEqual(bridge.bot_info("family", home)["group"], "Personal")
+            bridge.update_profile(home, look={"group": bridge.bot_group("   ")})
+            self.assertIsNone(bridge.bot_info("family", home)["group"])
+            self.assertEqual(len(bridge.bot_group("x" * 100)), 40)
+
 
 class MuteTests(unittest.TestCase):
     def test_timed_mute_lifts_on_time(self):
