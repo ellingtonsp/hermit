@@ -1061,4 +1061,43 @@ class StatusAndAppTests(unittest.TestCase):
         self.assertFalse((self.home / "hermit").exists())
 
 
+class ScheduledRunTests(unittest.TestCase):
+    """A card made in a scheduled run never reaches the phone, so the tool must not say it was shown."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        home = pathlib.Path(self.folder.name)
+        with sqlite3.connect(home / "state.db") as database:
+            database.execute("create table sessions (id text primary key, source text)")
+            database.executemany("insert into sessions values (?, ?)",
+                                 [("local-cron1", "cron"), ("20260906_chat", "tui"), ("api-1", "api_server")])
+        original = cards._bot_home
+        cards._bot_home = lambda: home
+        self.addCleanup(setattr, cards, "_bot_home", original)
+
+    def card(self, session_id):
+        return json.loads(cards.handle({"app": "Question", "title": "Dana Cruz wrote back"},
+                                       session_id=session_id))
+
+    def test_a_card_from_a_scheduled_run_says_it_was_not_shown(self):
+        result = self.card("local-cron1")
+        self.assertIs(result["shown"], False)
+        self.assertIn("scheduled run", result["note"])
+        self.assertIn("final response", result["note"])
+        self.assertEqual(result["card"]["title"], "Dana Cruz wrote back")
+
+    def test_a_card_from_a_chat_is_shown(self):
+        for session in ("20260906_chat", "api-1"):
+            self.assertIs(self.card(session)["shown"], True)
+
+    def test_unknown_or_missing_sessions_keep_the_old_answer(self):
+        self.assertIs(self.card("no-such-session")["shown"], True)
+        self.assertIs(json.loads(cards.handle({"app": "Question", "title": "x"}))["shown"], True)
+
+    def test_an_unreadable_database_never_breaks_a_card(self):
+        cards._bot_home = lambda: pathlib.Path(self.folder.name) / "missing"
+        self.assertIs(self.card("local-cron1")["shown"], True)
+
+
 unittest.main(argv=["cards"], exit=True)
