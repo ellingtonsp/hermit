@@ -4089,7 +4089,8 @@ def session_counts(home: pathlib.Path, session_id: str, read_at: float,
                 (session_id, read_at, *silent)).fetchone()[0]
             rows = connection.execute(
                 "select id, role, tool_name, content, timestamp from messages where session_id=? and timestamp>? "
-                "order by timestamp desc, id desc limit 400", (session_id, time.time() - NEEDS_DAYS * 86400)).fetchall()
+                f"order by timestamp desc, id desc limit {NEEDS_WINDOW}",
+                (session_id, time.time() - NEEDS_DAYS * 86400)).fetchall()
     except sqlite3.Error:
         return 0, []
     closed = closed or set()
@@ -4128,6 +4129,12 @@ def session_counts(home: pathlib.Path, session_id: str, read_at: float,
     first = {}
     for row_id, (same, _), _need, _fresh, settled in reversed(cards):  # oldest first
         first.setdefault(same, settled)
+    # A busy chat can push the first copy, and your answer, past the rows read above: look further back
+    # for those, and only for cards that still look unanswered.
+    if len(rows) >= NEEDS_WINDOW:
+        open_ids = {same for _row, (same, _), _need, _fresh, settled in cards if not settled and not first.get(same)}
+        if open_ids:
+            first.update(settled_before(home, database, session_id, rows[-1], open_ids, closed, said))
     needs, shown = [], set()
     for row_id, (same, card_id), need, fresh, settled in cards:  # newest first
         # A card sent again with the same id updates the one on screen, so only the newest one can wait.
@@ -4141,6 +4148,40 @@ def session_counts(home: pathlib.Path, session_id: str, read_at: float,
         need["fresh"] = fresh
         needs.append(need)
     return unread, needs
+
+
+NEEDS_WINDOW = 400
+OLDER_ROWS = 5000
+
+
+def settled_before(home: pathlib.Path, database: pathlib.Path, session_id: str, oldest, open_ids: set,
+                   closed: set, said_later: set) -> dict:
+    """For cards that look unanswered, whether an earlier copy written before `oldest` (the oldest row read)
+    was answered, by you in the chat or from the app. Returns {card identity: True} for those that were."""
+    _id, _role, _tool, _content, oldest_stamp = oldest
+    tools = tuple(CARD_TOOLS)
+    try:
+        with read_only(database) as connection:
+            older = connection.execute(
+                f"""select id, role, content from messages where session_id=? and timestamp>?
+                    and (timestamp<? or (timestamp=? and id<?)) and (role='user' or tool_name in ({",".join("?" * len(tools))}))
+                    order by timestamp desc, id desc limit {OLDER_ROWS}""",
+                (session_id, time.time() - NEEDS_DAYS * 86400, oldest_stamp, oldest_stamp, _id, *tools)).fetchall()
+    except sqlite3.Error:
+        return {}
+    settled, said = {}, set(said_later)
+    for row_id, role, content in older:  # newest first, so `said` holds what came after each copy
+        if role == "user":
+            said.add(reply_text(content))
+            continue
+        same, _card_id = card_identity(content)
+        if same not in open_ids or settled.get(same):
+            continue
+        need = card_need(content)
+        answers = set(need.get("answers") or []) if need else set()
+        if str(row_id) in closed or bool(answers & said) or f"{home}:{row_id}" in settled_elsewhere():
+            settled[same] = True
+    return settled
 
 
 SUBJECT_DAYS = 60
