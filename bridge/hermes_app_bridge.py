@@ -589,9 +589,16 @@ def bot_info(name: str, home: pathlib.Path) -> dict:
     look = (meta.get("ui_meta") or {}).get("hermes-bots") or {}
     avatar = home / "assets" / "avatar.png"
     stamp = int(avatar.stat().st_mtime) if avatar.exists() else None
+    # `group` is an optional label, such as a team or "Personal", that the app can use to put bots in sections.
     return {"profile": name, "title": (look.get("title") or "").strip() or None,
             "description": meta.get("description"), "pinned": bool(look.get("pinned")),
-            "hidden": bool(look.get("hidden")), "avatar": stamp, **voice_prefs(name)}
+            "hidden": bool(look.get("hidden")), "group": bot_group(look.get("group")) or None,
+            "avatar": stamp, **voice_prefs(name)}
+
+
+def bot_group(value) -> str:
+    """A bot's section label as stored: trimmed and at most 40 characters. Blank means no section."""
+    return str(value or "").strip()[:40]
 
 
 def read_yaml(path: pathlib.Path) -> dict:
@@ -12208,6 +12215,9 @@ class Handler(BaseHTTPRequestHandler):
         # Hermes' own hide flag, so a bot hidden here is hidden in Hermes too, and the other way round.
         if isinstance(fields.get("hidden"), bool):
             look["hidden"] = fields["hidden"]
+        # A blank group takes the bot out of its section.
+        if isinstance(fields.get("group"), str):
+            look["group"] = bot_group(fields["group"])
         update_profile(home, description=str(description)[:2000] if description is not None else None,
                        look=look or None)
         self.json(200, {"ok": True})
