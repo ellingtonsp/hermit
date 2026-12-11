@@ -1454,6 +1454,16 @@ class SoloTapTests(unittest.TestCase):
         self.pushed = []
         bridge.solo_jobs.clear()
         self.addCleanup(bridge.solo_jobs.clear)
+        # A run sets its status before it writes its log line, so let every run finish before the folder goes.
+        runs, original = [], bridge.run_solo
+
+        def run_solo(*args, **kwargs):
+            runs.append(threading.current_thread())
+            original(*args, **kwargs)
+        patcher = mock.patch.object(bridge, "run_solo", run_solo)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: [thread.join(5) for thread in list(runs)])
 
     def card(self, actions, session="s1", title="Jordan asked about Thursday"):
         cursor = self.db.execute("insert into messages (session_id, role, content, tool_name, timestamp) values (?,?,?,?,?)",
