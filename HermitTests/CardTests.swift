@@ -128,6 +128,24 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(InboxState.Need(kind: "draft", title: "Hi").label, "Draft ready: Hi")
         XCTAssertEqual(InboxState.Need(kind: "card", title: "").label, "Waiting on you")
     }
+
+    /// A compacted chat hides a waiting card's row, so the Mac sends the card whole. One this build can't read
+    /// still waits by its title, and an older Mac that sends none still decodes.
+    func testAWaitingCardCarriesItselfFromTheMac() throws {
+        let json = #"""
+        {"items": [{"session": "s1", "unread": 0, "working": false, "needs": [
+            {"kind": "question", "title": "Which day?", "card": "7",
+             "full": {"app": "Question", "title": "Which day?", "actions": [{"label": "Tuesday", "message": "Tuesday", "style": "option"}]}},
+            {"kind": "card", "title": "Odd one", "card": "8", "full": {"actions": "not a list"}},
+            {"kind": "draft", "title": "Old Mac", "card": "9"}]}]}
+        """#
+        let needs = try JSONDecoder().decode(InboxStates.self, from: Data(json.utf8)).items[0].needs
+        XCTAssertEqual(needs.map(\.card), ["7", "8", "9"])
+        XCTAssertEqual(needs[0].full?.title, "Which day?")
+        XCTAssertEqual(needs[0].full?.actions?.first?.label, "Tuesday")
+        XCTAssertNil(needs[1].full)
+        XCTAssertNil(needs[2].full)
+    }
 }
 
 final class AutoLinksTests: XCTestCase {

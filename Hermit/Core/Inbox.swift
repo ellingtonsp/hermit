@@ -8,6 +8,37 @@ struct InboxState: Decodable, Equatable, Sendable {
         let title: String
         /// The card's message ID, so the chat can find it. Approvals have none.
         var card: String? = nil
+        /// The card itself, from the Mac: shown when the chat can't, because compacting hid its row or it's
+        /// further back than the chat loads. Nil from an older Mac, for a very large card, or one that won't read.
+        var full: RichCard? = nil
+
+        init(kind: String, title: String, card: String? = nil, full: RichCard? = nil) {
+            self.kind = kind
+            self.title = title
+            self.card = card
+            self.full = full
+        }
+
+        private enum CodingKeys: String, CodingKey { case kind, title, card, full }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try values.decode(String.self, forKey: .kind)
+            title = try values.decode(String.self, forKey: .title)
+            card = try values.decodeIfPresent(String.self, forKey: .card)
+            // A card this build can't read still waits, by its title.
+            full = try? values.decodeIfPresent(RichCard.self, forKey: .full)
+        }
+
+        static func == (lhs: Need, rhs: Need) -> Bool {
+            lhs.kind == rhs.kind && lhs.title == rhs.title && lhs.card == rhs.card && lhs.full == rhs.full
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(kind)
+            hasher.combine(title)
+            hasher.combine(card)
+        }
 
         /// Shown on the row in place of the latest message.
         var label: String {

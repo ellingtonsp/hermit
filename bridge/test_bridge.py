@@ -279,7 +279,10 @@ class InboxTests(unittest.TestCase):
     def test_an_open_card_waits_until_you_answer_it(self):
         self.card(title="Moving our call")
         self.add("assistant", "It's ready")
-        self.assertEqual(self.state()["needs"], [{"kind": "draft", "title": "Moving our call", "card": "1"}])
+        needs = self.state()["needs"]
+        self.assertEqual([{k: v for k, v in n.items() if k != "full"} for n in needs],
+                         [{"kind": "draft", "title": "Moving our call", "card": "1"}])
+        self.assertEqual(needs[0]["full"]["title"], "Moving our call")  # the card itself, for a chat that can't show it
         self.add("user", "Send it\u2063")
         self.assertEqual(self.state()["needs"], [])
 
@@ -3009,6 +3012,15 @@ class FreshCardTests(unittest.TestCase):
         now = time.time()
         needs = self.needs([("tool", "hermes_card", self.CARD, now - 900), ("tool", "hermes_card", self.CARD, now - 300)])
         self.assertEqual([n["card"] for n in needs], ["2"])
+
+    def test_a_waiting_card_carries_itself_for_a_chat_that_cant_show_it(self):
+        now = time.time()
+        needs = self.needs([("tool", "hermes_card", self.CARD, now - 300)])
+        self.assertEqual(needs[0]["full"], json.loads(self.CARD)["card"])
+        huge = json.dumps({"card": {**json.loads(self.CARD)["card"], "body": "x" * bridge.FULL_CARD_CHARS}})
+        needs = self.needs([("tool", "hermes_card", huge, now - 300)])
+        self.assertNotIn("full", needs[0])
+        self.assertEqual(needs[0]["title"], "Which server?")
 
     def test_a_card_updated_in_place_waits_once(self):
         now = time.time()

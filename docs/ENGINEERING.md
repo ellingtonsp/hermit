@@ -329,6 +329,12 @@ Why things are built the way they are, and the traps already hit. Check here bef
   while the Mac wasn't listening, is drawn as its title alone with an X, so it can always be cleared. On
   opening, the view tells the Mac again about every card this device already answered. Before that, such a
   row could sit there for good.
+- Compacting a chat rewrites its rows. Older rows get `compacted = 1, active = 0`. The recent rows that are
+  kept are copied under new IDs, and the originals become `compacted = 0, active = 0`. The app loads only
+  active rows, but `session_counts` reads all of them, so a card summarised away still waits, and the
+  chat has no row to draw. Each need carries the card itself (`full`, up to `FULL_CARD_CHARS`), and the app adds
+  those to `waitingCards` (`ChatModel.cardsFromMac`). Waiting on You, the tray and the deck then show it with
+  working buttons. A jump to one opens it in a sheet (`HiddenCardSheet`), since there's no row to scroll to.
 
 ## Areas
 
