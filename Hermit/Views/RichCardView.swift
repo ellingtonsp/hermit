@@ -19,6 +19,9 @@ struct RichCardView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.shownProject) private var shownProject
     @Environment(\.cardInset) private var cardInset
+    /// Set where a card can be talked about: the chat quotes it above the composer, Waiting on You opens its
+    /// chat that way. For when none of the card's choices is right.
+    @Environment(\.replyToMessage) private var replyToMessage
     @State private var fieldValues: [String: String] = [:]
     @State private var bodyText: String?
     @FocusState private var focusedField: String?
@@ -79,6 +82,15 @@ struct RichCardView: View {
     }
 
     private var isQuestion: Bool { !options.isEmpty }
+
+    /// What the reply quotes, so the bot knows which card you mean.
+    private var quote: String {
+        [card.title, card.subtitle, card.body].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? card.app ?? "This card"
+    }
+
+    /// Talking it over is offered while the card waits on you, and not on a solo run or a finished card.
+    private var chatsAbout: ReplyAction? { answered == nil && solo == nil ? replyToMessage : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -250,7 +262,7 @@ struct RichCardView: View {
         Binding(get: { fieldValues[field.label] ?? field.value }, set: { fieldValues[field.label] = $0 })
     }
 
-    private var optionList: some View {
+    @ViewBuilder private var optionList: some View {
         ForEach(Array(options.enumerated()), id: \.element) { index, option in
             Button { run(option) } label: {
                 HStack(spacing: 12) {
@@ -267,6 +279,23 @@ struct RichCardView: View {
             }
             .buttonStyle(.plain)
             .disabled(answered != nil)
+        }
+        // None of the choices fits: say what you'd rather, about this card.
+        if let chatsAbout {
+            Button { chatsAbout(quote) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "bubble.left")
+                        .font(.system(size: scaled(13), weight: .medium))
+                        .foregroundStyle(Theme.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(Theme.fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    Text("Something else").font(.system(size: scaled(17))).foregroundStyle(Theme.secondary)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Quotes this card so you can reply in your own words")
         }
     }
 
@@ -377,12 +406,19 @@ struct RichCardView: View {
                             Text(status).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary).fixedSize()
                         }
                         Spacer(minLength: 0)
+                        if !isQuestion, let chatsAbout { chatAboutButton(chatsAbout) }
                         ForEach(secondary, id: \.self) { secondaryButton($0).fixedSize() }
                         if let primary { primaryButton(primary).fixedSize() }
                     }
                     VStack(spacing: 8) {
                         if let primary { primaryButton(primary, wide: true) }
                         ForEach(secondary, id: \.self) { secondaryButton($0).frame(maxWidth: .infinity).frame(height: scaledHeight(36)) }
+                        if !isQuestion, let chatsAbout {
+                            Button("Chat about this") { chatsAbout(quote) }
+                                .font(.system(size: scaled(16)))
+                                .foregroundStyle(Theme.secondary)
+                                .frame(maxWidth: .infinity).frame(height: scaledHeight(36))
+                        }
                     }
                 }
             }
@@ -391,6 +427,19 @@ struct RichCardView: View {
     }
 
     private func fitsBesideButtons(_ status: String) -> Bool { status.count <= 16 }
+
+    /// Beside the buttons, quiet: for when neither is what you want.
+    private func chatAboutButton(_ reply: ReplyAction) -> some View {
+        Button { reply(quote) } label: {
+            Image(systemName: "bubble.left")
+                .font(.system(size: scaled(16), weight: .medium))
+                .foregroundStyle(Theme.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .padding(-6)
+        }
+        .accessibilityLabel("Chat about this")
+    }
 
     private func secondaryButton(_ action: RichCard.Action) -> some View {
         Button(action.label) { run(action) }
