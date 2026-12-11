@@ -342,8 +342,8 @@ struct DecisionDeck: View {
     }
 
     private func fullCard(_ card: DeckCard, in chat: ChatModel) -> RichCard? {
-        guard let line = chat.lines.first(where: { $0.id == card.message }), case .card(let full) = line.kind else { return nil }
-        return full
+        // A card whose row a compacted chat hid, or that's far back, comes whole from the Mac.
+        chat.card(withID: card.message)
     }
 }
 

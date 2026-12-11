@@ -18,6 +18,8 @@ struct ChatView: View {
     @State private var replacing: Int?
     /// The message you swiped to reply to, quoted above the composer until you send.
     @State private var replyingTo: String?
+    /// A waiting card the chat can't show, because compacting hid its row or it's far back: shown whole in a sheet.
+    @State private var hiddenCard: HiddenCard?
     @State private var voice = VoiceSession()
     /// Dictation with whichever engine is chosen. Changing it in Settings takes effect at the next one.
     @State private var dictation = DictationController()
@@ -212,6 +214,14 @@ struct ChatView: View {
         .sheet(isPresented: $showHistory) { HistoryView(bot: chat.bot).environment(store).followsCall(always: true) }
         .sheet(item: $viewingFile) { file in LinkedFileView(file: file, bot: chat.bot).environment(store).followsCall(always: true) }
         .sheet(isPresented: $showContext) { ContextSheet(chat: chat) }
+        .sheet(item: $hiddenCard) { item in
+            HiddenCardSheet(id: item.id, chat: chat) { quote in
+                hiddenCard = nil
+                withAnimation(.snappy) { replyingTo = quote }
+                composerFocused = true
+            }
+            .environment(store).followsCall(always: true)
+        }
         .sheet(isPresented: $showBar) { StatusBarSheet(bot: chat.bot).environment(store).followsCall(always: true) }
         .sheet(item: $launching) { launch in
             MiniAppSheet(app: launch.app, bot: chat.bot) { text in chat.send(text) }.environment(store).followsCall(always: true)
@@ -263,7 +273,8 @@ struct ChatView: View {
         // From search or a waiting card: once the message is loaded, scroll to it.
         .onChange(of: chat.lines.count, initial: true) {
             guard let target = store.pendingJump, target.profile == chat.bot.profile,
-                  chat.lines.contains(where: { $0.id == target.message }) else { return }
+                  chat.lines.contains(where: { $0.id == target.message }) || chat.card(withID: target.message) != nil
+            else { return }
             store.pendingJump = nil
             jump(to: target.message)
         }
@@ -568,6 +579,10 @@ struct ChatView: View {
     /// Shows a card that may be far back in the chat, loading earlier lines if needed.
     private func jump(to id: String) {
         Haptics.step()
+        if !chat.lines.contains(where: { $0.id == id }), chat.card(withID: id) != nil {
+            hiddenCard = HiddenCard(id: id)
+            return
+        }
         Task {
             try? await Task.sleep(for: .milliseconds(80))
             scroller.scroll(to: id)
@@ -1358,5 +1373,40 @@ extension EnvironmentValues {
     var besideList: Bool {
         get { self[BesideListKey.self] }
         set { self[BesideListKey.self] = newValue }
+    }
+}
+
+private struct HiddenCard: Identifiable { let id: String }
+
+/// A waiting card whose row the chat doesn't have: compacting hid it, or it's further back than the chat loads.
+/// The Mac sent it whole, so it's answered here like any card, and the answer goes into the chat.
+private struct HiddenCardSheet: View {
+    let id: String
+    let chat: ChatModel
+    /// Something else, or Chat about this: back to the chat with the card quoted.
+    let reply: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let card = chat.card(withID: id) {
+                    RichCardView(card: chat.editedCards[id] ?? card, answered: chat.answeredCards[id],
+                                 perform: { action, final in
+                                     chat.perform(action, onCard: id, final: final)
+                                     if action.message != nil { dismiss() }
+                                 }, mail: chat, mailCard: id,
+                                 solo: chat.soloJobs[id], soloTaken: chat.soloTaken.contains(id),
+                                 onSoloTake: { talk in chat.takeSolo(onCard: id, talk: talk) })
+                        .padding(Theme.gutter)
+                        .environment(\.replyToMessage, ReplyAction(perform: reply))
+                }
+            }
+            .background(Theme.background)
+            .navigationTitle("Waiting on you")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

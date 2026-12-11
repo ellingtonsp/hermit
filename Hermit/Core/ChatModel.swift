@@ -538,10 +538,28 @@ final class ChatModel {
 
     /// Cards still waiting on you in this chat, newest first. The Mac decides when it can, since it also
     /// knows about cards dismissed on other devices. Without it, the shared rule decides alone.
+    /// Cards the Mac says wait on you that this chat can't show: compacting hid their rows, or they're further back
+    /// than the chat loads. The Mac sends each card whole, so it can still be shown and answered.
+    var cardsFromMac: [ChatLine] {
+        guard let session = bot.sessionId, let needs = store?.inbox[session]?.needs else { return [] }
+        let shown = Set(lines.map(\.id))
+        return needs.compactMap { need in
+            guard let id = need.card, let full = need.full, !shown.contains(id) else { return nil }
+            return ChatLine(id: id, kind: .card(full))
+        }
+    }
+
+    /// A card by its message ID: in the chat, or else from the Mac's waiting list.
+    func card(withID id: String) -> RichCard? {
+        let line = lines.first { $0.id == id } ?? cardsFromMac.first { $0.id == id }
+        if case .card(let card) = line?.kind { return card }
+        return nil
+    }
+
     var waitingCards: [ChatLine] {
         let fromMac = bot.sessionId.flatMap { store?.inbox[$0] }.map { Set($0.needs.compactMap(\.card)) }
         let answered = Decisions.answered(in: lines)
-        return lines.reversed().filter { line in
+        return (lines.reversed() + cardsFromMac).filter { line in
             guard case .card(let card) = line.kind, Decisions.asksSomething(card), answeredCards[line.id] == nil,
                   !answered.contains(line.id) else { return false }
             // Handed to a helper: it's being done, so it isn't waiting on you. One that failed waits again.
@@ -589,10 +607,7 @@ final class ChatModel {
         guard var message = action.message else { return }
         // A tap never waits on the bot: it lands now and goes where it belongs (Triage).
         if isRunning, final == nil {
-            let card = lines.first { $0.id == id }.flatMap { line -> RichCard? in
-                if case .card(let card) = line.kind { return card }
-                return nil
-            }
+            let card = card(withID: id)
             let route = card.map {
                 Triage.route(action, on: $0, running: true, fresh: isFromRunningTurn(id),
                              helpers: Integrations.isOn(Integrations.cardHelpers, default: true)
@@ -610,10 +625,7 @@ final class ChatModel {
         answeredCards[id] = action.label
         close(card: id, dismissed: false)
         // The card may be far back in the chat, so say which one this answers.
-        let title = lines.first { $0.id == id }.flatMap { line -> String? in
-            if case .card(let card) = line.kind { return card.title ?? card.app }
-            return nil
-        }
+        let title = card(withID: id).flatMap { $0.title ?? $0.app }
         message += "\n" + Self.cardAnswerNote(title: title, choice: action.label)
         if let final {
             editedCards[id] = final
@@ -636,10 +648,7 @@ final class ChatModel {
     private func sendAnswer(_ message: String, action: RichCard.Action, onCard id: String, mode: BusySend) {
         answeredCards[id] = action.label
         close(card: id, dismissed: false)
-        let title = lines.first { $0.id == id }.flatMap { line -> String? in
-            if case .card(let card) = line.kind { return card.title ?? card.app }
-            return nil
-        }
+        let title = card(withID: id).flatMap { $0.title ?? $0.app }
         if let session = bot.sessionId {
             UserDefaults.standard.set(answeredCards, forKey: "answeredCards.\(session)")
         }
@@ -714,10 +723,7 @@ final class ChatModel {
         close(card: id, dismissed: false)
         if !job.id.isEmpty, let api { Task { try? await api.takeSolo(job: job.id, talk: talk) } }
         guard talk else { return }
-        let title = lines.first { $0.id == id }.flatMap { line -> String? in
-            if case .card(let card) = line.kind { return card.title ?? card.app }
-            return nil
-        }
+        let title = card(withID: id).flatMap { $0.title ?? $0.app }
         var said = job.worked ? "From my card, you did this: \(job.result ?? job.label)." : "This didn't work: \(job.problem ?? job.label)."
         if let link = job.link, !link.isEmpty { said += " \(link)" }
         if let needs = job.needsYou { said += " Still needs me: \(needs)." }
