@@ -1528,8 +1528,21 @@ def _integrations():
         return {}
 
 
-def blocked(args):
+# Text a bot writes rather than runs: what goes into a file, its memory or a to-do can't reach Messages or
+# Notes, and scanning it refused ordinary writing whenever a grant was off (a note that said "memo").
+# None means the whole call is prose. The file's path, and everything a terminal or code run does, is
+# still scanned.
+PROSE = {"write_file": ("content",), "patch": ("old_string", "new_string"), "memory": None, "todo_list": None,
+         "clarify": None, "text_to_speech": None, "image_generate": None, "video_generate": None}
+
+
+def blocked(args, tool_name=None):
     """A message for the model if this call reaches something the user has turned off, otherwise None."""
+    if tool_name in PROSE:
+        if PROSE[tool_name] is None:
+            return None
+        if isinstance(args, dict):
+            args = {key: value for key, value in args.items() if key not in PROSE[tool_name]}
     text = json.dumps(args) if not isinstance(args, str) else args
     allowed = _integrations()
     for key, (pattern, app) in GUARDED.items():
@@ -1542,7 +1555,7 @@ def blocked(args):
 def on_pre_tool_call(tool_name=None, args=None, session_id=None, **_kwargs):
     if tool_name in (TOOL_NAME, KIND_TOOL):
         return None
-    if (reason := blocked(args)):
+    if (reason := blocked(args, tool_name)):
         return {"action": "block", "message": reason}
     _emit(type="tool", session=session_id, tool=tool_name, detail=str(args)[:MAX_DETAIL])
     return None
