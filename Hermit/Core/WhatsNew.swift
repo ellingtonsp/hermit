@@ -187,6 +187,14 @@ enum WhatsNew {
             Item(symbol: "clock.badge.checkmark.fill", tint: .green, title: "Routines report back",
                  text: "A routine's result comes back as a card, and asks you something only when it needs your go-ahead."),
         ]),
+        Release(build: 45, items: [
+            Item(symbol: "chevron.left.forwardslash.chevron.right", tint: .purple, title: "Hermit is open source",
+                 text: "The code is on GitHub at ellingtonsp/hermit, under the Apache 2.0 license. Read it, build it, or send a fix."),
+            Item(symbol: "bubble.left.fill", tint: .teal, title: "Something else",
+                 text: "When none of a card's choices fits, tap Something else and answer in your own words, with the card quoted."),
+            Item(symbol: "pin.fill", tint: .orange, title: "Cards that stay put",
+                 text: "A decision from a long chat still shows in Waiting on You, and its buttons still work."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"
