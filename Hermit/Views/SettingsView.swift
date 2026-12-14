@@ -362,7 +362,14 @@ struct ConnectionView: View {
             VStack(alignment: .leading, spacing: 18) {
                 GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
                 SettingsCard {
-                    SettingsRow(title: "Server", subtitle: store.isDemo ? "Demo" : URL(string: store.serverURL)?.host(), showsChevron: false)
+                    SettingsRow(title: "Server", subtitle: store.isDemo ? "Demo" : store.serverURL, showsChevron: false)
+                    if URL(string: store.serverURL)?.scheme == "http" {
+                        Text("HTTP · Your private network provides encryption. Disconnect and reconnect to change the server address.")
+                            .font(.system(size: scaled(13)))
+                            .foregroundStyle(Theme.secondary)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 12)
+                    }
                     CardDivider()
                     NavigationLink { DevicesView() } label: {
                         SettingsRow(title: "Devices", subtitle: store.hasDeviceKey ? "This \(Device.name) has its own key" : "Keys for each device, to remove one by itself")

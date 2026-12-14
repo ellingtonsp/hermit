@@ -2,6 +2,24 @@
 
 Why things are built the way they are, and the traps already hit. Check here before changing these areas.
 
+## Private HTTP connections
+
+- `ServerAddress` validates supported schemes and private HTTP host forms, rejects URL credentials,
+  query/fragment and invalid ports, and requires an approved HTTP origin before pairing sends any request.
+  `PairView` scopes the opt-in to that origin. The successfully paired URL persists the transport choice;
+  there is no global allow-HTTP switch. A claimed endpoint cannot downgrade HTTPS or change an HTTP origin.
+- Setup replies parse explicit HTTP as well as HTTPS. Bare addresses still default to HTTPS, including
+  the existing 8444 default for HTTPS Tailscale names. Explicit HTTP preserves its port (or default 80).
+- App and share-extension ATS settings allow only local networking and named private/Tailscale exceptions;
+  there is no `NSAllowsArbitraryLoads`. HTTPS certificate checks remain enabled. The App Store justification
+  is connecting to user-managed private servers after an explicit per-server choice.
+- `ServerTransport` is shared by pairing, authenticated API requests/streams, terminal, bot browser and
+  share uploads. Its redirect delegate permits same-origin redirects only, avoiding credential/body
+  forwarding to a different host or port and HTTPS downgrade. Cross-origin proxy redirects are handed to
+  the existing interactive sign-in flow rather than followed with server credentials.
+- A hostname/IP category does not prove that traffic actually traverses a VPN. The pairing UI explains
+  that HTTP relies on the network. Password dashboard setup and code-free proxy pairing remain HTTPS-only.
+
 ## Chat
 
 - **Bot Chat is the conversation.** Main bots use each profile's canonical Bot Chat, found with

@@ -352,10 +352,8 @@ final class AppStore {
     ///
     /// `settling` is for straight after setup, when Hermes is restarting: the keys are already in hand and
     /// the code is spent, so it keeps trying for a minute instead of failing on the first refusal.
-    func pair(_ code: PairingCode, settling: Bool = false) async throws {
-        guard let url = URL(string: code.url), url.scheme == "https" else {
-            throw APIError(status: 0, message: "That address needs to start with https://, like the one setup gives you.")
-        }
+    func pair(_ code: PairingCode, settling: Bool = false, approvedHTTPOrigin: String? = nil) async throws {
+        let url = try ServerAddress.validate(code.url, approvedHTTPOrigin: approvedHTTPOrigin)
         let token = code.token
         let (ready, failure) = await Self.answering(code.bots, at: url, for: settling ? 60 : 0) { entry in
             // With a key of the device's own, each bot is reached through the bridge.
@@ -430,11 +428,10 @@ final class AppStore {
     }
 
     /// Swaps the short code from setup for this Mac's API keys, then pairs as usual.
-    func claim(address: String, code: String) async throws {
+    func claim(address: String, code: String, approvedHTTPOrigin: String? = nil) async throws {
         let root = SetupReply.address(address)
-        guard let url = URL(string: root + "/app/pair/claim"), url.scheme == "https" else {
-            throw APIError(status: 0, message: "That address needs to start with https://, like the one setup gives you.")
-        }
+        let base = try ServerAddress.validate(root, approvedHTTPOrigin: approvedHTTPOrigin)
+        let url = base.appending(path: "app/pair/claim")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 10
@@ -450,10 +447,10 @@ final class AppStore {
             throw APIError(status: 404, message: "That address isn't Hermit's.")
         }
         // The code went to the address the owner chose. Keys that point anywhere else didn't come from their Mac.
-        guard let claimed = URL(string: root)?.host()?.lowercased(), URL(string: pairing.url)?.host()?.lowercased() == claimed else {
+        guard let returned = URL(string: pairing.url), ServerAddress.acceptsReply(returned, from: base) else {
             throw APIError(status: 404, message: "That address isn't Hermit's.")
         }
-        try await pair(pairing, settling: true)
+        try await pair(pairing, settling: true, approvedHTTPOrigin: approvedHTTPOrigin)
     }
 
     /// After signing in at a proxy in front of the server: if the bridge takes the proxy's word for who you are,
@@ -469,7 +466,7 @@ final class AppStore {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["device": ["name": Device.label]])
         ProxyAuth.decorate(&request)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await ServerTransport.session.data(for: request)
         try HermesAPI.passProxy(response, for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         // An older bridge, or one that pairs only by code, has no such door.
@@ -492,7 +489,7 @@ final class AppStore {
         let deadline = Date.now.addingTimeInterval(30)
         while true {
             do {
-                let (data, response) = try await URLSession.shared.data(for: request)
+                let (data, response) = try await ServerTransport.session.data(for: request)
                 // A proxy in front of the Mac wants its own sign-in before the code can reach it.
                 try HermesAPI.passProxy(response, for: request)
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0

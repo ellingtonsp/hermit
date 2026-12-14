@@ -288,7 +288,7 @@ struct ShareView: View {
     }
 
     private func checked(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await ServerTransport.session.data(for: request)
         if ProxySignIn.turnedAway(response, for: request) { throw SignInNeeded() }
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
             throw URLError(.badServerResponse)

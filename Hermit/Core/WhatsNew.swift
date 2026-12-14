@@ -205,6 +205,10 @@ enum WhatsNew {
             Item(symbol: "phone.fill", tint: .green, title: "A quicker way into calls",
                  text: "A call started from a shortcut can use your saved conversation while the chat refreshes."),
         ]),
+        Release(build: 49, items: [
+            Item(symbol: "network", tint: .blue, title: "Connect over your private network",
+                 text: "Choose HTTP for a Tailscale or local server when your private network provides encryption."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

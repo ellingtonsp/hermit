@@ -677,6 +677,23 @@ allowed, links that weren't in the material and subjects already closed are all 
 **Attachments.** Hermes refuses image uploads into Bot Chat, so files go to the bridge first. The message
 then gives the agent their paths, which it opens with its normal tools. The app hides those lines.
 
+### HTTP on a private network
+
+HTTPS remains the default. To connect to a server already using HTTP, enter its explicit `http://` address
+under **Other ways to connect** and enable **Allow HTTP for this server** before connecting. This works
+with a setup code that advertises that HTTP endpoint, or with an API key under manual entry. Pasting an
+HTTP setup reply opens the same choice rather than connecting automatically.
+
+Supported HTTP destinations are Tailscale names (`*.ts.net`), Tailscale IPv4 addresses (`100.64.0.0/10`),
+private IPv4/IPv6 addresses, loopback, `.local` names and single-label local names. Public HTTP destinations
+are rejected. HTTPS URLs are never silently downgraded, and HTTP approval is limited to the selected host
+and port. Settings shows the saved address and its HTTP status.
+
+HTTP itself does not encrypt the connection. Use it only with an encrypted private network such as
+Tailscale running on both endpoints, or a network whose security you accept. Hermit cannot verify the route.
+Dashboard password sign-in and proxy-based code-free pairing still require HTTPS. App authentication is
+required for both transports. No bridge update is needed.
+
 ## Requirements
 
 **Linux:** the bridge and setup also run on a Linux machine or VPS with systemd, where the bridge is a
