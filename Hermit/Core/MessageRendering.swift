@@ -240,9 +240,13 @@ enum MessageRendering {
     /// be called away from the main thread: the transcript then finds them ready, where before a finished
     /// reply was parsed and laid out on the main thread in the very frame it replaced the streamed one.
     static func warm(_ sources: [Source], for screen: Screen, newest: Int = 25) {
+        let timing = PerformanceTrace("text layout")
+        var misses = 0
         for source in sources.suffix(newest) {
+            if !isReady(source, for: screen) { misses += 1 }
             _ = render(source, column: screen.column, textSize: screen.textSize, primary: source.isUser ? screen.user : screen.bot)
         }
+        timing.mark("prepared", count: misses)
     }
 
     private static func key(_ source: Source, column: CGFloat, textSize: CGFloat) -> NSString {

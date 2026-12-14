@@ -2,14 +2,31 @@
 
 Last updated 2026-11-13, after build 23 went out. Update this when something is confirmed, breaks, or the plan changes.
 
-## Dictation deadline (build 46, phone check pending)
+## Chat and voice performance checkpoint (build 47)
+
+- Cached transcripts restore the source rows so the first network refresh can request the newest 60,
+  with the existing full-fetch fallback when there is no overlap. Shortcut calls can start with saved
+  messages while that refresh runs.
+- Streaming catches up after bursts, allows at most one second of finishing animation, and reveals
+  immediately offscreen or with Reduce Motion. The existing text renderer and final layout swap remain.
+- Local Dev logs separate chat load/layout stages, dictation finalization, call connection elapsed time,
+  and the bridge's speech recognition/model/synthesis timings. Call records are saved off the main thread.
+- Simulator: 46 tests across nine targeted chat, rendering, dictation and call suites pass. Includes cache
+  round-trip and incremental merge, burst pacing, old/new bridge timing payloads, and dictation deadlines.
+- Simulator demo: recorded a fictional streamed reply and inspected the completed text/composer layout.
+  This is a visual smoke check, not a frame-time benchmark.
+- Non-iOS preflight passed, including 814 bridge tests and the plugin scan.
+- Phone installation and performance measurements pending. No bridge deployment or speech-engine change.
+
+## Dictation deadline (build 46)
 
 - The six-second tidy deadline now releases the message even when the tidy awaits an independent request.
   Cancelling the wait also returns promptly; a late answer cannot revise the submitted message.
 - Before: both simulator regression tests waited about 5.09 s for a five-second request despite a 50 ms
   deadline or cancellation. The original four tests passed and missed this production-shaped wait.
 - After: all six staged-tidy tests pass in the simulator, including the independent request and cancellation.
-- Phone delivery and behavior will be recorded after the development build is installed and exercised.
+- Hermit Dev build 46 installed and launched on the phone. The owner reported the dictation check worked fine.
+  Deliberately slow-server and cancellation behavior remain simulator-test evidence.
 
 ## Send doesn't wait on the dictation tidy (unreleased, app only)
 

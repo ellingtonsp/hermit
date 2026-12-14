@@ -811,9 +811,10 @@ struct HermesAPI: Sendable {
         let say: String
         let delegate: String?
         let audio: String?
+        let timing: [String: Double]?
 
         var reply: CallReply {
-            CallReply(heard: heard, say: say, delegate: delegate, audio: audio.flatMap { Data(base64Encoded: $0) })
+            CallReply(heard: heard, say: say, delegate: delegate, audio: audio.flatMap { Data(base64Encoded: $0) }, timing: timing)
         }
     }
 

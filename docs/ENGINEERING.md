@@ -109,6 +109,11 @@ Why things are built the way they are, and the traps already hit. Check here bef
 - **Startup:** previews are cached in `summaries`, and each chat's last transcript in Caches through
   `ChatCache`, so Home and chats show at once and then update. Launch work runs in parallel, and nothing
   waits on groups, because the gateway's socket can stall for half a minute during a restart.
+  The cached snapshot restores source rows and call records as well as display lines, so the first
+  refresh can merge the newest 60 rows. A missing overlap still falls back to the full transcript.
+  Check the session again after the disk read: switching chats must not install another session's cache.
+  A shortcut call starts from saved context when available while this refresh runs; with no saved
+  messages it still waits for the first load.
 - **Projects pages:** `ProjectsView` is rebuilt each time Home switches between Chats and Projects, and its
   `@State` goes with it. So the Projects list and each area and project page are kept in `PageCache` (decoded
   in memory, raw in Caches) whenever they load, and the views start from it, then refresh. Responses from
@@ -775,6 +780,21 @@ guard. `HermitNotifications` is Swift 6, and `HermitShare` is Swift 5.
   bar in it waits for the blank line, since the next line could make it a table's header. Parsing in pieces
   has to give the same blocks as parsing the whole reply, which `StreamingTests` checks by feeding replies
   a few letters at a time.
+
+## Development performance timings
+
+Build 47 adds local `performance` entries to `voice.log` for chat cache, session resolution, message fetch,
+call history, background layout and publication; layout reports cache misses among the warmed rows.
+Dictation records final transcription and recheck handoff separately. Call setup entries include elapsed
+seconds, and Mac call replies log the bridge's `hear`, `think` and `speak` durations when available.
+These are development/debug logs, bounded and written on a background queue; no conversation text,
+session identifiers, credentials or audio is added. `scripts/dev.sh voice` collects them. These timings
+are stage measurements, not proof that a frame was presented or sound was audible.
+
+Streaming bursts can exceed the usual reveal speed to catch up. Finishing gives the remaining animation
+at most one second before revealing the rest; hidden chats and Reduce Motion reveal without pacing.
+The generation guard keeps a cancelled pacer from clearing a newer one after its sleep finishes.
+The final streamed-to-transcript swap and the existing layout/scroll anchoring remain the same.
 
 ## Where we left off
 

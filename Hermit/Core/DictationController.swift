@@ -203,24 +203,30 @@ final class DictationController {
     /// carries.
     private func finish() async -> TidyLater? {
         let round = round
+        let timing = PerformanceTrace("dictation finish")
+        defer { timing.mark("finished") }
         switch engine {
         case .apple:
             await apple.finish()
+            timing.mark("final words")
             if let read, draft.canRevise(read()), !draft.dictated.isEmpty {
                 phase = .rechecking
                 if let again = await apple.recheck(), again != draft.dictated,
                    DictationRevision.isFaithful(again, to: draft.dictated) {
                     _ = revise(again)
                 }
+                timing.mark("rechecked")
             }
         case .mac, .whisper:
             stretches.stop()
             await stretches.settle()
+            timing.mark("stretches settled")
         }
         guard !Task.isCancelled, round == self.round else { return nil }
         if sending {
             let later = askTidy().flatMap { asking in read.map { owed(asking, sent: $0()) } }
             stopped()
+            timing.mark("handed to send")
             return later
         }
         await tidy()

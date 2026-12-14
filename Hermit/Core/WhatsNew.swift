@@ -199,6 +199,12 @@ enum WhatsNew {
             Item(symbol: "mic.badge.xmark", tint: .orange, title: "Dictation keeps moving",
                  text: "If cleaning up your dictated words takes too long, your message goes through as you said it."),
         ]),
+        Release(build: 47, items: [
+            Item(symbol: "bubble.left.and.text.bubble.right.fill", tint: .blue, title: "Chats catch up sooner",
+                 text: "Saved chats refresh with just the newest messages, and replies spend less time waiting to appear."),
+            Item(symbol: "phone.fill", tint: .green, title: "A quicker way into calls",
+                 text: "A call started from a shortcut can use your saved conversation while the chat refreshes."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

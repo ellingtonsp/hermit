@@ -1274,6 +1274,9 @@ Three things ship separately, each from a clean `main`:
 - **Hermit Dev** is work in progress on your own iPhone: `scripts/dev.sh` builds, installs and opens it in
   about half a minute. It has its own ID, icon and pairing, so it never replaces the TestFlight copy.
   `scripts/dev.sh stats` prints the scrolling stats it logged, and `scripts/dev.sh logs` follows its output.
+  `scripts/dev.sh voice` includes local stage timings for chat loading, text layout, dictation and calls.
+  Saved transcripts refresh from the newest rows when they overlap, and shortcut calls can start from saved
+  context while the chat refreshes. Streaming catches up sooner after a burst and skips pacing offscreen.
 - **The bridge and plugin**: raise `version` in `plugin/hermes-cards/plugin.yaml`, merge, then
   `scripts/publish-bridge.sh` copies both into the public `hermit-bridge` repo and pushes, after the secret
   check and Hermes's own install scan. Each Mac then updates from Settings in Hermit. To try a bridge change
