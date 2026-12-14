@@ -8,6 +8,8 @@ struct CallReply: Sendable, Equatable {
     var delegate: String?
     /// Speech made elsewhere, ready to play. Nil means this device speaks `say` itself.
     var audio: Data?
+    /// Seconds spent on each server stage, when the bridge reports them. No words or audio.
+    var timing: [String: Double]?
 }
 
 /// The thinking half of a local call. The Mac's lives on the bridge; Apple's runs on this device.
@@ -808,6 +810,13 @@ final class LocalVoice: NSObject, CallVoice {
             let asked = Date.now
             do {
                 let reply = try await work()
+                if let timing = reply.timing {
+                    for stage in ["hear", "think", "speak"] {
+                        if let seconds = timing[stage], seconds.isFinite, seconds >= 0 {
+                            VoiceLog.note("call server: \(stage) \(String(format: "%.3f", seconds)) s")
+                        }
+                    }
+                }
                 VoiceLog.note("call: answer in \(String(format: "%.2f", Date.now.timeIntervalSince(asked))) s, heard \(reply.heard?.count ?? -1) chars, "
                               + "says \(reply.say.count) chars, sound \(reply.audio?.count ?? 0) bytes, hands over \(reply.delegate != nil)")
                 failures = 0

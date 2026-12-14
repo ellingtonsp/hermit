@@ -571,7 +571,7 @@ final class CallSession: NSObject {
     private func mark(_ what: String) {
         let seconds = String(format: "%.1f", Date.now.timeIntervalSince(callStarted))
         trace.append("\(what) \(seconds)s")
-        VoiceLog.note("call: \(what)")
+        VoiceLog.note("call: \(what) at \(seconds) s")
     }
 
     private func sendTrace() {

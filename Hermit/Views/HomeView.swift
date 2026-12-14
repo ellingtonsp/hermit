@@ -6,7 +6,8 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selected: Bot?
     @State private var showWaiting = false
-    @State private var hits: [SearchHit] = []
+    @State private var messageSearch = MessageSearch()
+    @State private var searchAttempt = 0
     @State private var unlocked: AchievementList.Achievement?
     @State private var showAchievements = false
     @State private var showHidden = false
@@ -48,11 +49,13 @@ struct HomeView: View {
     @State private var wasAway = false
     @FocusState private var searchFocused: Bool
 
+    private var query: String { MessageSearch.normalized(search) }
+
     private func matches(_ entry: InboxEntry) -> Bool {
-        guard !search.isEmpty else { return true }
-        if entry.name.localizedCaseInsensitiveContains(search) { return true }
+        guard !query.isEmpty else { return true }
+        if entry.name.localizedCaseInsensitiveContains(query) { return true }
         guard case .bot(let bot) = entry.item else { return false }
-        return store.summaries[bot.id]?.preview.localizedCaseInsensitiveContains(search) ?? false
+        return store.summaries[bot.id]?.preview.localizedCaseInsensitiveContains(query) ?? false
     }
 
     private func hitRow(_ hit: SearchHit) -> some View {
@@ -119,7 +122,9 @@ struct HomeView: View {
         }
     }
 
-    var body: some View {
+    var body: some View { presentedHome }
+
+    private var navigationHome: some View {
         Group {
             if isSplit {
                 // Always side by side. Left to itself the list slides over the chat in a narrower window, or
@@ -187,6 +192,10 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    private var activeHome: some View {
+        navigationHome
         .onChange(of: store.pendingScreen, initial: true) { _, screen in
             guard screen == "watch-guide" || screen == "tidings" else { return }
             store.pendingScreen = nil
@@ -312,12 +321,12 @@ struct HomeView: View {
             }
         }
         // Message search, after a short pause in typing.
-        .task(id: search) {
-            let text = search.trimmingCharacters(in: .whitespaces)
-            guard text.count >= 2, let profile = store.pairedProfiles.first else { hits = []; return }
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            hits = (try? await store.api(for: profile)?.search(text)) ?? []
+        .task(id: "\(searchAttempt):\(query)") {
+            let api = store.pairedProfiles.first.flatMap { store.api(for: $0) }
+            await messageSearch.run(query) { text in
+                guard let api else { throw APIError(status: 0, message: "Connect to Hermes to search messages.") }
+                return try await api.search(text)
+            }
         }
         .onChange(of: store.wantsSettings) { _, wanted in
             guard wanted else { return }
@@ -329,6 +338,10 @@ struct HomeView: View {
         .onChange(of: store.pendingProfile, initial: true) { openPending() }
         .onChange(of: store.bots.map(\.profile)) { openPending() }
         .onChange(of: store.bots.map(\.name), initial: true) { store.publishShortcutNames() }
+    }
+
+    private var dialogsHome: some View {
+        activeHome
         .confirmationDialog(muting.map { "Mute \($0.name)" } ?? "Mute",
                             isPresented: Binding(get: { muting != nil }, set: { if !$0 { muting = nil } }),
                             titleVisibility: .visible) {
@@ -358,6 +371,10 @@ struct HomeView: View {
         .sheet(isPresented: Binding(get: { TerminalStore.shared.isPresented }, set: { TerminalStore.shared.isPresented = $0 })) {
             TerminalSheet(terminal: TerminalStore.shared).environment(store).followsCall(always: true)
         }
+    }
+
+    private var presentedHome: some View {
+        dialogsHome
         .sheet(isPresented: $showTidingsSettings) { NavigationStack { TidingsSettingsView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showWatching) { NavigationStack { WatchingView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showPlaces) { NavigationStack { PlacesView() }.environment(store).followsCall(always: true) }
@@ -739,10 +756,10 @@ struct HomeView: View {
     private var list: some View {
         let entries = store.entries()
         let found = entries.filter(matches)
-        let flat = !search.isEmpty
+        let flat = !query.isEmpty
         let sections = InboxEntry.sections(found)
         // Pinned chats are ordinary rows kept at the top, so pinning never hides a chat's preview.
-        let rows = search.isEmpty ? sections.pinned + sections.rows : found
+        let rows = query.isEmpty ? sections.pinned + sections.rows : found
         return List {
             if let error = store.loadError {
                 Button {
@@ -769,8 +786,8 @@ struct HomeView: View {
                 .inboxRow()
             }
             ForEach(rows) { entry in row(entry) }
-            if rows.isEmpty {
-                Text("No matches")
+            if rows.isEmpty, query.isEmpty {
+                Text("No chats yet")
                     .foregroundStyle(Theme.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 60)
@@ -779,10 +796,13 @@ struct HomeView: View {
             if !flat, !entries.isEmpty, entries.allSatisfy({ $0.unread == 0 && $0.needs.isEmpty }) {
                 CaughtUpHermit().inboxRow()
             }
-            if !search.isEmpty, !hits.isEmpty {
+            if !query.isEmpty, messageSearch.query != query || messageSearch.phase != .loaded || messageSearch.showsNoResults(chatCount: rows.count) {
+                searchFeedback(chatCount: rows.count).inboxRow()
+            }
+            if !query.isEmpty, messageSearch.query == query, !messageSearch.hits.isEmpty {
                 Text("In messages").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
                     .padding(.horizontal, 20).padding(.top, 14).inboxRow()
-                ForEach(hits) { hit in hitRow(hit).inboxRow() }
+                ForEach(messageSearch.hits) { hit in hitRow(hit).inboxRow() }
             }
             if !flat, !sections.hidden.isEmpty {
                 Button {
@@ -812,6 +832,29 @@ struct HomeView: View {
             await store.refresh()
             await store.refreshInbox()
         }
+    }
+
+    @ViewBuilder private func searchFeedback(chatCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if query.count < 2 {
+                Text("Type at least 2 characters to search messages")
+            } else if messageSearch.query != query || messageSearch.phase == .searching {
+                HStack(spacing: 10) { ProgressView(); Text("Searching messages…") }
+            } else if case .failed(let problem) = messageSearch.phase {
+                Text("Couldn't search messages").fontWeight(.semibold)
+                Text(problem)
+                Button("Retry") { searchAttempt += 1 }
+                    .frame(minHeight: 44)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.primary)
+            } else if messageSearch.showsNoResults(chatCount: chatCount) {
+                Text("No matches")
+            }
+        }
+        .font(.system(size: scaled(15)))
+        .foregroundStyle(Theme.secondary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
 
     /// The conversation open beside the list, on iPad and Mac.
@@ -1048,6 +1091,19 @@ struct HomeView: View {
                     .focused($searchFocused)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
+                if !search.isEmpty {
+                    Button {
+                        search = ""
+                        searchFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Theme.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
             }
             .font(.system(size: scaled(17)))
             .padding(.horizontal, 16)

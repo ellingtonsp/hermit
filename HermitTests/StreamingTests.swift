@@ -12,12 +12,21 @@ import Testing
         #expect(StreamPace.wordEnd(in: String(repeating: "x", count: 80), atLeast: 4) == 16)
     }
 
-    @Test func thePaceStaysBetweenItsLimitsUntilTheTurnEnds() {
+    @Test func thePaceCatchesUpWithLargeBursts() {
         #expect(StreamPace.speed(backlog: 3, ending: false) == StreamPace.slowest)
-        #expect(StreamPace.speed(backlog: 200, ending: false) == 100)
-        #expect(StreamPace.speed(backlog: 5000, ending: false) == StreamPace.fastest)
-        #expect(StreamPace.speed(backlog: 5000, ending: true) == 2000)
+        #expect(StreamPace.speed(backlog: 5000, ending: false) > StreamPace.fastest)
+        #expect(StreamPace.speed(backlog: 5000, ending: true) > StreamPace.speed(backlog: 5000, ending: false))
         #expect(StreamPace.speed(backlog: 10, ending: true) == StreamPace.fastest)
+    }
+
+    @Test func aLargeBurstDoesNotLeaveSecondsOfUnreadText() {
+        var backlog = 5_000.0
+        var speed = StreamPace.slowest
+        for _ in 0..<Int(2 / StreamPace.tick) {
+            speed += (StreamPace.speed(backlog: Int(backlog), ending: false) - speed) * StreamPace.easing
+            backlog = max(0, backlog - speed * StreamPace.tick)
+        }
+        #expect(backlog < 500)
     }
 
     @Test(arguments: [

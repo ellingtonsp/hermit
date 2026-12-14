@@ -195,6 +195,26 @@ enum WhatsNew {
             Item(symbol: "pin.fill", tint: .orange, title: "Cards that stay put",
                  text: "A decision from a long chat still shows in Waiting on You, and its buttons still work."),
         ]),
+        Release(build: 46, items: [
+            Item(symbol: "mic.badge.xmark", tint: .orange, title: "Dictation keeps moving",
+                 text: "If cleaning up your dictated words takes too long, your message goes through as you said it."),
+        ]),
+        Release(build: 47, items: [
+            Item(symbol: "bubble.left.and.text.bubble.right.fill", tint: .blue, title: "Chats catch up sooner",
+                 text: "Saved chats refresh with just the newest messages, and replies spend less time waiting to appear."),
+            Item(symbol: "phone.fill", tint: .green, title: "A quicker way into calls",
+                 text: "A call started from a shortcut can use your saved conversation while the chat refreshes."),
+        ]),
+        Release(build: 48, items: [
+            Item(symbol: "list.bullet", tint: .blue, title: "Room for every choice",
+                 text: "Long choices open in a readable list, and you can collapse a request without clearing it."),
+            Item(symbol: "magnifyingglass", tint: .orange, title: "Clearer search",
+                 text: "See when messages are still loading, and retry if a search couldn't finish."),
+        ]),
+        Release(build: 49, items: [
+            Item(symbol: "network", tint: .blue, title: "Connect over your private network",
+                 text: "Choose HTTP for a Tailscale or local server when your private network provides encryption."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

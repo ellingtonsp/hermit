@@ -176,6 +176,7 @@ final class ChatModel {
     /// network delivers them in bursts.
     @ObservationIgnored private var streamBacklog = ""
     @ObservationIgnored private var pacer: Task<Void, Never>?
+    @ObservationIgnored private var paceGeneration = 0
     /// The turn is over, so what's left to reveal is all there will be.
     @ObservationIgnored private var streamEnding = false
     /// The next reload brings the finished reply, so it clears the streamed one as it lands.
@@ -204,8 +205,15 @@ final class ChatModel {
     /// Fills in the saved transcript before the chat is opened, so it never appears empty.
     func preload() async {
         guard !loaded, lines.isEmpty, let session = bot.sessionId,
-              let cached = await ChatCache.lines(session: session), lines.isEmpty else { return }
-        lines = cached
+              let cached = await ChatCache.snapshot(session: session),
+              !loaded, lines.isEmpty, bot.sessionId == session else { return }
+        // Keep the source rows too. Restoring only the visible lines forced the first refresh to
+        // download all 500 rows again, even with a complete transcript already on disk.
+        rows = cached.rows
+        rowsSession = session
+        callRecords = cached.calls
+        seenIds = Set(cached.rows.map(\.id))
+        lines = cached.lines
     }
 
     /// The rows the lines were last built from, and their chat, so a reload can ask for only the newest.
@@ -267,9 +275,10 @@ final class ChatModel {
         // A demo's chat is made up here. Its made-up Mac has no transcript to load over it.
         guard store?.isDemo != true else { return }
         guard force || !loaded, let api else { return }
-        if lines.isEmpty, let session = bot.sessionId, let cached = await ChatCache.lines(session: session), lines.isEmpty {
-            lines = cached
-        }
+        let timing = PerformanceTrace("chat load")
+        defer { timing.mark("finished") }
+        await preload()
+        timing.mark("cache ready", count: lines.count)
         if bot.followsBotChat {
             do {
                 let chat = try await api.botChat()
@@ -284,6 +293,7 @@ final class ChatModel {
             loaded = true
             return
         }
+        timing.mark("session ready")
         isLoading = lines.isEmpty
         defer { isLoading = false }
         do {
@@ -302,6 +312,7 @@ final class ChatModel {
             }
             var rows: [TranscriptMessage]
             if let merged { rows = merged } else { rows = try await api.messages(session: session) }
+            timing.mark(merged == nil ? "full response" : "tail response", count: rows.count)
             // Older rows fetched for a search result while this was loading stay in front of the newest 500.
             if merged == nil, rowsSession == session, let first = rows.first,
                let start = self.rows.firstIndex(where: { $0.id == first.id }), start > 0 {
@@ -311,8 +322,8 @@ final class ChatModel {
             rowsSession = session
             seenIds = Set(rows.map(\.id))
             let calls = await callRecords ?? []
+            timing.mark("call history ready", count: calls.count)
             self.callRecords = calls
-            ChatCache.saveCalls(calls, session: session)
             // Off the main thread, so it can't stall the push into the chat.
             // The newest rows are parsed and laid out there too, so the transcript has nothing to work out
             // in the frame they arrive.
@@ -320,6 +331,7 @@ final class ChatModel {
             let owner = bot.profile
             let justReplied = endsStream
             let built = await Task.detached(priority: .userInitiated) {
+                ChatCache.saveCalls(calls, session: session)
                 let lines = Self.mergedLines(rows, calls: calls)
                 func pictures(_ lines: ArraySlice<ChatLine>) -> [MediaRef] {
                     lines.flatMap { line -> [MediaRef] in
@@ -345,8 +357,10 @@ final class ChatModel {
                 }
                 return lines
             }.value
+            timing.mark("layout ready", count: built.count)
             // Assigning equal lines would still wake every view watching them.
             if built != lines { lines = built }
+            timing.mark("published")
             // The finished reply takes the streamed one's place in the same step. A moment apart, the list
             // held both, jumped to fit them, then lost one and had to settle again.
             if endsStream {
@@ -1022,16 +1036,26 @@ final class ChatModel {
 
     /// The tidy, or nil if it has nothing or takes longer than `wait`.
     nonisolated static func tidied(_ tidy: @escaping TidyLater, wait: Duration = tidyWait) async -> String? {
-        await withTaskGroup(of: String?.self) { group in
-            group.addTask { await tidy() }
-            group.addTask {
-                try? await Task.sleep(for: wait)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        // A task group waits for all its children on exit, even after cancelAll. The production tidy
+        // awaits an independent request's value, which doesn't inherit its waiter's cancellation.
+        // A one-result stream lets the deadline (or caller cancellation) release Send immediately.
+        let (results, continuation) = AsyncStream<String?>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let work = Task {
+            continuation.yield(await tidy())
+            continuation.finish()
         }
+        let timer = Task {
+            do { try await Task.sleep(for: wait) } catch { return }
+            continuation.yield(nil)
+            continuation.finish()
+        }
+        defer {
+            work.cancel()
+            timer.cancel()
+            continuation.finish()
+        }
+        var iterator = results.makeAsyncIterator()
+        return await iterator.next() ?? nil
     }
 
     /// A message on screen shows the words it went with.
@@ -1398,7 +1422,13 @@ final class ChatModel {
 
     private func reveal(_ text: String) {
         streamBacklog += text
+        // No animation debt while a chat is hidden, or when motion is unwanted.
+        guard isVisible, !UIAccessibility.isReduceMotionEnabled else {
+            flushBacklog()
+            return
+        }
         guard pacer == nil else { return }
+        let generation = paceGeneration
         pacer = Task { [weak self] in
             // Characters a second, and how many are owed. The speed eases towards what would clear the
             // backlog in a couple of seconds, between a pace that reads as typing and one the eye can
@@ -1407,6 +1437,11 @@ final class ChatModel {
             var speed = StreamPace.slowest, owed = 0.0
             while !Task.isCancelled {
                 guard let self, !self.streamBacklog.isEmpty else { break }
+                guard generation == self.paceGeneration else { return }
+                guard self.isVisible, !UIAccessibility.isReduceMotionEnabled else {
+                    self.flushBacklog()
+                    return
+                }
                 speed += (StreamPace.speed(backlog: self.streamBacklog.count, ending: self.streamEnding) - speed) * StreamPace.easing
                 owed += speed * StreamPace.tick
                 guard owed >= 1 else {
@@ -1432,21 +1467,26 @@ final class ChatModel {
                 }
                 try? await Task.sleep(for: .seconds(StreamPace.tick))
             }
-            self?.pacer = nil
+            if self?.paceGeneration == generation { self?.pacer = nil }
         }
     }
 
     /// Lets the pacer finish, within reason, then shows anything left.
     private func finishPacing() async {
-        // The rest is revealed at a rising pace, not dropped in at once, which would end every reply
-        // with a jolt. It's given a few seconds, far more than it needs.
+        let timing = PerformanceTrace("stream finish")
+        timing.mark("remaining", count: streamBacklog.count)
         streamEnding = true
-        for _ in 0..<200 where pacer != nil { try? await Task.sleep(for: .milliseconds(30)) }
+        let deadline = ContinuousClock.now + .seconds(1)
+        while pacer != nil, isVisible, !Task.isCancelled, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(30))
+        }
         flushBacklog()
         streamEnding = false
+        timing.mark("revealed")
     }
 
     private func flushBacklog() {
+        paceGeneration += 1
         pacer?.cancel()
         pacer = nil
         streamingText += streamBacklog

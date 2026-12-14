@@ -11,11 +11,11 @@ enum StreamPace {
     /// How much of the way to the wanted speed each tick moves, so the pace never lurches.
     static let easing = 0.12
 
-    /// The speed that would clear the backlog in about two seconds, within the limits. Once the turn is
-    /// over the limit lifts, so a long tail still finishes in two or three seconds.
+    /// Small replies keep their rhythm; a burst can exceed the usual pace to keep received words from
+    /// sitting unseen for seconds. Completion catches up faster, with a separate one-second deadline.
     static func speed(backlog: Int, ending: Bool) -> Double {
-        if ending { return max(fastest, Double(backlog) / 2.5) }
-        return min(max(Double(backlog) / 2, slowest), fastest)
+        if ending { return max(fastest, Double(backlog) / 0.25) }
+        return max(slowest, Double(backlog) / 0.75)
     }
 
     /// How many characters to reveal: at least `count`, and on to the end of the word that lands in, so a

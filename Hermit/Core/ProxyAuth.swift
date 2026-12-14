@@ -121,7 +121,9 @@ final class ProxyAuth {
         request.timeoutInterval = 15
         request.setValue("text/html", forHTTPHeaderField: "Accept")
         Self.decorate(&request)
-        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return nil }
+        guard let (_, response) = try? await ServerTransport.session.data(for: request) else { return nil }
+        if let http = response as? HTTPURLResponse,
+           ServerRedirectGuard.blockedDestination(http, for: request) != nil { return true }
         return Self.isLoginPage(response, for: request)
     }
 

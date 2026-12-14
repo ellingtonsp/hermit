@@ -2,6 +2,33 @@
 
 Why things are built the way they are, and the traps already hit. Check here before changing these areas.
 
+## Private HTTP connections
+
+- `ServerAddress` validates supported schemes and private HTTP host forms, rejects URL credentials,
+  query/fragment and invalid ports, and requires an approved HTTP origin before pairing sends any request.
+  `PairView` scopes the opt-in to that origin. The successfully paired URL persists the transport choice;
+  there is no global allow-HTTP switch. A claimed endpoint cannot downgrade HTTPS or change an HTTP origin.
+- Setup replies parse explicit HTTP as well as HTTPS. Bare addresses still default to HTTPS, including
+  the existing 8444 default for HTTPS Tailscale names. Explicit HTTP preserves its port (or default 80).
+- App and share-extension ATS settings allow only local networking and named private/Tailscale exceptions;
+  there is no `NSAllowsArbitraryLoads`. HTTPS certificate checks remain enabled. The App Store justification
+  is connecting to user-managed private servers after an explicit per-server choice.
+- `ServerTransport` is shared by pairing, authenticated API requests/streams, terminal, bot browser and
+  share uploads. Its redirect delegate permits same-origin redirects only, avoiding credential/body
+  forwarding to a different host or port and HTTPS downgrade. Cross-origin proxy redirects are handed to
+  the existing interactive sign-in flow rather than followed with server credentials.
+- A hostname/IP category does not prove that traffic actually traverses a VPN. The pairing UI explains
+  that HTTP relies on the network. Password dashboard setup and code-free proxy pairing remain HTTPS-only.
+
+## Search and decisions
+
+- `MessageSearch` owns the normalized query, results and phase. A generation check prevents an older
+  request from replacing a newer query even when transport ignores cancellation. Failures stay distinct
+  from successful empty results, and chat-name matches suppress the empty-search message.
+- `CardChoices` fits short choices inline and opens long rows in a scrollable sheet. Buttons retain a
+  44-point minimum height and wrap in the sheet. The tray's chevron only changes its local presentation;
+  dismissal remains a named, confirmed action because the backend has no reopen operation.
+
 ## Chat
 
 - **Bot Chat is the conversation.** Main bots use each profile's canonical Bot Chat, found with
@@ -109,6 +136,11 @@ Why things are built the way they are, and the traps already hit. Check here bef
 - **Startup:** previews are cached in `summaries`, and each chat's last transcript in Caches through
   `ChatCache`, so Home and chats show at once and then update. Launch work runs in parallel, and nothing
   waits on groups, because the gateway's socket can stall for half a minute during a restart.
+  The cached snapshot restores source rows and call records as well as display lines, so the first
+  refresh can merge the newest 60 rows. A missing overlap still falls back to the full transcript.
+  Check the session again after the disk read: switching chats must not install another session's cache.
+  A shortcut call starts from saved context when available while this refresh runs; with no saved
+  messages it still waits for the first load.
 - **Projects pages:** `ProjectsView` is rebuilt each time Home switches between Chats and Projects, and its
   `@State` goes with it. So the Projects list and each area and project page are kept in `PageCache` (decoded
   in memory, raw in Caches) whenever they load, and the views start from it, then refresh. Responses from
@@ -652,6 +684,11 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   composer's request rather than asking again; `round` keeps a finished tidy from stopping a newer
   dictation. A reply quote is added after the tidy, since `DictationDraft.revise` needs the composer's text
   exactly. Undo isn't offered on a sent message. Slide-away on hold still tidies in the box.
+- **The tidy deadline must not join the request.** The tidy closure awaits an already-running task's
+  value. Cancelling a task-group child waiting on it does not cancel that task, and leaving the group
+  still waits for the child. A buffered one-result stream races the answer against the deadline, cancels
+  the losing waiter and releases the caller without joining it. Late answers cannot change the sent text.
+  Test with an independent request, not only a cancellable sleep inside the raced closure.
 - `DictationController` owns one composer's dictation for every engine: the phases ("Starting",
   "Listening", "Writing out", "Reading it over", "Tidying"), the waveform's levels at 15 Hz, "Can't hear
   you" after 5 s with nothing above 0.007, and Stop's sequence. Stop tapped while the microphone is still
@@ -770,6 +807,21 @@ guard. `HermitNotifications` is Swift 6, and `HermitShare` is Swift 5.
   bar in it waits for the blank line, since the next line could make it a table's header. Parsing in pieces
   has to give the same blocks as parsing the whole reply, which `StreamingTests` checks by feeding replies
   a few letters at a time.
+
+## Development performance timings
+
+Build 47 adds local `performance` entries to `voice.log` for chat cache, session resolution, message fetch,
+call history, background layout and publication; layout reports cache misses among the warmed rows.
+Dictation records final transcription and recheck handoff separately. Call setup entries include elapsed
+seconds, and Mac call replies log the bridge's `hear`, `think` and `speak` durations when available.
+These are development/debug logs, bounded and written on a background queue; no conversation text,
+session identifiers, credentials or audio is added. `scripts/dev.sh voice` collects them. These timings
+are stage measurements, not proof that a frame was presented or sound was audible.
+
+Streaming bursts can exceed the usual reveal speed to catch up. Finishing gives the remaining animation
+at most one second before revealing the rest; hidden chats and Reduce Motion reveal without pacing.
+The generation guard keeps a cancelled pacer from clearing a newer one after its sleep finishes.
+The final streamed-to-transcript swap and the existing layout/scroll anchoring remain the same.
 
 ## Where we left off
 
@@ -1477,15 +1529,23 @@ mark without its background, as a template image.
   (`.github/workflows/cla.yml`). That workflow runs on `pull_request_target`, so it holds a write token
   while a stranger's pull request is open. It never checks out their code, and its action is pinned to a
   commit, not a tag. Keep both true.
-- The iOS job builds on the maintainer's own Mac only for pull requests from this repo's branches and for
-  runs a maintainer starts. A fork's pull request builds on GitHub's hosted `macos-latest`, which is free
-  for public repos but slower, and may lag the newest Xcode by a few weeks. Both keep the job name
-  `iOS build and tests`, which `main`'s protection requires. Also keep the repo setting that asks for
-  approval before workflows run for outside contributors.
-- That routing lives in `ci.yml`, which a fork's pull request can change, so the runner checks for itself.
-  `install-ci-runner.sh` copies `scripts/ci-runner-job-check.sh` onto the Mac and sets it as the runner's
-  job-started hook. It fails any job that isn't from one of this repo's branches or a manual run, before a
-  step runs. Change the check here, then run the installer again: the runner only uses the installed copy.
+- All PRs use GitHub-hosted `macos-26`, keeping the required job name `iOS build and tests`. Manual runs
+  also use hosted runners unless `private_runner` is selected by the repository owner. Check both
+  `github.actor` and `github.triggering_actor`: reruns retain the original actor's privileges.
+- Routing in `ci.yml` is not an access boundary because PRs can change it. `install-ci-runner.sh` installs
+  `ci-runner-job-check.sh` outside the checkout as the runner's job-started hook. It allows only an
+  explicit `workflow_dispatch` from a branch, with the owner as both actors and matching numeric owner ID,
+  repository identity and opt-in in the event payload. Missing metadata fails closed. Default `GITHUB_*`
+  variables [cannot be overwritten by workflow env](https://docs.github.com/en/actions/reference/workflows-and-actions/variables). The parser uses isolated Python so `PYTHONOPTIMIZE`
+  cannot disable its assertions. Preflight exercises denied and allowed event/actor combinations.
+- Update the installed hook with `scripts/install-ci-runner.sh --update-job-check` and the Mac's admin
+  password. This copies only the policy; no runner restart or registration is needed. Git changes alone
+  do not update it. Keep all-external-contributor approval enabled and only run trusted code on this Mac.
+- The two independent-request dictation deadline tests run off the main actor. CI returned the correct
+  nil result but failed the two-second elapsed assertion after about 29 seconds alongside headless audio
+  initialization. Main-actor scheduling was included in the measurement; the fix preserves both strict
+  deadlines and the production-shaped independent task. The test runner now streams results live and
+  preserves full logs/result bundles, instead of hiding them until Xcode's shutdown finishes.
 - GitHub blocks `pull_request_target` on public repos unless an Actions policy allows it (Settings → Actions →
   Policies). Two repo policies are set: "CLA bot" lets only `.github/workflows/cla.yml` run on
   `pull_request_target` and `issue_comment`, and "Other workflows: no pull_request_target" lets every other

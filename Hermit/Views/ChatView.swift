@@ -118,8 +118,14 @@ struct ChatView: View {
         .task {
             showSessions = SessionPills.isOn(chat.bot)
             ScrollMeter.shared.chat = chat.bot.name
+            await chat.preload()
+            if !chat.lines.isEmpty {
+                // A shortcut can connect using the saved conversation while fresh messages load.
+                isLoaded = true
+                takePendingCall()
+            }
             await chat.load()
-            // A call asked for by a shortcut waits for the chat, so the call starts knowing it.
+            // Without saved context, wait for the first load before connecting.
             isLoaded = true
             takePendingCall()
             // Rows are measured as they appear, so settle on the true end once they have been. Not when opened
@@ -281,18 +287,7 @@ struct ChatView: View {
         // A search result older than the loaded transcript is fetched, then scrolled to. Not found, the chat
         // just opens at its end.
         .task(id: store.pendingJump) {
-            guard let target = store.pendingJump, target.search, target.profile == chat.bot.profile else { return }
-            openingSearchHit = true
-            if !chat.lines.contains(where: { $0.id == target.message }) {
-                let found = await chat.reveal(message: target.message, newer: target.newer)
-                if store.pendingJump == target {
-                    store.pendingJump = nil
-                    if found { jump(to: target.message) }
-                }
-            }
-            // Past the chat's own settling at its end, which waits a quarter second after loading.
-            try? await Task.sleep(for: .seconds(1.5))
-            openingSearchHit = false
+            await openSearchHit()
         }
         .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, items in
@@ -308,6 +303,21 @@ struct ChatView: View {
     }
 
     private static var demoRecapShown = false
+
+    private func openSearchHit() async {
+        guard let target = store.pendingJump, target.search, target.profile == chat.bot.profile else { return }
+        openingSearchHit = true
+        if !chat.lines.contains(where: { $0.id == target.message }) {
+            let found = await chat.reveal(message: target.message, newer: target.newer)
+            if store.pendingJump == target {
+                store.pendingJump = nil
+                if found { jump(to: target.message) }
+            }
+        }
+        // Past the chat's own settling at its end, which waits a quarter second after loading.
+        try? await Task.sleep(for: .seconds(1.5))
+        openingSearchHit = false
+    }
 
     private static let activityRoom: CGFloat = 26
 

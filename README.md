@@ -70,6 +70,8 @@ Every paired Hermes profile is a bot in one list with your group chats, sorted b
 top has Settings, **Your Bots** (routines, tools and skills, connectors and usage) and **+** for a new bot
 or group. Beside the search field sit **Waiting on You** and **Tidings**.
 
+- Search shows when messages are loading, offers Retry after a failure, and says No matches only after
+  a successful search with neither matching chats nor messages. The clear button resets the query.
 - **Search:** typing in Search also finds messages in every bot's Bot Chat and its other sessions (not routine
   runs), with the matches in bold. Each result says where it was said, like "Bot Chat" or "Telegram · Trip
   plan". Tap one to open that session at that message, however far back it is.
@@ -174,8 +176,9 @@ A card that asks something, such as a question, an approval-style choice or a dr
 it, dismiss it, or it's a week old. Messages after it, such as a routine's report, don't count as answers.
 An information card never waits, whatever buttons it has: they're offers.
 Open decisions sit in a tray just above the composer, so you can answer from there wherever the card is in
-the chat. Tap the title to jump to the card, **×** to mark it not needed, and "1 of 2" to see the next one.
-Drafts show **Review**, which jumps to the card.
+the chat. Tap the title to jump to the card, the chevron to collapse its choices, and "1 of 2" to see the
+next one. Long choices open under **Choose an option**, in a readable list. Drafts show **Review**,
+which jumps to the card. The request's **…** menu offers **Mark as not needed**, with confirmation.
 
 When none of a card's choices is right, a question card has **Something else** under its options, and a
 card with buttons has a speech-bubble button beside them (**Chat about this**). Either one quotes the card above the composer,
@@ -184,7 +187,7 @@ opens the card's chat with the card quoted.
 
 **Waiting on You**, beside the search field on Home, lists every bot's waiting cards in one view. A choice
 is answered right there and the bot carries on in its own chat, tapping a card opens its chat at that card,
-and **×** clears one, including a card too far back for the view to show. Home, the tray and this view use
+and **… → Mark as not needed** clears one after confirmation, including a card too far back for the view to show. Home, the tray and this view use
 the same rule, and the Mac keeps the answered and dismissed cards, so every device agrees.
 
 ### Clearing cards fast
@@ -556,7 +559,7 @@ if it moves to AirPods. With the Mac or Whisper, words land a moment after each 
 the last few sentences are read over together, so a sentence is written out as a whole rather than in parts.
 Send is there while you dictate: it finishes the words first, then sends. It never waits on the tidy: the
 message shows straight away, as said, and goes to the bot tidied a moment later (the bubble changes to match),
-or as said if the Mac takes more than six seconds.
+or as said if the Mac takes more than six seconds. A late tidy never changes a message already sent.
 Touch and hold the mic to talk instead: let go and the words are finished and sent, tidied the same way. Slide your
 finger away before letting go to keep them in the box instead.
 
@@ -676,6 +679,23 @@ allowed, links that weren't in the material and subjects already closed are all 
 
 **Attachments.** Hermes refuses image uploads into Bot Chat, so files go to the bridge first. The message
 then gives the agent their paths, which it opens with its normal tools. The app hides those lines.
+
+### HTTP on a private network
+
+HTTPS remains the default. To connect to a server already using HTTP, enter its explicit `http://` address
+under **Other ways to connect** and enable **Allow HTTP for this server** before connecting. This works
+with a setup code that advertises that HTTP endpoint, or with an API key under manual entry. Pasting an
+HTTP setup reply opens the same choice rather than connecting automatically.
+
+Supported HTTP destinations are Tailscale names (`*.ts.net`), Tailscale IPv4 addresses (`100.64.0.0/10`),
+private IPv4/IPv6 addresses, loopback, `.local` names and single-label local names. Public HTTP destinations
+are rejected. HTTPS URLs are never silently downgraded, and HTTP approval is limited to the selected host
+and port. Settings shows the saved address and its HTTP status.
+
+HTTP itself does not encrypt the connection. Use it only with an encrypted private network such as
+Tailscale running on both endpoints, or a network whose security you accept. Hermit cannot verify the route.
+Dashboard password sign-in and proxy-based code-free pairing still require HTTPS. App authentication is
+required for both transports. No bridge update is needed.
 
 ## Requirements
 
@@ -1274,6 +1294,9 @@ Three things ship separately, each from a clean `main`:
 - **Hermit Dev** is work in progress on your own iPhone: `scripts/dev.sh` builds, installs and opens it in
   about half a minute. It has its own ID, icon and pairing, so it never replaces the TestFlight copy.
   `scripts/dev.sh stats` prints the scrolling stats it logged, and `scripts/dev.sh logs` follows its output.
+  `scripts/dev.sh voice` includes local stage timings for chat loading, text layout, dictation and calls.
+  Saved transcripts refresh from the newest rows when they overlap, and shortcut calls can start from saved
+  context while the chat refreshes. Streaming catches up sooner after a burst and skips pacing offscreen.
 - **The bridge and plugin**: raise `version` in `plugin/hermes-cards/plugin.yaml`, merge, then
   `scripts/publish-bridge.sh` copies both into the public `hermit-bridge` repo and pushes, after the secret
   check and Hermes's own install scan. Each Mac then updates from Settings in Hermit. To try a bridge change
@@ -1300,10 +1323,19 @@ scripts/preflight.sh --quick          # same, without the iOS build
 | `bridge/test_bridge.py` | Preflight, pre-push, CI | Mail, invitations, chat and inbox summaries and speech, inbox and waiting cards, Live Activities, pushes, connectors, search, calls, growth, helpers, updates, pairing, status bars, mini apps, bot files and Tidings |
 | `HermitTests/` through `scripts/run-ios-tests.sh` | Preflight, CI | App build, card rules, invitation cards, hidden message text, message rendering, Markdown documents, link names, streaming pace, when a summary is due, push environment |
 
-CI runs on pull requests only. The Linux job uses GitHub's runners. The iOS job runs on the Mac mini, under
-its hidden `ci` user, which can't read `~/.hermes` or your home folder. So it uses the same Xcode as local
-builds and costs no macOS minutes, but PRs wait if the Mac is offline. `scripts/install-ci-runner.sh` sets
-it up. No test talks to Gmail, Hermes or a real phone.
+CI runs pull requests on GitHub-hosted Linux and macOS runners. Manual runs use hosted runners too,
+unless the repository owner explicitly selects **private_runner**. Both the original actor and the person
+rerunning a private job must be the owner. The Mac's installed job-started hook checks this before checkout
+and rejects PRs, pushes, schedules and missing identity. Keep approval required for all outside contributors.
+
+`scripts/install-ci-runner.sh` sets up the private runner under the isolated `ci` user. After changing the
+hook, run `scripts/install-ci-runner.sh --update-job-check` locally and enter the administrator password;
+merging the source does not update the installed policy. This refresh needs no registration or restart.
+The hook is a second check outside contributor-controlled YAML, not a sandbox for untrusted code. Only
+explicitly dispatch code you trust onto the private Mac. No test talks to Gmail, Hermes or a real phone.
+
+The iOS test script streams results as they arrive and keeps `build/tests/xcodebuild.log`. CI uploads that
+log, the summary and the Xcode result bundle for seven days, even when tests fail.
 
 Build for the simulator with ad-hoc signing, or Keychain writes will fail:
 

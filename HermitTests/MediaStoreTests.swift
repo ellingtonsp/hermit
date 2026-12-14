@@ -179,22 +179,41 @@ struct MediaStoreTests {
         #expect(counter.value == 3)
     }
 
+    /// Advances only when the deadline loop sleeps, independent of a busy CI machine.
+    private final class AdvancingClock: Clock, @unchecked Sendable {
+        typealias Instant = ContinuousClock.Instant
+        typealias Duration = Swift.Duration
+        private let lock = NSLock()
+        private var instant = ContinuousClock.now
+        var now: Instant { lock.withLock { instant } }
+        var minimumResolution: Duration { .nanoseconds(1) }
+        func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+            lock.withLock { instant = max(instant, deadline) }
+        }
+    }
+
     @Test func aNewRepliesPicturesAreWaitedForButNotForLong() async {
-        let sizes = MediaSizes(file: nil), clock = ContinuousClock()
+        let sizes = MediaSizes(file: nil)
         let quick = MediaStore(folder: nil, sizes: sizes) { _ in Self.clip }
         await quick.settle([ref("/bot/quick.gif")], within: .seconds(5))
         #expect(sizes.state(ref("/bot/quick.gif").id) == .sized(CGSize(width: 100, height: 80)))
 
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.yield(()); gate.continuation.finish() }
         let slow = MediaStore(folder: nil, sizes: sizes) { _ in
-            try? await Task.sleep(for: .seconds(2))
+            for await _ in gate.stream { break }
             return Self.clip
         }
-        let waited = await clock.measure { await slow.settle([ref("/bot/slow.gif")], within: .milliseconds(100)) }
-        #expect(waited < .seconds(1))
+        let clock = AdvancingClock(), start = clock.now
+        await slow.settle([ref("/bot/slow.gif")], within: .milliseconds(100), clock: clock)
+        let waited = start.duration(to: clock.now)
+        #expect(waited >= .milliseconds(100))
+        #expect(waited <= .milliseconds(115))
         #expect(sizes.state(ref("/bot/slow.gif").id) == .unknown)
-        // Nothing to wait for when the shape is already known.
-        let known = await clock.measure { await slow.settle([ref("/bot/quick.gif")], within: .seconds(5)) }
-        #expect(known < .milliseconds(100))
+        // Known shapes do not sleep at all, regardless of the requested deadline.
+        let knownStart = clock.now
+        await slow.settle([ref("/bot/quick.gif")], within: .seconds(5), clock: clock)
+        #expect(clock.now == knownStart)
     }
 
     @Test func whatIsNotAPictureCountsAsRefused() async {

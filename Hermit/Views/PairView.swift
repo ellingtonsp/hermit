@@ -22,11 +22,34 @@ struct PairView: View {
     @State private var copied = false
     @State private var showDashboard = false
     @State private var confirmingHost: String?
+    @State private var approvedHTTPOrigin: String?
+
+    private var httpServer: URL? {
+        let target = showManual ? parsed?.url : (PairingCode.parse(setupCode)?.url ?? SetupReply.address(address))
+        guard let target, let url = URL(string: target), url.scheme?.lowercased() == "http" else { return nil }
+        return url
+    }
+
+    private var needsHTTPApproval: Bool {
+        httpServer.map { ServerAddress.origin($0) != approvedHTTPOrigin } ?? false
+    }
+
+    @ViewBuilder private var httpOption: some View {
+        if let server = httpServer {
+            Toggle("Allow HTTP for this server", isOn: Binding(
+                get: { approvedHTTPOrigin == ServerAddress.origin(server) },
+                set: { approvedHTTPOrigin = $0 ? ServerAddress.origin(server) : nil }))
+                .font(.system(size: scaled(16)))
+            Text("HTTP relies on your private network for encryption. Use it only over Tailscale or a network you trust. Hermit cannot verify that the connection uses Tailscale.")
+                .font(.system(size: scaled(13)))
+                .foregroundStyle(Theme.secondary)
+        }
+    }
 
     private var parsed: PairingCode? {
         if let pairing = PairingCode.parse(code) { return pairing }
         guard !url.isEmpty, !key.isEmpty else { return nil }
-        return PairingCode(url: url.trimmingCharacters(in: .whitespaces),
+        return PairingCode(url: SetupReply.address(url),
                            bots: [.init(profile: "default", key: key.trimmingCharacters(in: .whitespaces))])
     }
 
@@ -133,6 +156,7 @@ struct PairView: View {
             .onChange(of: address) { _, new in absorb(new) }
         field("Code, like ABCD-2345", text: $setupCode, secure: false)
             .onChange(of: setupCode) { _, new in absorb(new) }
+        if !showManual { httpOption }
         // Back from a proxy's sign-in: say it worked, and what's left, or the screen looks like nothing happened.
         if let host = ProxyAuth.shared.signedInHost, setupCode.isEmpty,
            URL(string: address.contains("://") ? address : "https://" + address)?.host()?.lowercased() == host.lowercased() {
@@ -155,7 +179,7 @@ struct PairView: View {
             .background(Theme.pill.opacity(canClaim ? 1 : 0.5), in: Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(!canClaim || working)
+        .disabled(!canClaim || working || needsHTTPApproval)
         errorLine
         Button("Sign In with Hermes Dashboard") { showDashboard = true }
             .font(.system(size: scaled(15), weight: .medium))
@@ -174,6 +198,7 @@ struct PairView: View {
             Text("or").foregroundStyle(Theme.tertiary)
             field("https://your-mac.ts.net:8444", text: $url, secure: false)
             field("API key", text: $key, secure: true)
+            httpOption
             Button(action: connect) {
                 Group {
                     if working {
@@ -188,7 +213,7 @@ struct PairView: View {
                 .background(Theme.pill.opacity(parsed == nil ? 0.5 : 1), in: Capsule())
             }
             .buttonStyle(.plain)
-            .disabled(parsed == nil || working)
+            .disabled(parsed == nil || working || needsHTTPApproval)
         }
     }
 
@@ -221,6 +246,7 @@ struct PairView: View {
         if let foundAddress = found.address { address = foundAddress }
         if let foundCode = found.code { setupCode = foundCode }
         if let foundAddress = found.address, found.code != nil {
+            if URL(string: foundAddress)?.scheme == "http" { showOther = true; return }
             // The usual setup gives a Tailscale name, which only the owner's devices can reach.
             if SetupReply.isTailscale(foundAddress) { claim() } else { confirmingHost = SetupReply.host(foundAddress) }
         } else {
@@ -252,14 +278,15 @@ struct PairView: View {
     }
 
     private func claim() {
+        if needsHTTPApproval { showOther = true; return }
         working = true
         errorText = nil
         Task {
             do {
                 if let pairing = PairingCode.parse(setupCode) {
-                    try await store.pair(pairing)
+                    try await store.pair(pairing, approvedHTTPOrigin: approvedHTTPOrigin)
                 } else {
-                    try await store.claim(address: address, code: setupCode)
+                    try await store.claim(address: address, code: setupCode, approvedHTTPOrigin: approvedHTTPOrigin)
                 }
                 dismiss()
             } catch {
@@ -294,7 +321,7 @@ struct PairView: View {
         errorText = nil
         Task {
             do {
-                try await store.pair(parsed)
+                try await store.pair(parsed, approvedHTTPOrigin: approvedHTTPOrigin)
                 dismiss()
             } catch {
                 errorText = PairingHelp.message(for: error)

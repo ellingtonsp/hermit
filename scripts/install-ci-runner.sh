@@ -11,6 +11,17 @@ label=com.github.actions-runner.hermit
 runner=/Users/ci/actions-runner-hermit
 plist=/Library/LaunchDaemons/$label.plist
 
+# Refresh the installed policy without re-registering or restarting the runner. The next job reads it.
+if [ "${1:-}" = --update-job-check ]; then
+    if [ "$(id -u)" != 0 ]; then
+        exec sudo "$0" --update-job-check
+    fi
+    [ -f "$runner/job-check.sh" ] || { echo "Install the runner first." >&2; exit 1; }
+    install -o root -g wheel -m 755 "$here/ci-runner-job-check.sh" "$runner/job-check.sh"
+    echo "Owner-only job check installed. No runner restart needed."
+    exit
+fi
+
 if [ "$(id -u)" != 0 ]; then
     id ci >/dev/null 2>&1 || { echo "The ci user doesn't exist. Set up ~/ci-runner-setup first." >&2; exit 1; }
     archive=$HOME/ci-runner-setup/actions-runner-$version.tar.gz
@@ -43,7 +54,7 @@ echo "Registering the runner with GitHub"
 sudo -u ci -H ./config.sh --unattended --replace --url https://github.com/ellingtonsp/hermit \
     --token "$token" --name "$name" --labels self-hosted,macOS,ARM64,xcode-27,hermit --work _work
 
-# Before every job, the runner runs this Mac's copy of the job check, which refuses work from forks. A pull
+# Before every job, the runner runs this Mac's copy of the job check, which permits only an explicit owner dispatch. A pull
 # request can't change this copy.
 install -o root -g wheel -m 755 "$here/ci-runner-job-check.sh" "$runner/job-check.sh"
 touch .env

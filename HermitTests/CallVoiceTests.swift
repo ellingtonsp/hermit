@@ -2,6 +2,20 @@ import Foundation
 import Testing
 @testable import Hermit
 
+@Suite struct CallTimingTests {
+    @Test func olderBridgesNeedNotSendStageTimings() throws {
+        let answer = try JSONDecoder().decode(HermesAPI.LocalCallAnswer.self, from: Data(#"{"say":"Hello"}"#.utf8))
+        #expect(answer.reply.say == "Hello")
+        #expect(answer.reply.timing == nil)
+    }
+
+    @Test func serverStageTimingsReachTheCall() throws {
+        let answer = try JSONDecoder().decode(HermesAPI.LocalCallAnswer.self,
+            from: Data(#"{"say":"Hello","timing":{"hear":0.2,"think":0.3,"speak":0.4}}"#.utf8))
+        #expect(answer.reply.timing == ["hear": 0.2, "think": 0.3, "speak": 0.4])
+    }
+}
+
 /// Where an utterance starts and ends. A quiet room is about 0.003, speech about 0.05.
 @Suite struct UtteranceDetectorTests {
     private func run(_ detector: inout UtteranceDetector, level: Double, seconds: Double, step: Double = 0.02,
@@ -154,7 +168,8 @@ import Testing
         let sound = Data("sound".utf8)
         let json = #"{"heard": "Check mail", "say": "On it.", "delegate": "Check mail", "audio": "\#(sound.base64EncodedString())", "audioType": "audio/mp4", "timing": {"hear": 0.1}}"#
         let reply = try JSONDecoder().decode(HermesAPI.LocalCallAnswer.self, from: Data(json.utf8)).reply
-        #expect(reply == CallReply(heard: "Check mail", say: "On it.", delegate: "Check mail", audio: sound))
+        #expect(reply == CallReply(heard: "Check mail", say: "On it.", delegate: "Check mail", audio: sound,
+                                  timing: ["hear": 0.1]))
         let quiet = try JSONDecoder().decode(HermesAPI.LocalCallAnswer.self, from: Data(#"{"heard": "", "say": "", "delegate": null}"#.utf8)).reply
         #expect(quiet == CallReply(heard: "", say: ""))
     }

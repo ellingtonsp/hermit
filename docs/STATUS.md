@@ -1,6 +1,85 @@
 # Status
 
-Last updated 2026-11-13, after build 23 went out. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-14, while preparing build 49. Update this when something is confirmed, breaks, or the plan changes.
+
+## Private HTTP pairing (build 49, unreleased)
+
+- Explicit HTTP addresses can be approved for a private IP, local name or Tailscale hostname.
+  HTTPS remains the default. Public HTTP, unapproved pairing and HTTPS downgrades are rejected.
+- Approval is scoped to the server origin. Authenticated requests and streaming refuse redirects to
+  another origin. App and share extension have scoped ATS exceptions, not arbitrary-load permission.
+- Full simulator suite passed: 167 XCTest and 275 Swift Testing tests. A real loopback fixture verified
+  API health, streamed bytes and blocked cross-origin redirects. Pairing UI shows the opt-in and caveat.
+- Hermit Dev build 49 installed and opened on the phone. The share extension honors Secure cookies,
+  and proxy probes also refuse cross-origin redirects.
+- Real Tailscale HTTP pairing on a phone and App Store review remain unverified. This app-only change
+  joins the other changes in the next bundled TestFlight release; no upload has been made.
+
+## CI investigation and runner access
+
+- The private-runner retry failed two independent-request dictation tests: nil was correct, but measured
+  elapsed time was about 29 seconds against a two-second assertion. Main-actor test isolation included
+  unrelated headless audio work; the timing checks now run on the generic executor without widening bounds.
+- The old runner script hid all progress until Xcode exited. It now streams test results and saves full
+  logs; the workflow preserves diagnostics for failures.
+- Public and same-repository PRs now target hosted macOS. Private execution requires an explicit owner
+  dispatch; the installed hook additionally rejects other actors, rerunners, automatic events and bad metadata.
+- CI logs confirmed the installed hook ran; the repository version only checked event/repository origin.
+  Installing the strengthened owner-only copy requires a local administrator password and is pending.
+- Eight local runner-policy tests pass, covering allowed dispatch, unauthorized actors/reruns, missing
+  identity, automatic events, explicit opt-in, repository mismatch and malformed input. Workflow lint
+  and full local preflight pass: 167 XCTest, 261 Swift Testing, 111 plugin and 814 bridge tests.
+  Both strict dictation checks passed in about 0.69 s. Hosted Xcode 26.6 exposed oversized SwiftUI
+  expressions in chat navigation and the inbox; these are now split without changing behavior.
+  Hosted compilation and 167 XCTest tests pass. One media-deadline wall-clock assertion failed
+  under hosted load; it now uses a controllable clock and a gated fetch to verify the deadline exactly.
+  Final hosted CI verification is pending.
+
+## Decision and search polish (build 48)
+
+- Long decision rows open a scrollable choice sheet in the chat tray and Waiting on You. Collapse only
+  hides the tray's choices; the request menu names dismissal and asks for confirmation.
+- Search distinguishes loading, successful empty results and failure with Retry. Clearing restores the
+  inbox, trimmed queries match chat names consistently, and stale or cancelled requests cannot publish.
+- Full simulator suite passed: 167 XCTest and 266 Swift Testing tests, including five new search tests.
+  Non-iOS preflight passed: 111 plugin tests, 814 bridge tests and the plugin install scan.
+- Fictional simulator demo: inspected light/default and dark/largest in-app text choice sheets; every
+  option was readable. Exercised collapse, dismissal confirmation cancellation, Something else opening
+  the chat with a quote, and clear/search transitions between no matches and message results.
+- Search failure/retry and out-of-order responses were tested at the model layer; no live-server outage
+  was induced. VoiceOver navigation and iPad/Mac layout remain unchecked for this pass.
+- Hermit Dev build 48 installed and opened on the phone. The owner reported it looks good. No bridge change.
+
+## Chat and voice performance checkpoint (build 47)
+
+- Cached transcripts restore the source rows so the first network refresh can request the newest 60,
+  with the existing full-fetch fallback when there is no overlap. Shortcut calls can start with saved
+  messages while that refresh runs.
+- Streaming catches up after bursts, allows at most one second of finishing animation, and reveals
+  immediately offscreen or with Reduce Motion. The existing text renderer and final layout swap remain.
+- Local Dev logs separate chat load/layout stages, dictation finalization, call connection elapsed time,
+  and the bridge's speech recognition/model/synthesis timings. Call records are saved off the main thread.
+- Simulator: 46 tests across nine targeted chat, rendering, dictation and call suites pass. Includes cache
+  round-trip and incremental merge, burst pacing, old/new bridge timing payloads, and dictation deadlines.
+- Simulator demo: recorded a fictional streamed reply and inspected the completed text/composer layout.
+  This is a visual smoke check, not a frame-time benchmark.
+- Non-iOS preflight passed, including 814 bridge tests and the plugin scan.
+- Full iOS rerun passed: 167 XCTest tests and 261 Swift Testing tests (the opt-in live Whisper download
+  test is skipped). The first full run found an old call-reply equality assertion that discarded timing;
+  it was updated to expect the preserved field. Its driver stalled after reporting results and was stopped.
+- Hermit Dev build 47 installed on the phone; automatic opening was blocked by the locked phone.
+  Phone performance measurements and call/scroll acceptance are pending. No bridge deployment or
+  speech-engine change.
+
+## Dictation deadline (build 46)
+
+- The six-second tidy deadline now releases the message even when the tidy awaits an independent request.
+  Cancelling the wait also returns promptly; a late answer cannot revise the submitted message.
+- Before: both simulator regression tests waited about 5.09 s for a five-second request despite a 50 ms
+  deadline or cancellation. The original four tests passed and missed this production-shaped wait.
+- After: all six staged-tidy tests pass in the simulator, including the independent request and cancellation.
+- Hermit Dev build 46 installed and launched on the phone. The owner reported the dictation check worked fine.
+  Deliberately slow-server and cancellation behavior remain simulator-test evidence.
 
 ## Send doesn't wait on the dictation tidy (unreleased, app only)
 

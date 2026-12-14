@@ -79,7 +79,7 @@ struct HermesAPI: Sendable {
         if DemoServer.handles(request) { return try DemoServer.answer(request) }
         let data: Data, response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await ServerTransport.session.data(for: request)
         } catch let error as URLError {
             Diagnostics.noteFailure(status: 0, request: request, detail: "network \(error.code.rawValue)")
             throw error
@@ -100,6 +100,14 @@ struct HermesAPI: Sendable {
 
     /// A reverse proxy's sign-in page in place of an answer asks for a sign-in, and fails the request plainly.
     static func passProxy(_ response: URLResponse, for request: URLRequest) throws {
+        if let http = response as? HTTPURLResponse, let asked = request.url,
+           let destination = ServerRedirectGuard.blockedDestination(http, for: request) {
+            if asked.scheme == "https", destination.scheme == "http" {
+                throw APIError(status: 0, message: "The server redirected HTTPS to HTTP. Hermit won't downgrade a secure connection.")
+            }
+            ProxyAuth.needsSignIn(for: asked)
+            throw APIError(status: 401, message: ProxyAuth.signInMessage)
+        }
         guard ProxyAuth.isLoginPage(response, for: request), let url = request.url else {
             ProxyAuth.checkRefusal(response, for: request)
             return
@@ -222,7 +230,7 @@ struct HermesAPI: Sendable {
                     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     // Nothing streams in the demo, so it ends before connecting.
                     if DemoServer.handles(request) { return continuation.finish() }
-                    let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                    let (bytes, response) = try await ServerTransport.session.bytes(for: request)
                     try HermesAPI.passProxy(response, for: request)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     guard status == 200 else { throw APIError(status: status, message: "Stream failed (\(status))") }
@@ -278,7 +286,7 @@ struct HermesAPI: Sendable {
         if DemoServer.handles(request) {
             return (try DemoServer.answer(request), path.split(separator: "/").last.map(String.init) ?? "File")
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await ServerTransport.session.data(for: request)
         try Self.passProxy(response, for: request)
         let http = response as? HTTPURLResponse
         guard http?.statusCode == 200 else {
@@ -811,9 +819,10 @@ struct HermesAPI: Sendable {
         let say: String
         let delegate: String?
         let audio: String?
+        let timing: [String: Double]?
 
         var reply: CallReply {
-            CallReply(heard: heard, say: say, delegate: delegate, audio: audio.flatMap { Data(base64Encoded: $0) })
+            CallReply(heard: heard, say: say, delegate: delegate, audio: audio.flatMap { Data(base64Encoded: $0) }, timing: timing)
         }
     }
 
@@ -955,7 +964,7 @@ struct HermesAPI: Sendable {
                     var request = try source.bridgeRequest("/events?profile=\(source.profile)&session=\(session)")
                     request.timeoutInterval = 60
                     if DemoServer.handles(request) { return continuation.finish() }
-                    let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                    let (bytes, response) = try await ServerTransport.session.bytes(for: request)
                     try HermesAPI.passProxy(response, for: request)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     guard status == 200 else { throw APIError(status: status, message: "Live updates unavailable") }

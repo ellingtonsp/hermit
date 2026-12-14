@@ -3,6 +3,11 @@ import Foundation
 /// The last transcript of each chat, kept in Caches so a chat opens instantly and then updates.
 /// iOS may clear it at any time, which only costs that instant first view.
 enum ChatCache {
+    struct Snapshot: Sendable {
+        let rows: [TranscriptMessage]
+        let calls: [CallRecord]
+        let lines: [ChatLine]
+    }
     private static var folder: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "chats")
     }
@@ -30,14 +35,14 @@ enum ChatCache {
     }
 
     /// Off the main thread, because a long chat's transcript can be close to a megabyte.
-    static func lines(session: String) async -> [ChatLine]? {
+    static func snapshot(session: String) async -> Snapshot? {
         let url = file(session)
         let callsURL = file(session + ".calls")
         return await Task.detached(priority: .userInitiated) {
             guard let data = try? Data(contentsOf: url),
                   let page = try? JSONDecoder().decode(TranscriptPage.self, from: data) else { return nil }
             let calls = (try? Data(contentsOf: callsURL)).flatMap { try? JSONDecoder().decode([CallRecord].self, from: $0) } ?? []
-            return ChatModel.mergedLines(page.data, calls: calls)
+            return Snapshot(rows: page.data, calls: calls, lines: ChatModel.mergedLines(page.data, calls: calls))
         }.value
     }
 }

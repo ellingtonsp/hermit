@@ -45,4 +45,23 @@ import Testing
         #expect(back.map(\.id) == original.map(\.id))
         #expect(back.map(\.content) == original.map(\.content))
     }
+
+    @Test func aDiskSnapshotKeepsRowsForTheFirstIncrementalRefresh() async throws {
+        let session = "performance" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "chats")
+        defer {
+            for name in [session, session + ".calls"] {
+                try? FileManager.default.removeItem(at: folder.appending(path: name.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!))
+            }
+        }
+        let calls = [CallRecord(session: session, started: 1, seconds: 10, lines: [.init(who: "user", text: "Hello")])]
+        ChatCache.save(rows(1...500), session: session)
+        ChatCache.saveCalls(calls, session: session)
+        let snapshot = try #require(await ChatCache.snapshot(session: session))
+        #expect(snapshot.calls == calls)
+        #expect(snapshot.rows.count == 500)
+        #expect(snapshot.lines.contains { if case .call = $0.kind { true } else { false } })
+        let refreshed = try #require(ChatModel.merge(snapshot.rows, tail: rows(451...510), asked: 60))
+        #expect(refreshed.map(\.id) == (11...510).map(String.init))
+    }
 }

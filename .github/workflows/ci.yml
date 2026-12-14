@@ -3,6 +3,11 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      private_runner:
+        description: Use the repository owner's private Mac (owner only)
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -26,17 +31,28 @@ jobs:
 
   ios:
     name: iOS build and tests
-    # Pull requests from this repo's own branches, and runs a maintainer starts, build on the maintainer's Mac.
-    # A pull request from a fork builds on GitHub's hosted Mac, so code nobody has reviewed never runs there.
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS","ARM64","xcode-27","hermit"]') || 'macos-latest' }}
+    # All PRs use hosted runners. The installed job-started hook independently enforces private access.
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.private_runner || (github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.private_runner && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && fromJSON('["self-hosted","macOS","ARM64","xcode-27","hermit"]') || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Use the newest Xcode
+      - name: Report hosted Xcode
         if: runner.environment == 'github-hosted'
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version
+        run: xcodebuild -version
       - uses: actions/cache@v4
         with:
           path: Vendor
           key: webrtc-${{ hashFiles('scripts/fetch-webrtc.sh') }}
       - run: scripts/run-ios-tests.sh
+      - name: Preserve iOS diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-diagnostics-${{ github.run_attempt }}
+          path: |
+            build/tests/xcodebuild.log
+            build/tests/summary.log
+            build/tests/Logs/Test/*.xcresult
+          retention-days: 7
+          if-no-files-found: ignore
