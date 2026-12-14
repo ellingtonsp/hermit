@@ -1,17 +1,24 @@
 #!/bin/bash
-# Runs on the maintainer's Mac before every job its runner takes (ACTIONS_RUNNER_HOOK_JOB_STARTED), and fails
-# the job unless it comes from this repo's own branches or a run a maintainer started. A pull request can
-# change the workflow file, including which runner it asks for, but not this script: install-ci-runner.sh
-# copies it onto the Mac, and the runner uses that copy.
-case "$GITHUB_EVENT_NAME" in
-    pull_request)
-        head=$(plutil -extract pull_request.head.repo.full_name raw -o - "$GITHUB_EVENT_PATH" 2>/dev/null)
-        if [ "$head" != "$GITHUB_REPOSITORY" ]; then
-            echo "This runner only builds $GITHUB_REPOSITORY's own branches, not ${head:-a deleted fork}." >&2
-            exit 1
-        fi ;;
-    workflow_dispatch | push) ;;  # only someone with write access can start these
-    *)
-        echo "This runner doesn't take $GITHUB_EVENT_NAME jobs." >&2
-        exit 1 ;;
-esac
+# Installed on the Mac, outside the checkout. Workflow YAML is contributor-controlled; this copy isn't.
+# Default GITHUB_* variables come from the runner and cannot be replaced by workflow env entries.
+set -euo pipefail
+deny() { echo "Private runner: only an explicit dispatch by the repository owner is allowed." >&2; exit 1; }
+owner=${GITHUB_REPOSITORY_OWNER:-}
+[[ -n "$owner" && "${GITHUB_ACTOR:-}" == "$owner" && "${GITHUB_TRIGGERING_ACTOR:-}" == "$owner" ]] || deny
+[[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch && "${GITHUB_REF:-}" == refs/heads/* ]] || deny
+[[ -n "${GITHUB_ACTOR_ID:-}" && "$GITHUB_ACTOR_ID" == "${GITHUB_REPOSITORY_OWNER_ID:-}" ]] || deny
+# Check the server-provided event too, failing closed for missing, malformed or unexpected input.
+/usr/bin/python3 -I - "${GITHUB_EVENT_PATH:-}" "${GITHUB_REPOSITORY:-}" "$owner" <<'PY' || deny
+import json, sys
+try:
+    with open(sys.argv[1]) as source:
+        event = json.load(source)
+    repo = event["repository"]
+    assert repo["full_name"] == sys.argv[2]
+    assert repo["owner"]["login"] == sys.argv[3] and repo["owner"]["type"] == "User"
+    requested = event["inputs"]["private_runner"]
+    assert requested is True or requested == "true"
+except (OSError, ValueError, KeyError, TypeError, AssertionError):
+    sys.exit(1)
+PY
+echo "Private runner: owner dispatch verified."

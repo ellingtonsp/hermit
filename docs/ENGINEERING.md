@@ -1502,15 +1502,23 @@ mark without its background, as a template image.
   (`.github/workflows/cla.yml`). That workflow runs on `pull_request_target`, so it holds a write token
   while a stranger's pull request is open. It never checks out their code, and its action is pinned to a
   commit, not a tag. Keep both true.
-- The iOS job builds on the maintainer's own Mac only for pull requests from this repo's branches and for
-  runs a maintainer starts. A fork's pull request builds on GitHub's hosted `macos-latest`, which is free
-  for public repos but slower, and may lag the newest Xcode by a few weeks. Both keep the job name
-  `iOS build and tests`, which `main`'s protection requires. Also keep the repo setting that asks for
-  approval before workflows run for outside contributors.
-- That routing lives in `ci.yml`, which a fork's pull request can change, so the runner checks for itself.
-  `install-ci-runner.sh` copies `scripts/ci-runner-job-check.sh` onto the Mac and sets it as the runner's
-  job-started hook. It fails any job that isn't from one of this repo's branches or a manual run, before a
-  step runs. Change the check here, then run the installer again: the runner only uses the installed copy.
+- All PRs use GitHub-hosted `macos-26`, keeping the required job name `iOS build and tests`. Manual runs
+  also use hosted runners unless `private_runner` is selected by the repository owner. Check both
+  `github.actor` and `github.triggering_actor`: reruns retain the original actor's privileges.
+- Routing in `ci.yml` is not an access boundary because PRs can change it. `install-ci-runner.sh` installs
+  `ci-runner-job-check.sh` outside the checkout as the runner's job-started hook. It allows only an
+  explicit `workflow_dispatch` from a branch, with the owner as both actors and matching numeric owner ID,
+  repository identity and opt-in in the event payload. Missing metadata fails closed. Default `GITHUB_*`
+  variables [cannot be overwritten by workflow env](https://docs.github.com/en/actions/reference/workflows-and-actions/variables). The parser uses isolated Python so `PYTHONOPTIMIZE`
+  cannot disable its assertions. Preflight exercises denied and allowed event/actor combinations.
+- Update the installed hook with `scripts/install-ci-runner.sh --update-job-check` and the Mac's admin
+  password. This copies only the policy; no runner restart or registration is needed. Git changes alone
+  do not update it. Keep all-external-contributor approval enabled and only run trusted code on this Mac.
+- The two independent-request dictation deadline tests run off the main actor. CI returned the correct
+  nil result but failed the two-second elapsed assertion after about 29 seconds alongside headless audio
+  initialization. Main-actor scheduling was included in the measurement; the fix preserves both strict
+  deadlines and the production-shaped independent task. The test runner now streams results live and
+  preserves full logs/result bundles, instead of hiding them until Xcode's shutdown finishes.
 - GitHub blocks `pull_request_target` on public repos unless an Actions policy allows it (Settings → Actions →
   Policies). Two repo policies are set: "CLA bot" lets only `.github/workflows/cla.yml` run on
   `pull_request_target` and `issue_comment`, and "Other workflows: no pull_request_target" lets every other

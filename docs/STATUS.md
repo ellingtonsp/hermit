@@ -2,6 +2,22 @@
 
 Last updated 2026-11-13, after build 23 went out. Update this when something is confirmed, breaks, or the plan changes.
 
+## CI investigation and runner access
+
+- The private-runner retry failed two independent-request dictation tests: nil was correct, but measured
+  elapsed time was about 29 seconds against a two-second assertion. Main-actor test isolation included
+  unrelated headless audio work; the timing checks now run on the generic executor without widening bounds.
+- The old runner script hid all progress until Xcode exited. It now streams test results and saves full
+  logs; the workflow preserves diagnostics for failures.
+- Public and same-repository PRs now target hosted macOS. Private execution requires an explicit owner
+  dispatch; the installed hook additionally rejects other actors, rerunners, automatic events and bad metadata.
+- CI logs confirmed the installed hook ran; the repository version only checked event/repository origin.
+  Installing the strengthened owner-only copy requires a local administrator password and is pending.
+- Eight local runner-policy tests pass, covering allowed dispatch, unauthorized actors/reruns, missing
+  identity, automatic events, explicit opt-in, repository mismatch and malformed input. Workflow lint
+  and full local preflight pass: 167 XCTest, 261 Swift Testing, 111 plugin and 814 bridge tests.
+  Both strict dictation checks passed in about 0.69 s. Hosted CI verification is pending.
+
 ## Chat and voice performance checkpoint (build 47)
 
 - Cached transcripts restore the source rows so the first network refresh can request the newest 60,

@@ -387,7 +387,9 @@ struct StagedTidyTests {
         #expect(ContinuousClock.now - clock < .seconds(30))
     }
 
-    @Test func deadlineDoesNotWaitForAnIndependentRequest() async {
+    // Measure on the generic executor: unrelated voice suites can block the main actor while the
+    // headless simulator initializes audio. That delay is not time spent waiting for the tidy request.
+    @Test nonisolated func deadlineDoesNotWaitForAnIndependentRequest() async {
         // The production closure awaits an already-running request. Cancelling the waiter does not
         // cancel that request, unlike the sleep directly inside a task-group child in the test above.
         let request = Task<String?, Never> {
@@ -401,7 +403,7 @@ struct StagedTidyTests {
         #expect(ContinuousClock.now - clock < .seconds(2))
     }
 
-    @Test func cancellingTheWaitDoesNotWaitForTheRequest() async {
+    @Test nonisolated func cancellingTheWaitDoesNotWaitForTheRequest() async {
         let request = Task<String?, Never> {
             try? await Task.sleep(for: .seconds(5))
             return "Too late."

@@ -1303,10 +1303,19 @@ scripts/preflight.sh --quick          # same, without the iOS build
 | `bridge/test_bridge.py` | Preflight, pre-push, CI | Mail, invitations, chat and inbox summaries and speech, inbox and waiting cards, Live Activities, pushes, connectors, search, calls, growth, helpers, updates, pairing, status bars, mini apps, bot files and Tidings |
 | `HermitTests/` through `scripts/run-ios-tests.sh` | Preflight, CI | App build, card rules, invitation cards, hidden message text, message rendering, Markdown documents, link names, streaming pace, when a summary is due, push environment |
 
-CI runs on pull requests only. The Linux job uses GitHub's runners. The iOS job runs on the Mac mini, under
-its hidden `ci` user, which can't read `~/.hermes` or your home folder. So it uses the same Xcode as local
-builds and costs no macOS minutes, but PRs wait if the Mac is offline. `scripts/install-ci-runner.sh` sets
-it up. No test talks to Gmail, Hermes or a real phone.
+CI runs pull requests on GitHub-hosted Linux and macOS runners. Manual runs use hosted runners too,
+unless the repository owner explicitly selects **private_runner**. Both the original actor and the person
+rerunning a private job must be the owner. The Mac's installed job-started hook checks this before checkout
+and rejects PRs, pushes, schedules and missing identity. Keep approval required for all outside contributors.
+
+`scripts/install-ci-runner.sh` sets up the private runner under the isolated `ci` user. After changing the
+hook, run `scripts/install-ci-runner.sh --update-job-check` locally and enter the administrator password;
+merging the source does not update the installed policy. This refresh needs no registration or restart.
+The hook is a second check outside contributor-controlled YAML, not a sandbox for untrusted code. Only
+explicitly dispatch code you trust onto the private Mac. No test talks to Gmail, Hermes or a real phone.
+
+The iOS test script streams results as they arrive and keeps `build/tests/xcodebuild.log`. CI uploads that
+log, the summary and the Xcode result bundle for seven days, even when tests fail.
 
 Build for the simulator with ad-hoc signing, or Keychain writes will fail:
 

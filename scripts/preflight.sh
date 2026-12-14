@@ -24,6 +24,8 @@ tests() {
 
 echo "== Secrets"
 scripts/check-secrets.sh
+echo "== Runner access policy"
+tests python3 -I scripts/test-ci-runner-job-check.py
 echo "== Plugin"
 tests python3 -I plugin/hermes-cards/test_cards.py
 echo "== Plugin install scan"
