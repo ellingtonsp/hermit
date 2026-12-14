@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-11-13, after build 23 went out. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-14, while preparing build 49. Update this when something is confirmed, breaks, or the plan changes.
 
 ## Private HTTP pairing (build 49, unreleased)
 
@@ -8,8 +8,10 @@ Last updated 2026-11-13, after build 23 went out. Update this when something is 
   HTTPS remains the default. Public HTTP, unapproved pairing and HTTPS downgrades are rejected.
 - Approval is scoped to the server origin. Authenticated requests and streaming refuse redirects to
   another origin. App and share extension have scoped ATS exceptions, not arbitrary-load permission.
-- Full simulator suite passed: 167 XCTest and 270 Swift Testing tests. A real loopback fixture verified
+- Full simulator suite passed: 167 XCTest and 275 Swift Testing tests. A real loopback fixture verified
   API health, streamed bytes and blocked cross-origin redirects. Pairing UI shows the opt-in and caveat.
+- Hermit Dev build 49 installed and opened on the phone. The share extension honors Secure cookies,
+  and proxy probes also refuse cross-origin redirects.
 - Real Tailscale HTTP pairing on a phone and App Store review remain unverified. This app-only change
   joins the other changes in the next bundled TestFlight release; no upload has been made.
 
@@ -27,7 +29,9 @@ Last updated 2026-11-13, after build 23 went out. Update this when something is 
 - Eight local runner-policy tests pass, covering allowed dispatch, unauthorized actors/reruns, missing
   identity, automatic events, explicit opt-in, repository mismatch and malformed input. Workflow lint
   and full local preflight pass: 167 XCTest, 261 Swift Testing, 111 plugin and 814 bridge tests.
-  Both strict dictation checks passed in about 0.69 s. Hosted CI verification is pending.
+  Both strict dictation checks passed in about 0.69 s. Hosted Xcode 26.6 exposed oversized SwiftUI
+  expressions in chat navigation and the inbox; these are now split without changing behavior.
+  Local regression tests pass; hosted CI verification is pending.
 
 ## Decision and search polish (build 48)
 
