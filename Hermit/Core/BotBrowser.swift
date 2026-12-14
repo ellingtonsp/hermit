@@ -33,7 +33,7 @@ extension HermesAPI {
         let query = "tab=\(tab.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")&after=\(after)"
         var request = try bridgeRequest("/browser/frame?" + query)
         request.timeoutInterval = 15
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await ServerTransport.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { return nil }
         if http.statusCode == 204 { return nil }
         guard http.statusCode == 200 else {

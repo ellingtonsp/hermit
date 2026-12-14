@@ -918,7 +918,7 @@ enum SetupPrompt {
 /// Pulls the address and code out of whatever the bot replied, so people can paste the whole message.
 enum SetupReply {
     nonisolated static func find(in text: String) -> (address: String?, code: String?) {
-        let link = /https:\/\/[^\s`"'<>()\[\]*]+/
+        let link = /https?:\/\/[^\s`"'<>()\[\]*]+/
         // The line setup labels comes first, then a Tailscale name, so a link elsewhere in the reply is never
         // mistaken for the Mac and sent the code.
         let labelled = text.split(whereSeparator: \.isNewline)
@@ -946,7 +946,7 @@ enum SetupReply {
         var root = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,;:")))
         while root.hasSuffix("/") { root.removeLast() }
         if !root.contains("://") { root = "https://" + root }
-        if let parts = URLComponents(string: root), parts.port == nil, parts.path.isEmpty,
+        if let parts = URLComponents(string: root), parts.scheme == "https", parts.port == nil, parts.path.isEmpty,
            parts.host?.hasSuffix(".ts.net") == true {
             root += ":8444"
         }

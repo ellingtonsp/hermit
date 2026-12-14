@@ -89,17 +89,9 @@ private struct WaitingSection: View {
                     // A card the chat can't show here, because it's far back or was already answered on this
                     // device, can still be cleared. An approval has to be answered in its chat.
                     if let card = need.card {
-                        Button {
-                            Haptics.tap()
+                        RequestDismissButton {
                             withAnimation(.snappy) { chat.close(card: card, dismissed: true) }
-                        } label: {
-                            Image(systemName: "xmark").font(.system(size: scaled(12), weight: .bold)).foregroundStyle(Theme.tertiary)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                                .padding(-7)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Dismiss")
                     }
                 }
                 .padding(14)
@@ -143,37 +135,21 @@ private struct WaitingCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the chat at this card")
-                Button {
-                    Haptics.tap()
+                RequestDismissButton {
                     withAnimation(.snappy) { chat.close(card: id, dismissed: true) }
-                } label: {
-                    // Drawn at 26 points, and tappable over 44 without moving anything.
-                    Image(systemName: "xmark").font(.system(size: scaled(12), weight: .bold)).foregroundStyle(Theme.tertiary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                        .padding(-9)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Dismiss")
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    // A draft needs its full card to check before it goes, so it's reviewed in the chat.
-                    if card.isMailDraft || card.message != nil {
-                        choice("Review", primary: true, action: openInChat)
-                    } else {
-                        ForEach((card.actions ?? []).filter { $0.message != nil }, id: \.self) { action in
-                            choice(action.label, primary: action == card.primaryAction || action.style == "option") {
-                                withAnimation(.snappy) { chat.perform(action, onCard: id) }
-                            }
-                        }
-                        // None of them: its chat opens with the card quoted, to say what you'd rather.
-                        choice("Something else", primary: false) {
-                            store.pendingQuote = PendingAsk(profile: chat.bot.profile, text: card.title ?? card.app ?? "This card")
-                            openInChat()
-                        }
-                    }
-                }
+            // Drafts still open in full for review before anything is sent.
+            if card.isMailDraft || card.message != nil {
+                DecisionChoiceButton(title: "Review", primary: true, action: openInChat)
+            } else {
+                CardChoices(title: card.title ?? "Waiting on you", actions: (card.actions ?? []).filter { $0.message != nil },
+                            primary: card.primaryAction, choose: { action in
+                    withAnimation(.snappy) { chat.perform(action, onCard: id) }
+                }, alternative: {
+                    store.pendingQuote = PendingAsk(profile: chat.bot.profile, text: card.title ?? card.app ?? "This card")
+                    openInChat()
+                })
             }
             if chat.isRunning {
                 // Taps don't wait: a choice reaches the bot when its turn ends, and work goes to a helper.
@@ -185,18 +161,4 @@ private struct WaitingCard: View {
         .background(Theme.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private func choice(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            Haptics.tap()
-            action()
-        } label: {
-            Text(title)
-                .font(.system(size: scaled(15), weight: .semibold))
-                .foregroundStyle(primary ? Theme.pillText : Theme.primary)
-                .padding(.horizontal, 14)
-                .frame(height: scaledHeight(34))
-                .background(primary ? Theme.pill : Theme.fill, in: Capsule())
-        }
-        .buttonStyle(.plain)
-    }
 }

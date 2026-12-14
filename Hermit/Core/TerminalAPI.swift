@@ -127,7 +127,7 @@ extension HermesAPI {
                 do {
                     var request = try source.bridgeRequest("/terminal/stream?id=\(id)&from=\(offset)")
                     request.timeoutInterval = 60
-                    let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                    let (bytes, response) = try await ServerTransport.session.bytes(for: request)
                     try HermesAPI.passProxy(response, for: request)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     guard status == 200 else { throw APIError(status: status, message: "That session has closed.") }
