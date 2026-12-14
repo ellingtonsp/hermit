@@ -198,13 +198,13 @@ final class MediaStore: @unchecked Sendable {
 
     /// Waits a moment for pictures never seen before, so a reply that has just arrived is drawn once, at
     /// its real size. Never longer than `limit`: a slow picture gets a guessed shape and settles later.
-    func settle(_ refs: [MediaRef], within limit: Duration) async {
+    func settle(_ refs: [MediaRef], within limit: Duration, clock: some Clock<Duration> = ContinuousClock()) async {
         let unseen = refs.filter { cached($0) == nil && sizes.state($0.id) == .unknown }
         guard !unseen.isEmpty else { return }
         prepare(unseen)
-        let clock = ContinuousClock(), end = clock.now + limit
+        let end = clock.now.advanced(by: limit)
         while clock.now < end, unseen.contains(where: { sizes.state($0.id) == .unknown }) {
-            try? await Task.sleep(for: .milliseconds(15))
+            try? await clock.sleep(for: .milliseconds(15))
         }
     }
 

@@ -31,7 +31,9 @@ Last updated 2026-12-14, while preparing build 49. Update this when something is
   and full local preflight pass: 167 XCTest, 261 Swift Testing, 111 plugin and 814 bridge tests.
   Both strict dictation checks passed in about 0.69 s. Hosted Xcode 26.6 exposed oversized SwiftUI
   expressions in chat navigation and the inbox; these are now split without changing behavior.
-  Local regression tests pass; hosted CI verification is pending.
+  Hosted compilation and 167 XCTest tests pass. One media-deadline wall-clock assertion failed
+  under hosted load; it now uses a controllable clock and a gated fetch to verify the deadline exactly.
+  Final hosted CI verification is pending.
 
 ## Decision and search polish (build 48)
 
