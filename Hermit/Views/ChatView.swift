@@ -287,18 +287,7 @@ struct ChatView: View {
         // A search result older than the loaded transcript is fetched, then scrolled to. Not found, the chat
         // just opens at its end.
         .task(id: store.pendingJump) {
-            guard let target = store.pendingJump, target.search, target.profile == chat.bot.profile else { return }
-            openingSearchHit = true
-            if !chat.lines.contains(where: { $0.id == target.message }) {
-                let found = await chat.reveal(message: target.message, newer: target.newer)
-                if store.pendingJump == target {
-                    store.pendingJump = nil
-                    if found { jump(to: target.message) }
-                }
-            }
-            // Past the chat's own settling at its end, which waits a quarter second after loading.
-            try? await Task.sleep(for: .seconds(1.5))
-            openingSearchHit = false
+            await openSearchHit()
         }
         .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, items in
@@ -314,6 +303,21 @@ struct ChatView: View {
     }
 
     private static var demoRecapShown = false
+
+    private func openSearchHit() async {
+        guard let target = store.pendingJump, target.search, target.profile == chat.bot.profile else { return }
+        openingSearchHit = true
+        if !chat.lines.contains(where: { $0.id == target.message }) {
+            let found = await chat.reveal(message: target.message, newer: target.newer)
+            if store.pendingJump == target {
+                store.pendingJump = nil
+                if found { jump(to: target.message) }
+            }
+        }
+        // Past the chat's own settling at its end, which waits a quarter second after loading.
+        try? await Task.sleep(for: .seconds(1.5))
+        openingSearchHit = false
+    }
 
     private static let activityRoom: CGFloat = 26
 
