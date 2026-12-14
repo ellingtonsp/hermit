@@ -1,4 +1,47 @@
 import Foundation
+import Observation
+
+/// One query owns its results. A cancelled or slow earlier request cannot replace the current search.
+@MainActor
+@Observable
+final class MessageSearch {
+    enum Phase: Equatable { case idle, searching, loaded, failed(String) }
+    private(set) var query = ""
+    private(set) var hits: [SearchHit] = []
+    private(set) var phase: Phase = .idle
+    @ObservationIgnored private var generation = 0
+
+    static func normalized(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func run(_ text: String, delay: Duration = .milliseconds(300),
+             fetch: @Sendable (String) async throws -> [SearchHit]) async {
+        generation += 1
+        let mine = generation
+        let wanted = Self.normalized(text)
+        query = wanted
+        hits = []
+        guard query.count >= 2 else { phase = .idle; return }
+        phase = .searching
+        do {
+            try await Task.sleep(for: delay)
+            try Task.checkCancellation()
+            guard generation == mine else { return }
+            let found = try await fetch(wanted)
+            guard generation == mine else { return }
+            try Task.checkCancellation()
+            hits = found
+            phase = .loaded
+        } catch {
+            guard generation == mine else { return }
+            if Task.isCancelled || error is CancellationError { phase = .idle; return }
+            phase = .failed(AppStore.friendly(error))
+        }
+    }
+
+    func showsNoResults(chatCount: Int) -> Bool {
+        chatCount == 0 && hits.isEmpty && phase == .loaded
+    }
+}
 
 /// A message found by search, across every bot's sessions except routine runs.
 struct SearchHit: Decodable, Identifiable, Hashable, Sendable {
