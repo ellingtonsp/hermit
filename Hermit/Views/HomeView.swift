@@ -119,7 +119,9 @@ struct HomeView: View {
         }
     }
 
-    var body: some View {
+    var body: some View { presentedHome }
+
+    private var navigationHome: some View {
         Group {
             if isSplit {
                 // Always side by side. Left to itself the list slides over the chat in a narrower window, or
@@ -187,6 +189,10 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    private var activeHome: some View {
+        navigationHome
         .onChange(of: store.pendingScreen, initial: true) { _, screen in
             guard screen == "watch-guide" || screen == "tidings" else { return }
             store.pendingScreen = nil
@@ -329,6 +335,10 @@ struct HomeView: View {
         .onChange(of: store.pendingProfile, initial: true) { openPending() }
         .onChange(of: store.bots.map(\.profile)) { openPending() }
         .onChange(of: store.bots.map(\.name), initial: true) { store.publishShortcutNames() }
+    }
+
+    private var dialogsHome: some View {
+        activeHome
         .confirmationDialog(muting.map { "Mute \($0.name)" } ?? "Mute",
                             isPresented: Binding(get: { muting != nil }, set: { if !$0 { muting = nil } }),
                             titleVisibility: .visible) {
@@ -358,6 +368,10 @@ struct HomeView: View {
         .sheet(isPresented: Binding(get: { TerminalStore.shared.isPresented }, set: { TerminalStore.shared.isPresented = $0 })) {
             TerminalSheet(terminal: TerminalStore.shared).environment(store).followsCall(always: true)
         }
+    }
+
+    private var presentedHome: some View {
+        dialogsHome
         .sheet(isPresented: $showTidingsSettings) { NavigationStack { TidingsSettingsView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showWatching) { NavigationStack { WatchingView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showPlaces) { NavigationStack { PlacesView() }.environment(store).followsCall(always: true) }
