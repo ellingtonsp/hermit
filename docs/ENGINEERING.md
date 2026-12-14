@@ -2,6 +2,15 @@
 
 Why things are built the way they are, and the traps already hit. Check here before changing these areas.
 
+## Search and decisions
+
+- `MessageSearch` owns the normalized query, results and phase. A generation check prevents an older
+  request from replacing a newer query even when transport ignores cancellation. Failures stay distinct
+  from successful empty results, and chat-name matches suppress the empty-search message.
+- `CardChoices` fits short choices inline and opens long rows in a scrollable sheet. Buttons retain a
+  44-point minimum height and wrap in the sheet. The tray's chevron only changes its local presentation;
+  dismissal remains a named, confirmed action because the backend has no reopen operation.
+
 ## Chat
 
 - **Bot Chat is the conversation.** Main bots use each profile's canonical Bot Chat, found with

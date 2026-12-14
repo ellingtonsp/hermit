@@ -2,6 +2,21 @@
 
 Last updated 2026-11-13, after build 23 went out. Update this when something is confirmed, breaks, or the plan changes.
 
+## Decision and search polish (build 48)
+
+- Long decision rows open a scrollable choice sheet in the chat tray and Waiting on You. Collapse only
+  hides the tray's choices; the request menu names dismissal and asks for confirmation.
+- Search distinguishes loading, successful empty results and failure with Retry. Clearing restores the
+  inbox, trimmed queries match chat names consistently, and stale or cancelled requests cannot publish.
+- Full simulator suite passed: 167 XCTest and 266 Swift Testing tests, including five new search tests.
+  Non-iOS preflight passed: 111 plugin tests, 814 bridge tests and the plugin install scan.
+- Fictional simulator demo: inspected light/default and dark/largest in-app text choice sheets; every
+  option was readable. Exercised collapse, dismissal confirmation cancellation, Something else opening
+  the chat with a quote, and clear/search transitions between no matches and message results.
+- Search failure/retry and out-of-order responses were tested at the model layer; no live-server outage
+  was induced. VoiceOver navigation and iPad/Mac layout remain unchecked for this pass.
+- Hermit Dev build 48 installed and opened on the phone. Owner acceptance is pending. No bridge change.
+
 ## Chat and voice performance checkpoint (build 47)
 
 - Cached transcripts restore the source rows so the first network refresh can request the newest 60,

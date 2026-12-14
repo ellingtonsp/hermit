@@ -205,6 +205,12 @@ enum WhatsNew {
             Item(symbol: "phone.fill", tint: .green, title: "A quicker way into calls",
                  text: "A call started from a shortcut can use your saved conversation while the chat refreshes."),
         ]),
+        Release(build: 48, items: [
+            Item(symbol: "list.bullet", tint: .blue, title: "Room for every choice",
+                 text: "Long choices open in a readable list, and you can collapse a request without clearing it."),
+            Item(symbol: "magnifyingglass", tint: .orange, title: "Clearer search",
+                 text: "See when messages are still loading, and retry if a search couldn't finish."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

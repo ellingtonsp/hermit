@@ -70,6 +70,8 @@ Every paired Hermes profile is a bot in one list with your group chats, sorted b
 top has Settings, **Your Bots** (routines, tools and skills, connectors and usage) and **+** for a new bot
 or group. Beside the search field sit **Waiting on You** and **Tidings**.
 
+- Search shows when messages are loading, offers Retry after a failure, and says No matches only after
+  a successful search with neither matching chats nor messages. The clear button resets the query.
 - **Search:** typing in Search also finds messages in every bot's Bot Chat and its other sessions (not routine
   runs), with the matches in bold. Each result says where it was said, like "Bot Chat" or "Telegram · Trip
   plan". Tap one to open that session at that message, however far back it is.
@@ -174,8 +176,9 @@ A card that asks something, such as a question, an approval-style choice or a dr
 it, dismiss it, or it's a week old. Messages after it, such as a routine's report, don't count as answers.
 An information card never waits, whatever buttons it has: they're offers.
 Open decisions sit in a tray just above the composer, so you can answer from there wherever the card is in
-the chat. Tap the title to jump to the card, **×** to mark it not needed, and "1 of 2" to see the next one.
-Drafts show **Review**, which jumps to the card.
+the chat. Tap the title to jump to the card, the chevron to collapse its choices, and "1 of 2" to see the
+next one. Long choices open under **Choose an option**, in a readable list. Drafts show **Review**,
+which jumps to the card. The request's **…** menu offers **Mark as not needed**, with confirmation.
 
 When none of a card's choices is right, a question card has **Something else** under its options, and a
 card with buttons has a speech-bubble button beside them (**Chat about this**). Either one quotes the card above the composer,
@@ -184,7 +187,7 @@ opens the card's chat with the card quoted.
 
 **Waiting on You**, beside the search field on Home, lists every bot's waiting cards in one view. A choice
 is answered right there and the bot carries on in its own chat, tapping a card opens its chat at that card,
-and **×** clears one, including a card too far back for the view to show. Home, the tray and this view use
+and **… → Mark as not needed** clears one after confirmation, including a card too far back for the view to show. Home, the tray and this view use
 the same rule, and the Mac keeps the answered and dismissed cards, so every device agrees.
 
 ### Clearing cards fast
