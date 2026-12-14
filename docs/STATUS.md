@@ -2,6 +2,13 @@
 
 Last updated 2026-12-14, while preparing build 49. Update this when something is confirmed, breaks, or the plan changes.
 
+## Public beta 1.4.1 (build 49)
+
+- The combined changes merged with hosted CI passing: 167 XCTest, 275 Swift Testing tests and all
+  non-iOS checks. Hermit Dev build 49 is installed on the phone.
+- Apple rejected the first upload because the approved 1.4 release train is closed. The marketing
+  version is now 1.4.1; build 49 and its feature notes are unchanged. Public beta submission is pending.
+
 ## Private HTTP pairing (build 49, unreleased)
 
 - Explicit HTTP addresses can be approved for a private IP, local name or Tailscale hostname.
