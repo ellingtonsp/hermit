@@ -100,10 +100,8 @@ struct HermesAPI: Sendable {
 
     /// A reverse proxy's sign-in page in place of an answer asks for a sign-in, and fails the request plainly.
     static func passProxy(_ response: URLResponse, for request: URLRequest) throws {
-        if let http = response as? HTTPURLResponse, (300..<400).contains(http.statusCode),
-           let asked = request.url, let location = http.value(forHTTPHeaderField: "Location"),
-           let destination = URL(string: location, relativeTo: asked)?.absoluteURL,
-           !ServerRedirectGuard.allows(from: asked, to: destination) {
+        if let http = response as? HTTPURLResponse, let asked = request.url,
+           let destination = ServerRedirectGuard.blockedDestination(http, for: request) {
             if asked.scheme == "https", destination.scheme == "http" {
                 throw APIError(status: 0, message: "The server redirected HTTPS to HTTP. Hermit won't downgrade a secure connection.")
             }

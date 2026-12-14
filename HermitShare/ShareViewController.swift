@@ -31,7 +31,7 @@ private func apiKey(profile: String) -> String? {
 /// A sign-in proxy in front of the server: the app keeps its session and any extra headers in the shared
 /// Keychain, and every share carries them, or the proxy would turn it away.
 private enum ProxySignIn {
-    private struct Saved: Decodable { let name, value, domain, path: String; let expires: Double? }
+    private struct Saved: Decodable { let name, value, domain, path: String; let expires: Double?; let secure: Bool? }
 
     static func decorate(_ request: inout URLRequest) {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -49,6 +49,7 @@ private enum ProxySignIn {
             let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
             return (host == domain || host.hasSuffix("." + domain)) && path.hasPrefix(cookie.path)
                 && (cookie.expires ?? .infinity) > now
+                && (cookie.secure == false || request.url?.scheme?.lowercased() == "https")
         }.map { "\($0.name)=\($0.value)" }
         guard !pairs.isEmpty else { return }
         request.httpShouldHandleCookies = false
@@ -61,6 +62,7 @@ private enum ProxySignIn {
     static func turnedAway(_ response: URLResponse, for request: URLRequest) -> Bool {
         guard let http = response as? HTTPURLResponse else { return false }
         if http.url?.host()?.lowercased() != request.url?.host()?.lowercased() { return true }
+        if ServerRedirectGuard.blockedDestination(http, for: request) != nil { return true }
         let type = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
         return type.hasPrefix("text/html") || (inUse && [401, 403].contains(http.statusCode))
     }

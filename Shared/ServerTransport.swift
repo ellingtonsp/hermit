@@ -64,6 +64,13 @@ final class ServerRedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
     static func allows(from: URL, to: URL) -> Bool {
         to.user == nil && to.password == nil && ServerAddress.origin(from) == ServerAddress.origin(to)
     }
+    static func blockedDestination(_ response: HTTPURLResponse, for request: URLRequest) -> URL? {
+        guard (300..<400).contains(response.statusCode), let asked = request.url,
+              let location = response.value(forHTTPHeaderField: "Location"),
+              let destination = URL(string: location, relativeTo: asked)?.absoluteURL,
+              !allows(from: asked, to: destination) else { return nil }
+        return destination
+    }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         guard let from = response.url, let to = request.url, Self.allows(from: from, to: to) else {
