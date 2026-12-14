@@ -16,7 +16,12 @@ Last updated 2026-11-13, after build 23 went out. Update this when something is 
 - Simulator demo: recorded a fictional streamed reply and inspected the completed text/composer layout.
   This is a visual smoke check, not a frame-time benchmark.
 - Non-iOS preflight passed, including 814 bridge tests and the plugin scan.
-- Phone installation and performance measurements pending. No bridge deployment or speech-engine change.
+- Full iOS rerun passed: 167 XCTest tests and 261 Swift Testing tests (the opt-in live Whisper download
+  test is skipped). The first full run found an old call-reply equality assertion that discarded timing;
+  it was updated to expect the preserved field. Its driver stalled after reporting results and was stopped.
+- Hermit Dev build 47 installed on the phone; automatic opening was blocked by the locked phone.
+  Phone performance measurements and call/scroll acceptance are pending. No bridge deployment or
+  speech-engine change.
 
 ## Dictation deadline (build 46)
 

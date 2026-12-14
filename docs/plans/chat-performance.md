@@ -27,4 +27,9 @@ bridge release; these phone checkpoints do not deploy a bridge.
 
 - Before changes: extracted production tidy function, 50 ms deadline with an independent 500 ms task,
   returned nil after 525 ms. This is a local Swift reproduction, not a phone measurement.
-- Real-phone performance and acceptance remain pending until the checkpoint builds are exercised.
+- Build 46: six staged-tidy tests passed; independent-request deadline and cancellation returned in
+  about 53-54 ms. Installed and opened on the phone; the owner reported the dictation check worked fine.
+- Build 47: 46 targeted tests and the full iOS rerun passed (167 XCTest and 261 Swift Testing tests).
+  Non-iOS preflight passed, including 814 bridge tests. A fictional streamed reply was recorded and its
+  completed layout inspected in the simulator. Installed on the phone; it must be unlocked to open.
+- Build 47 real-phone latency measurements and call/scroll acceptance remain pending.
