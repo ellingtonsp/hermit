@@ -2,6 +2,15 @@
 
 Last updated 2026-11-13, after build 23 went out. Update this when something is confirmed, breaks, or the plan changes.
 
+## Dictation deadline (build 46, phone check pending)
+
+- The six-second tidy deadline now releases the message even when the tidy awaits an independent request.
+  Cancelling the wait also returns promptly; a late answer cannot revise the submitted message.
+- Before: both simulator regression tests waited about 5.09 s for a five-second request despite a 50 ms
+  deadline or cancellation. The original four tests passed and missed this production-shaped wait.
+- After: all six staged-tidy tests pass in the simulator, including the independent request and cancellation.
+- Phone delivery and behavior will be recorded after the development build is installed and exercised.
+
 ## Send doesn't wait on the dictation tidy (unreleased, app only)
 
 - Before: Hermit Dev's voice log on the phone had tidies of 1.56, 3.58, 3.69 and 4.54 s, all with Send held.

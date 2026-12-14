@@ -1022,16 +1022,26 @@ final class ChatModel {
 
     /// The tidy, or nil if it has nothing or takes longer than `wait`.
     nonisolated static func tidied(_ tidy: @escaping TidyLater, wait: Duration = tidyWait) async -> String? {
-        await withTaskGroup(of: String?.self) { group in
-            group.addTask { await tidy() }
-            group.addTask {
-                try? await Task.sleep(for: wait)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        // A task group waits for all its children on exit, even after cancelAll. The production tidy
+        // awaits an independent request's value, which doesn't inherit its waiter's cancellation.
+        // A one-result stream lets the deadline (or caller cancellation) release Send immediately.
+        let (results, continuation) = AsyncStream<String?>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let work = Task {
+            continuation.yield(await tidy())
+            continuation.finish()
         }
+        let timer = Task {
+            do { try await Task.sleep(for: wait) } catch { return }
+            continuation.yield(nil)
+            continuation.finish()
+        }
+        defer {
+            work.cancel()
+            timer.cancel()
+            continuation.finish()
+        }
+        var iterator = results.makeAsyncIterator()
+        return await iterator.next() ?? nil
     }
 
     /// A message on screen shows the words it went with.

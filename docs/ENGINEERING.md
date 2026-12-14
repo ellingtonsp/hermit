@@ -652,6 +652,11 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   composer's request rather than asking again; `round` keeps a finished tidy from stopping a newer
   dictation. A reply quote is added after the tidy, since `DictationDraft.revise` needs the composer's text
   exactly. Undo isn't offered on a sent message. Slide-away on hold still tidies in the box.
+- **The tidy deadline must not join the request.** The tidy closure awaits an already-running task's
+  value. Cancelling a task-group child waiting on it does not cancel that task, and leaving the group
+  still waits for the child. A buffered one-result stream races the answer against the deadline, cancels
+  the losing waiter and releases the caller without joining it. Late answers cannot change the sent text.
+  Test with an independent request, not only a cancellable sleep inside the raced closure.
 - `DictationController` owns one composer's dictation for every engine: the phases ("Starting",
   "Listening", "Writing out", "Reading it over", "Tidying"), the waveform's levels at 15 Hz, "Can't hear
   you" after 5 s with nothing above 0.007, and Stop's sequence. Stop tapped while the microphone is still

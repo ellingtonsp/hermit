@@ -556,7 +556,7 @@ if it moves to AirPods. With the Mac or Whisper, words land a moment after each 
 the last few sentences are read over together, so a sentence is written out as a whole rather than in parts.
 Send is there while you dictate: it finishes the words first, then sends. It never waits on the tidy: the
 message shows straight away, as said, and goes to the bot tidied a moment later (the bubble changes to match),
-or as said if the Mac takes more than six seconds.
+or as said if the Mac takes more than six seconds. A late tidy never changes a message already sent.
 Touch and hold the mic to talk instead: let go and the words are finished and sent, tidied the same way. Slide your
 finger away before letting go to keep them in the box instead.
 

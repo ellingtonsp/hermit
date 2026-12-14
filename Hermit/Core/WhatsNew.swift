@@ -195,6 +195,10 @@ enum WhatsNew {
             Item(symbol: "pin.fill", tint: .orange, title: "Cards that stay put",
                  text: "A decision from a long chat still shows in Waiting on You, and its buttons still work."),
         ]),
+        Release(build: 46, items: [
+            Item(symbol: "mic.badge.xmark", tint: .orange, title: "Dictation keeps moving",
+                 text: "If cleaning up your dictated words takes too long, your message goes through as you said it."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

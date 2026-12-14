@@ -387,6 +387,35 @@ struct StagedTidyTests {
         #expect(ContinuousClock.now - clock < .seconds(30))
     }
 
+    @Test func deadlineDoesNotWaitForAnIndependentRequest() async {
+        // The production closure awaits an already-running request. Cancelling the waiter does not
+        // cancel that request, unlike the sleep directly inside a task-group child in the test above.
+        let request = Task<String?, Never> {
+            try? await Task.sleep(for: .seconds(5))
+            return "Too late."
+        }
+        defer { request.cancel() }
+        let clock = ContinuousClock.now
+        let result = await ChatModel.tidied({ await request.value }, wait: .milliseconds(50))
+        #expect(result == nil)
+        #expect(ContinuousClock.now - clock < .seconds(2))
+    }
+
+    @Test func cancellingTheWaitDoesNotWaitForTheRequest() async {
+        let request = Task<String?, Never> {
+            try? await Task.sleep(for: .seconds(5))
+            return "Too late."
+        }
+        defer { request.cancel() }
+        let waiter = Task { await ChatModel.tidied({ await request.value }, wait: .seconds(60)) }
+        try? await Task.sleep(for: .milliseconds(50))
+        let clock = ContinuousClock.now
+        waiter.cancel()
+        let result = await waiter.value
+        #expect(result == nil)
+        #expect(ContinuousClock.now - clock < .seconds(2))
+    }
+
     @Test func sendWithNothingDictatedGoesAtOnce() {
         let dictation = DictationController()
         var called = false
