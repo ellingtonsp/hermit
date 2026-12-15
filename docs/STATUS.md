@@ -11,8 +11,9 @@ Last updated 2026-12-14, while preparing build 49. Update this when something is
   the change; the same login/cookie/ticket/approval/output and retry tests pass after it.
 - Fresh ephemeral sessions reject redirects, and retries clear prior setup output and approval state.
   Full simulator suite passed: 167 XCTest and 282 Swift Testing tests, including three real dashboard
-  transport tests. Redirect tests verify zero requests reach the redirected endpoint. UI checks are
-  in progress; no real user dashboard or public beta upload for build 50.
+  transport tests. Redirect tests verify zero requests reach the redirected endpoint. Simulator UI: HTTP sign-in is disabled before consent, setup approval and returned-origin consent work,
+  and the synthetic dashboard/bridge pair successfully through the UI. Build 50 installed and opened
+  in Hermit Dev. No real user dashboard tested; public beta upload is pending.
 
 ## Public beta 1.4.1 (build 49)
 

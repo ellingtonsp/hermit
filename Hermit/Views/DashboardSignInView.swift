@@ -54,12 +54,20 @@ struct DashboardSignInView: View {
                         .foregroundStyle(Theme.secondary)
                     Text(found.address).textSelection(.enabled)
                     httpApproval(url, approved: $approvedPairingOrigin, sendsPassword: false)
-                    Button("Connect to this server") {
+                    Button {
                         Task {
                             await setup.connectPending(store: store, approvedHTTPOrigin: approvedPairingOrigin)
                             if setup.completed { dismiss() }
                         }
+                    } label: {
+                        Text("Connect to this server")
+                            .font(.system(size: scaled(18), weight: .medium))
+                            .foregroundStyle(Theme.pillText)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 54)
+                            .background(Theme.pill.opacity(approvedPairingOrigin == ServerAddress.origin(url) ? 1 : 0.5), in: Capsule())
                     }
+                    .buttonStyle(.plain)
                     .disabled(setup.isWorking || approvedPairingOrigin != ServerAddress.origin(url))
                 } else {
                     Button {
