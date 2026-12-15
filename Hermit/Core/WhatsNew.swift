@@ -215,6 +215,10 @@ enum WhatsNew {
             Item(symbol: "network", tint: .blue, title: "Connect over your private network",
                  text: "Choose HTTP for a Tailscale or local server when your private network provides encryption."),
         ]),
+        Release(build: 50, items: [
+            Item(symbol: "network", tint: .blue, title: "Dashboard sign-in on your private network",
+                 text: "Connect to an HTTP dashboard with your approval, including its setup chat and returned server address."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

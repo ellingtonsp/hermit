@@ -2,6 +2,18 @@
 
 Last updated 2026-12-14, while preparing build 49. Update this when something is confirmed, breaks, or the plan changes.
 
+## Dashboard private HTTP (build 50, unreleased)
+
+- Dashboard sign-in now validates private HTTP with explicit per-origin consent, uses matching `ws`/`wss`,
+  and pauses for separate approval if setup returns another HTTP origin. Public HTTP remains rejected.
+- The installed Hermes dashboard reads text WebSocket frames; Hermit previously sent binary JSON frames.
+  RPC sending now uses text. A text-only loopback dashboard reproduced the exact socket error before
+  the change; the same login/cookie/ticket/approval/output and retry tests pass after it.
+- Fresh ephemeral sessions reject redirects, and retries clear prior setup output and approval state.
+  Full simulator suite passed: 167 XCTest and 282 Swift Testing tests, including three real dashboard
+  transport tests. Redirect tests verify zero requests reach the redirected endpoint. UI checks are
+  in progress; no real user dashboard or public beta upload for build 50.
+
 ## Public beta 1.4.1 (build 49)
 
 - The combined changes merged with hosted CI passing: 167 XCTest, 275 Swift Testing tests and all

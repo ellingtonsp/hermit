@@ -9,7 +9,20 @@ struct DashboardSignInView: View {
     @State private var username = ""
     @State private var password = ""
 
-    private var canStart: Bool { !address.isEmpty && !username.isEmpty && !password.isEmpty && !setup.isWorking }
+    @State private var approvedHTTPOrigin: String?
+    @State private var approvedPairingOrigin: String?
+
+    private var httpDashboard: URL? {
+        guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "http" else { return nil }
+        return url
+    }
+
+    private var needsApproval: Bool {
+        httpDashboard.map { ServerAddress.origin($0) != approvedHTTPOrigin } ?? false
+    }
+
+    private var canStart: Bool { !address.isEmpty && !username.isEmpty && !password.isEmpty && !setup.isWorking && !needsApproval }
 
     var body: some View {
         ScrollView {
@@ -18,9 +31,15 @@ struct DashboardSignInView: View {
                 Text("Sign In with Your Dashboard").font(.system(size: scaled(24), weight: .semibold))
                 Text("Hermit asks your bot to install its plugin, and you approve each step. Your password is only used for this sign-in.")
                     .foregroundStyle(Theme.secondary)
-                input("Dashboard address, https://…", text: $address, keyboard: .URL)
-                input("Username", text: $username, keyboard: .default)
-                SecureField("Password", text: $password).modifier(FieldStyle())
+                input("Dashboard address", text: $address, keyboard: .URL)
+                    .disabled(setup.isWorking || setup.pendingPairing != nil)
+                if let url = httpDashboard, setup.pendingPairing == nil {
+                    httpApproval(url, approved: $approvedHTTPOrigin, sendsPassword: true)
+                }
+                if setup.pendingPairing == nil {
+                    input("Username", text: $username, keyboard: .default).disabled(setup.isWorking)
+                    SecureField("Password", text: $password).modifier(FieldStyle()).disabled(setup.isWorking)
+                }
                 if let status = setup.status, setup.isWorking {
                     HStack(spacing: 10) {
                         ProgressView()
@@ -29,28 +48,58 @@ struct DashboardSignInView: View {
                 }
                 if let approval = setup.approval { approvalCard(approval) }
                 if let error = setup.errorText { Text(error).font(.system(size: scaled(13))).foregroundStyle(Theme.danger) }
-                Button {
-                    Task {
-                        await setup.start(address: address, username: username, password: password, store: store)
-                        password = ""
-                        if setup.errorText == nil { dismiss() }
+                if let found = setup.pendingPairing, let url = URL(string: found.address) {
+                    Text("Approve the server address").font(.headline)
+                    Text("Setup returned a different HTTP address. Approve it before Hermit sends the pairing code.")
+                        .foregroundStyle(Theme.secondary)
+                    Text(found.address).textSelection(.enabled)
+                    httpApproval(url, approved: $approvedPairingOrigin, sendsPassword: false)
+                    Button("Connect to this server") {
+                        Task {
+                            await setup.connectPending(store: store, approvedHTTPOrigin: approvedPairingOrigin)
+                            if setup.completed { dismiss() }
+                        }
                     }
-                } label: {
-                    Text("Sign In and Set Up")
-                        .font(.system(size: scaled(18), weight: .medium))
-                        .foregroundStyle(Theme.pillText)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54)
-                        .background(Theme.pill.opacity(canStart ? 1 : 0.5), in: Capsule())
+                    .disabled(setup.isWorking || approvedPairingOrigin != ServerAddress.origin(url))
+                } else {
+                    Button {
+                        Task {
+                            await setup.start(address: address, username: username, password: password, store: store,
+                                              approvedHTTPOrigin: approvedHTTPOrigin)
+                            password = ""
+                            if setup.completed { dismiss() }
+                        }
+                    } label: {
+                        Text("Sign In and Set Up")
+                            .font(.system(size: scaled(18), weight: .medium))
+                            .foregroundStyle(Theme.pillText)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 54)
+                            .background(Theme.pill.opacity(canStart ? 1 : 0.5), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canStart)
                 }
-                .buttonStyle(.plain)
-                .disabled(!canStart)
             }
             .padding(24)
         }
         .foregroundStyle(Theme.primary)
         .background(Theme.background.ignoresSafeArea())
         .interactiveDismissDisabled(setup.isWorking)
+    }
+
+    private func httpApproval(_ url: URL, approved: Binding<String?>, sendsPassword: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Allow HTTP for this server", isOn: Binding(
+                get: { approved.wrappedValue == ServerAddress.origin(url) },
+                set: { approved.wrappedValue = $0 ? ServerAddress.origin(url) : nil }))
+                .disabled(setup.isWorking)
+            Text(sendsPassword
+                 ? "HTTP does not encrypt your dashboard password. Use it only over Tailscale or a private network you trust. Hermit cannot verify that Tailscale is carrying this connection."
+                 : "HTTP relies on your private network to protect your pairing code and chat. Hermit cannot verify that Tailscale is carrying this connection.")
+                .font(.system(size: scaled(13)))
+                .foregroundStyle(Theme.secondary)
+        }
     }
 
     private func input(_ title: String, text: Binding<String>, keyboard: UIKeyboardType) -> some View {
