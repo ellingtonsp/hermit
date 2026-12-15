@@ -694,8 +694,12 @@ and port. Settings shows the saved address and its HTTP status.
 
 HTTP itself does not encrypt the connection. Use it only with an encrypted private network such as
 Tailscale running on both endpoints, or a network whose security you accept. Hermit cannot verify the route.
-Dashboard password sign-in and proxy-based code-free pairing still require HTTPS. App authentication is
-required for both transports. No bridge update is needed.
+**Sign In with Hermes Dashboard** also supports private HTTP after explicit approval. The warning covers
+sending your dashboard password over that connection. Its setup chat uses the matching WebSocket transport.
+If setup returns a different HTTP host or port, Hermit asks for separate approval before sending the pairing
+code there. Dashboard sign-in does not follow redirects; enter the final dashboard address.
+Proxy-based code-free pairing still requires HTTPS. App authentication is required for both transports.
+No bridge update is needed.
 
 ## Requirements
 

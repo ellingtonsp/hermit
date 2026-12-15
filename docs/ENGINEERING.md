@@ -18,7 +18,17 @@ Why things are built the way they are, and the traps already hit. Check here bef
   forwarding to a different host or port and HTTPS downgrade. Cross-origin proxy redirects are handed to
   the existing interactive sign-in flow rather than followed with server credentials.
 - A hostname/IP category does not prove that traffic actually traverses a VPN. The pairing UI explains
-  that HTTP relies on the network. Password dashboard setup and code-free proxy pairing remain HTTPS-only.
+  that HTTP relies on the network. Code-free proxy pairing remains HTTPS-only.
+- Dashboard setup uses the same private-host validation and origin-scoped HTTP consent. Password and
+  ticket requests use a fresh ephemeral session that rejects all redirects. HTTP maps to `ws`, HTTPS to
+  `wss`, preserving the dashboard path prefix. RPC requests are text JSON frames, as Hermes expects.
+- Returned HTTP pairing addresses are validated before any claim. A different origin requires separate
+  consent; the UI only dismisses after pairing succeeds, not when setup pauses for that consent. Every
+  retry clears the prior output, session ID, approvals and dashboard cookies. Socket errors point to
+  dashboard reachability/WebSocket proxy support and the setup-prompt fallback.
+- Opt-in integration tests use `scripts/test-dashboard-server.py` and
+  `TEST_RUNNER_HERMIT_TEST_DASHBOARD_BASE=http://127.0.0.1:8670`. The fixture accepts only text frames,
+  requires the login cookie and ticket, exercises command approval and emits synthetic pairing results.
 
 ## Search and decisions
 
