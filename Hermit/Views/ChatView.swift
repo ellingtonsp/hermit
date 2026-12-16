@@ -278,8 +278,9 @@ struct ChatView: View {
         }
         // From search or a waiting card: once the message is loaded, scroll to it.
         .onChange(of: chat.lines.count, initial: true) {
-            guard let target = store.pendingJump, target.profile == chat.bot.profile,
-                  chat.lines.contains(where: { $0.id == target.message }) || chat.card(withID: target.message) != nil
+            guard let target = store.pendingJump, target.profile == chat.bot.profile else { return }
+            let rendered = chat.renderedMessageID(target.message)
+            guard chat.lines.contains(where: { $0.id == rendered }) || chat.card(withID: target.message) != nil
             else { return }
             store.pendingJump = nil
             jump(to: target.message)
@@ -307,7 +308,8 @@ struct ChatView: View {
     private func openSearchHit() async {
         guard let target = store.pendingJump, target.search, target.profile == chat.bot.profile else { return }
         openingSearchHit = true
-        if !chat.lines.contains(where: { $0.id == target.message }) {
+        let rendered = chat.renderedMessageID(target.message)
+        if !chat.lines.contains(where: { $0.id == rendered }) {
             let found = await chat.reveal(message: target.message, newer: target.newer)
             if store.pendingJump == target {
                 store.pendingJump = nil
@@ -587,7 +589,8 @@ struct ChatView: View {
     }
 
     /// Shows a card that may be far back in the chat, loading earlier lines if needed.
-    private func jump(to id: String) {
+    private func jump(to source: String) {
+        let id = chat.renderedMessageID(source)
         Haptics.step()
         if !chat.lines.contains(where: { $0.id == id }), chat.card(withID: id) != nil {
             hiddenCard = HiddenCard(id: id)

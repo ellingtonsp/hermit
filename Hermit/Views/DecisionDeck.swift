@@ -10,7 +10,7 @@ struct DeckCard: Hashable, Identifiable {
     /// The whole card, from the Mac, for a card in a chat the app hasn't loaded.
     var card: RichCard? = nil
 
-    var id: String { "\(profile)/\(message)" }
+    var id: String { "\(profile)/\(session ?? "")/\(message)" }
     static func == (a: DeckCard, b: DeckCard) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }

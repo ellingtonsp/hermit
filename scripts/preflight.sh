@@ -30,6 +30,8 @@ echo "== Plugin"
 tests python3 -I plugin/hermes-cards/test_cards.py
 echo "== Plugin install scan"
 scripts/check-plugin-scan.sh
+echo "== Durable decisions"
+PYTHONDONTWRITEBYTECODE=1 tests "$python" bridge/test_decisions.py
 echo "== Bridge"
 PYTHONDONTWRITEBYTECODE=1 tests "$python" bridge/test_bridge.py
 if [ "${1:-}" != "--quick" ]; then

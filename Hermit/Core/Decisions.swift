@@ -28,6 +28,7 @@ enum Decisions {
                 said.insert(String(text.split(separator: "\n", omittingEmptySubsequences: false).first ?? "")
                     .trimmingCharacters(in: .whitespaces))
             case .card(let card):
+                if card.decision != nil { continue } // Explicit registry state, never a generic “Yes” elsewhere.
                 if !answers(card).isDisjoint(with: said) { result.insert(line.id) }
             default: break
             }

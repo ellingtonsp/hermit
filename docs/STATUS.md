@@ -2,6 +2,28 @@
 
 Last updated 2026-12-14, while preparing build 49. Update this when something is confirmed, breaks, or the plan changes.
 
+## Durable decisions (2026-12-16, local branch)
+
+- Decisions now persist in a profile-local SQLite registry with namespaced identity, revisions,
+  lifecycle, reasons and replacement references. Compaction copies are aliases; dismissed and
+  superseded revisions stay settled. Exact repeated publication is deduplicated.
+- Bots can list/get/clear/supersede with `hermit_decision` and receive a bounded inventory after
+  context loss. Updated card actions resolve saved definitions and claim revisions before execution.
+  Mail, invitation and browser-entry paths reject obsolete durable revisions. Local OS actions retain
+  their existing handling. Uncertain outcomes do not automatically retry.
+- Existing transcript cards are imported without changing Hermes data. Updated legacy connector
+  actions work without model history. Pending cards and project cards survive absent transcript rows.
+  Source-row navigation maps to the rendered card without relaxing action validation.
+- Final bridge suite: 844 tests passed. Plugin suite: 124 passed. Registry suite: 14 passed.
+  Final iOS simulator suite: 456 passed (174 XCTest and 282 Swift Testing).
+  Plugin installation scan and secrets check passed. All action-provider tests use synthetic data and
+  mocks; no live Hermes compaction or real device acceptance has been performed.
+- Validation exposed a pre-existing signals-test log path and a helper-test completion race; both
+  fixtures now isolate their output and wait for the actual worker. The connection test uses a real
+  SQLite subclass so row-factory settings and connection closure are both exercised.
+- Plugin version 0.75.20 is prepared locally. Requires the matching updated app; no publish, app
+  installation or release has been performed. See `docs/DECISION-CARDS.md` for compatibility limits.
+
 ## Decision dismissal (2026-12-16, local branch)
 
 - X opens confirmation directly: two taps by default. Settings → Cards → Confirm before dismissing
@@ -12,9 +34,8 @@ Last updated 2026-12-14, while preparing build 49. Update this when something is
   the Settings toggle and one-tap dismissal after relaunch with confirmation off. The dismiss target
   is 44 points. No real phone or live bridge tested; tray/deck behavior uses the shared control but
   was not separately exercised in this follow-up.
-- Seventeen existing bridge tests passed in the initial review. A scratch-database reproduction
-  confirmed that an information-only replacement with the same card ID leaves the old question
-  waiting in the bridge. Agent lifecycle findings are in `docs/DECISION-CARDS.md`; that gap is not fixed.
+- The initial review reproduced an information-only replacement leaving its old question waiting.
+  The durable-decision work above fixes that gap and the repeated-compaction resurrection case.
 
 ## Dashboard private HTTP (build 50, unreleased)
 

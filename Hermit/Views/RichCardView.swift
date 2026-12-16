@@ -33,8 +33,12 @@ struct RichCardView: View {
     @State private var confirming: RichCard.Action?
     @State private var inputs: [String: CardValue] = [:]
 
+    private var resolvedAnswer: String? {
+        answered ?? card.decisionAnswer
+    }
+
     private var isDraft: Bool {
-        answered == nil && card.isMailDraft
+        resolvedAnswer == nil && card.isMailDraft
     }
 
     /// The address shown is the address used, so the card never sends from anything you can't see.
@@ -90,7 +94,7 @@ struct RichCardView: View {
     }
 
     /// Talking it over is offered while the card waits on you, and not on a solo run or a finished card.
-    private var chatsAbout: ReplyAction? { answered == nil && solo == nil ? replyToMessage : nil }
+    private var chatsAbout: ReplyAction? { resolvedAnswer == nil && solo == nil ? replyToMessage : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -119,7 +123,7 @@ struct RichCardView: View {
                 if card.message == nil || !Integrations.isOn(Integrations.messagesCompose),
                    let body = card.body, !body.isEmpty { MarkdownText(text: body) }
             }
-            if let blocks = card.blocks, !blocks.isEmpty { CardBlocksView(blocks: blocks, inputs: $inputs, locked: answered != nil) }
+            if let blocks = card.blocks, !blocks.isEmpty { CardBlocksView(blocks: blocks, inputs: $inputs, locked: resolvedAnswer != nil) }
             if let event = card.event, Integrations.isOn(Integrations.calendar) {
                 // A meeting with guests is made in Google Calendar, since Apple's calendar can't invite anyone.
                 if event.guests?.isEmpty == false, Integrations.isOn(Integrations.invites), let mail, let mailCard {
@@ -135,7 +139,7 @@ struct RichCardView: View {
                 ThreadCardBody(thread: thread)
             }
             if let message = card.message, Integrations.isOn(Integrations.messagesCompose) {
-                MessageCardBody(message: message, answered: answered != nil) { sent in
+                MessageCardBody(message: message, answered: resolvedAnswer != nil) { sent in
                     guard let mail, let mailCard else { return }
                     var final = card
                     final.message = sent
@@ -143,7 +147,8 @@ struct RichCardView: View {
                 }
             }
             if let entry = card.browser {
-                BrowserEntryCardBody(entry: entry, answered: answered != nil) { outcome in
+                BrowserEntryCardBody(entry: entry, answered: resolvedAnswer != nil, decision: card.decision?.token,
+                                     profile: mail?.bot.profile, session: mailSession ?? mail?.bot.sessionId) { outcome in
                     guard let mail, let mailCard else { return }
                     mail.browserEntered(onCard: mailCard, outcome: outcome)
                 }
@@ -268,9 +273,9 @@ struct RichCardView: View {
                 HStack(spacing: 12) {
                     Text(String(UnicodeScalar(65 + index % 26).map(Character.init) ?? "?"))
                         .font(.system(size: scaled(13), weight: .medium))
-                        .foregroundStyle(answered == option.label ? Theme.pillText : Theme.secondary)
+                        .foregroundStyle(resolvedAnswer == option.label ? Theme.pillText : Theme.secondary)
                         .frame(width: 28, height: 28)
-                        .background(answered == option.label ? Theme.pill : Theme.fill,
+                        .background(resolvedAnswer == option.label ? Theme.pill : Theme.fill,
                                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     Text(option.label).font(.system(size: scaled(17))).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
@@ -278,7 +283,7 @@ struct RichCardView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(answered != nil)
+            .disabled(resolvedAnswer != nil)
         }
         // None of the choices fits: say what you'd rather, about this card.
         if let chatsAbout {
@@ -392,7 +397,7 @@ struct RichCardView: View {
     private var footer: some View {
         if let solo {
             soloFooter(solo)
-        } else if let answered {
+        } else if let answered = resolvedAnswer {
             if !isQuestion { Text(answered).font(.system(size: scaled(16))).foregroundStyle(Theme.secondary) }
         } else if card.status != nil || !buttons.isEmpty {
             VStack(alignment: .leading, spacing: 12) {

@@ -191,6 +191,23 @@ struct RichCard: Codable, Equatable, Sendable {
     var blocks: [CardBlock]?
     /// Set by a bot that will update this card later: a newer card with the same id replaces it in place.
     var id: String?
+    struct Decision: Codable, Equatable, Sendable {
+        let token: String
+        let revision: Int
+        let state: String
+    }
+    var decision: Decision?
+    var decisionAnswer: String? {
+        switch decision?.state {
+        case "answered": "Answered"
+        case "dismissed": "Not needed"
+        case "superseded": "Replaced"
+        case "expired": "Expired"
+        case "working": "Working"
+        case "uncertain": "Check result"
+        default: nil
+        }
+    }
     /// Set by a bot on a card that tells rather than asks. Its buttons are offers, so it never waits on you.
     var info: Bool?
 
