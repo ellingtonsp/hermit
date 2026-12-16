@@ -2,6 +2,16 @@
 
 Last updated 2026-12-14, while preparing build 49. Update this when something is confirmed, breaks, or the plan changes.
 
+## Decision dismissal (2026-12-16, local branch)
+
+- Waiting on You and the chat tray now use a one-tap X instead of a menu and confirmation dialog.
+- Simulator build passed. On an isolated iPhone 18 Pro simulator with fictional demo data, the
+  Waiting on You screen rendered with 44-point dismiss targets. One tap removed the question,
+  preserved the separate draft and showed no confirmation. No real phone or live bridge tested.
+- Seventeen existing bridge tests passed. A separate scratch-database reproduction confirmed that
+  an information-only replacement with the same card ID leaves the old question waiting in the bridge.
+  Agent lifecycle findings and proposed follow-up are in `docs/DECISION-CARDS.md`; that gap is not fixed.
+
 ## Dashboard private HTTP (build 50, unreleased)
 
 - Dashboard sign-in now validates private HTTP with explicit per-origin consent, uses matching `ws`/`wss`,

@@ -37,7 +37,8 @@ Why things are built the way they are, and the traps already hit. Check here bef
   from successful empty results, and chat-name matches suppress the empty-search message.
 - `CardChoices` fits short choices inline and opens long rows in a scrollable sheet. Buttons retain a
   44-point minimum height and wrap in the sheet. The tray's chevron only changes its local presentation;
-  dismissal remains a named, confirmed action because the backend has no reopen operation.
+  the separate X marks the request as not needed in one tap, with a 44-point target and an explicit
+  accessibility label. Dismissal syncs across devices; the backend has no reopen operation.
 
 ## Chat
 
