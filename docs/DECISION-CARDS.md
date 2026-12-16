@@ -10,8 +10,9 @@ Reviewed 2026-12-16. No open pull requests were returned for `ellingtonsp/hermit
   Cards outside the loaded transcript have a fallback row and can still be dismissed.
 - `DecisionDeck` renders the full card on project and area pages, with horizontal paging and a
   separate tray showing the progress of actions started there.
-- The shared `RequestDismissButton` now dismisses with one tap on X, replacing the menu and
-  confirmation dialog. Its target remains 44 points. Project decks already dismissed in one tap.
+- The shared `RequestDismissButton` opens confirmation directly from X: two taps by default.
+  Settings → Cards → Confirm before dismissing can be turned off for one-tap dismissal on this
+  device. Its target remains 44 points; project and area decks share the same control.
 - Dismissal records “Not needed” locally and posts `/inbox/close`; the bridge stores the result
   by profile, session and transcript message ID. There is no reopen operation.
 

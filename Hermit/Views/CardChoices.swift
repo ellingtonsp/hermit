@@ -79,14 +79,16 @@ struct DecisionChoiceButton: View {
     }
 }
 
-/// One tap marks the request as not needed everywhere.
+/// Direct dismissal, with an optional confirmation shared by every decision surface.
 struct RequestDismissButton: View {
     let dismiss: () -> Void
+    @AppStorage(Decisions.confirmDismissalKey) private var confirmDismissal = true
+    @State private var confirming = false
 
     var body: some View {
         Button {
             Haptics.tap()
-            dismiss()
+            if confirmDismissal { confirming = true } else { dismiss() }
         } label: {
             Image(systemName: "xmark")
                 .font(.system(size: scaled(16), weight: .semibold))
@@ -97,5 +99,11 @@ struct RequestDismissButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Dismiss: not needed")
         .help("Mark as not needed")
+        .confirmationDialog("Mark this request as not needed?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Mark as not needed", role: .destructive) { dismiss() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It will leave Waiting on You on all your devices.")
+        }
     }
 }

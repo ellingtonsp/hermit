@@ -4,13 +4,17 @@ Last updated 2026-12-14, while preparing build 49. Update this when something is
 
 ## Decision dismissal (2026-12-16, local branch)
 
-- Waiting on You and the chat tray now use a one-tap X instead of a menu and confirmation dialog.
-- Simulator build passed. On an isolated iPhone 18 Pro simulator with fictional demo data, the
-  Waiting on You screen rendered with 44-point dismiss targets. One tap removed the question,
-  preserved the separate draft and showed no confirmation. No real phone or live bridge tested.
-- Seventeen existing bridge tests passed. A separate scratch-database reproduction confirmed that
-  an information-only replacement with the same card ID leaves the old question waiting in the bridge.
-  Agent lifecycle findings and proposed follow-up are in `docs/DECISION-CARDS.md`; that gap is not fixed.
+- X opens confirmation directly: two taps by default. Settings → Cards → Confirm before dismissing
+  can be switched off for one-tap dismissal. The preference persists on this device and applies to
+  Waiting on You, the chat tray and project/area decks through the same control.
+- Simulator build passed. On an isolated iPhone 18 Pro simulator with fictional demo data, verified
+  the default confirmation, cancellation preserving the question, confirmation clearing the question,
+  the Settings toggle and one-tap dismissal after relaunch with confirmation off. The dismiss target
+  is 44 points. No real phone or live bridge tested; tray/deck behavior uses the shared control but
+  was not separately exercised in this follow-up.
+- Seventeen existing bridge tests passed in the initial review. A scratch-database reproduction
+  confirmed that an information-only replacement with the same card ID leaves the old question
+  waiting in the bridge. Agent lifecycle findings are in `docs/DECISION-CARDS.md`; that gap is not fixed.
 
 ## Dashboard private HTTP (build 50, unreleased)
 

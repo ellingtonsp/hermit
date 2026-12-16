@@ -43,7 +43,7 @@ enum Help {
         example: "\"Intro from Sam to Globex\" in the pulse, held and made into the Globex deal.")
     static let deck = HelpTopic(
         title: "Waiting on you",
-        text: "The cards waiting for you, full size. Swipe sideways to go through them and answer each right here. A tap never waits on a busy bot: it runs alongside the others, and the card leaves at once. The strip underneath shows where each went. × dismisses a card as not needed.",
+        text: "The cards waiting for you, full size. Swipe sideways to go through them and answer each right here. A tap never waits on a busy bot: it runs alongside the others, and the card leaves at once. The strip underneath shows where each went. × marks a card as not needed, after confirmation unless you turn it off in Settings.",
         example: "Tap Not needed on one card and Send on the next; both run, and the strip shows \"Done\" and \"Sent\".")
     static let tray = HelpTopic(
         title: "Started here",

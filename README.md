@@ -178,7 +178,8 @@ An information card never waits, whatever buttons it has: they're offers.
 Open decisions sit in a tray just above the composer, so you can answer from there wherever the card is in
 the chat. Tap the title to jump to the card, the chevron to collapse its choices, and "1 of 2" to see the
 next one. Long choices open under **Choose an option**, in a readable list. Drafts show **Review**,
-which jumps to the card. Tap **×** to mark the request as not needed in one step.
+which jumps to the card. Tap **×**, then **Mark as not needed** to dismiss the request. In **Settings → Cards**, turn off
+**Confirm before dismissing** for one-tap dismissal on this device. Confirmation is on by default.
 
 When none of a card's choices is right, a question card has **Something else** under its options, and a
 card with buttons has a speech-bubble button beside them (**Chat about this**). Either one quotes the card above the composer,
@@ -187,7 +188,7 @@ opens the card's chat with the card quoted.
 
 **Waiting on You**, beside the search field on Home, lists every bot's waiting cards in one view. A choice
 is answered right there and the bot carries on in its own chat, tapping a card opens its chat at that card,
-and **×** clears one immediately, including a card too far back for the view to show. Home, the tray and this view use
+and **×** clears one after confirmation (unless disabled in Settings), including a card too far back for the view to show. Home, the tray and this view use
 the same rule, and the Mac keeps the answered and dismissed cards, so every device agrees.
 
 ### Clearing cards fast
@@ -267,7 +268,7 @@ everywhere.
 **Working through a deck:** taps on project and area pages never wait. A card from a loaded chat goes the way
 the inbox sends it (apart in a helper, or queued or steering while the bot is busy); one from a routine's chat runs
 as a card helper. The card leaves, and a strip under the deck shows each one: working, done, sent, or **Needs you**
-with **Finish**, which opens the card. The **×** on any deck card dismisses it as not needed, everywhere. A helper that ends needing you, or fails, sends a notification. What you
+with **Finish**, which opens the card. The **×** on any deck card dismisses it as not needed, everywhere, using the same confirmation setting. A helper that ends needing you, or fails, sends a notification. What you
 chose is kept on the Mac, so the card shows it answered in its own chat too.
 
 **Mail notices, ready to act on:** in the deck, a card that only says someone wrote ("Dana Reyes wrote back")
