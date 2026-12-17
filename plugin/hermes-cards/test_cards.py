@@ -642,7 +642,7 @@ class CardTests(unittest.TestCase):
             def register_skill(self, name, path, description=""): skills.append((name, path.is_file(), f"---\nname: {name}" in path.read_text()))
         cards.register(Ctx())
         # All in the cards toolset, so a bot with cards has the others without another switch.
-        self.assertEqual(names, [("hermes_card", "hermes_cards"), ("hermit_status", "hermes_cards"),
+        self.assertEqual(names, [("hermes_card", "hermes_cards"), ("hermit_decision", "hermes_cards"), ("hermit_status", "hermes_cards"),
                                  ("hermit_contacts", "hermes_cards"),
                                  ("hermit_status_config", "hermes_cards"),
                                  ("hermit_mini_app", "hermes_cards"), ("hermit_card_kind", "hermes_cards"),
@@ -1111,6 +1111,76 @@ class ScheduledRunTests(unittest.TestCase):
     def test_an_unreadable_database_never_breaks_a_card(self):
         cards._bot_home = lambda: pathlib.Path(self.folder.name) / "missing"
         self.assertIs(self.card("local-cron1")["shown"], True)
+
+
+
+class DurableCardTests(CardCallTests):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = pathlib.Path(folder.name)
+        patcher = mock.patch.object(cards, "_bot_home", return_value=self.home)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def publish(self, **changes):
+        result = json.loads(cards.handle({**self.card, "id": "launch", **changes}, session_id="s"))
+        self.assertNotIn("error", result)
+        return result["card"]
+
+    def durable_tap(self, card):
+        message = "Mark Done\n[Card call: " + json.dumps({"title": card["title"], "label": "Mark Done",
+                                                            "decision": card["decision"]["token"]}) + "]"
+        return cards.on_pre_llm_call(user_message=message, session_id="s", conversation_history=[])
+
+    def test_connector_survives_missing_history_and_does_not_run_twice(self):
+        card = self.publish()
+        self.assertIn("Marked done", self.durable_tap(card)["message"])
+        self.assertIn("Nothing ran", self.durable_tap(card)["message"])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_legacy_connector_uses_saved_definition_without_model_history(self):
+        with sqlite3.connect(self.home / "state.db") as db:
+            db.execute("CREATE TABLE messages (id INTEGER, session_id TEXT, tool_name TEXT, content TEXT, timestamp REAL)")
+            db.execute("INSERT INTO messages VALUES (7, 's', 'hermes_card', ?, 100)", (json.dumps({"card": self.card}),))
+        message = "Mark Done\n[Card call: " + json.dumps({"title": self.card["title"], "label": "Mark Done", "decision": "7"}) + "]"
+        result = cards.on_pre_llm_call(user_message=message, session_id="s", conversation_history=[])
+        self.assertIn("Marked done", result["message"])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_replaced_connector_never_executes_old_arguments(self):
+        old = self.publish()
+        self.publish(title="New launch checklist")
+        self.assertIn("changed", self.durable_tap(old)["message"])
+        self.assertEqual(self.calls, [])
+
+    def test_clear_and_supersede_are_scoped_and_never_execute(self):
+        old = self.publish()
+        other = self.publish(id="other")
+        result = json.loads(cards.handle_decision({"action": "supersede", "token": old["decision"]["token"],
+                                "replacement": other["decision"]["token"], "reason": "Updated plan"}, session_id="s"))
+        self.assertEqual(result["state"], "superseded")
+        self.assertIn("Nothing ran", self.durable_tap(old)["message"])
+        result = json.loads(cards.handle_decision({"action": "clear", "token": other["decision"]["token"],
+                                                   "reason": "No longer needed"}, session_id="other-session"))
+        self.assertIn("error", result)
+        self.assertEqual(self.calls, [])
+
+    def test_decisions_are_restored_to_bot_context(self):
+        card = self.publish()
+        context = cards.on_pre_llm_call(user_message="Continue", session_id="s", conversation_history=[])
+        self.assertIn(card["decision"]["token"], context["context"])
+
+    def test_message_answer_after_compaction_restores_card_and_rejects_replay(self):
+        card = self.publish(actions=[{"label": "A", "message": "Use A"}])
+        token = card["decision"]["token"]
+        cards._decision_store().close("s", token, "answered", "A")  # app records the tap first
+        message = "Use A\n[Card decision: " + json.dumps({"token": token, "label": "A"}) + "]"
+        first = cards.on_pre_llm_call(user_message=message, session_id="s", conversation_history=[])
+        self.assertIn("Launch checklist", first["context"])
+        second = cards.on_pre_llm_call(user_message=message, session_id="s", conversation_history=[])
+        self.assertEqual(second["action"], "block")
 
 
 unittest.main(argv=["cards"], exit=True)

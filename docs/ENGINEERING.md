@@ -37,7 +37,11 @@ Why things are built the way they are, and the traps already hit. Check here bef
   from successful empty results, and chat-name matches suppress the empty-search message.
 - `CardChoices` fits short choices inline and opens long rows in a scrollable sheet. Buttons retain a
   44-point minimum height and wrap in the sheet. The tray's chevron only changes its local presentation;
-  dismissal remains a named, confirmed action because the backend has no reopen operation.
+  the separate X opens confirmation directly, with a 44-point target and an explicit accessibility
+  label. `Decisions.confirmDismissalKey` is a device-local preference, defaulting to true in both
+  Settings and `RequestDismissButton`. Turning it off makes dismissal one tap. Waiting on You, the
+  chat tray and project/area decks share the control. Dismissal syncs across devices; the backend
+  has no reopen operation.
 
 ## Chat
 
@@ -358,25 +362,29 @@ Why things are built the way they are, and the traps already hit. Check here bef
 
 ## Waiting cards
 
-- One rule, in `Decisions` and the bridge's `session_counts`: a card waits until a later message from you
-  matches one of its answers, it's closed in the app, or it's a week old. "You said anything after it" was
-  wrong, because routines post after cards without you replying.
-- Closed cards live in `inbox.json` under `closed`, keyed `profile:session:card`, where the card is the
-  transcript message ID. The app's card line ID is that same number.
-- Every card answer carries a hidden `[Card answer: ...]` line naming the card and the choice. Without it,
-  an answer like "Yes" from the tray or a notification read as a reply to the bot's latest message.
-- The tray reads the Mac's list when it has one, so a card dismissed on another device disappears here too.
-- Waiting on You (`WaitingView`) lists every bot's needs from the inbox, and loads each chat for what the
-  cards say. A need whose card the chat can't show, because it's far back or was answered on this device
-  while the Mac wasn't listening, is drawn as its title alone with an X, so it can always be cleared. On
-  opening, the view tells the Mac again about every card this device already answered. Before that, such a
-  row could sit there for good.
-- Compacting a chat rewrites its rows. Older rows get `compacted = 1, active = 0`. The recent rows that are
-  kept are copied under new IDs, and the originals become `compacted = 0, active = 0`. The app loads only
-  active rows, but `session_counts` reads all of them, so a card summarised away still waits, and the
-  chat has no row to draw. Each need carries the card itself (`full`, up to `FULL_CARD_CHARS`), and the app adds
-  those to `waitingCards` (`ChatModel.cardsFromMac`). Waiting on You, the tray and the deck then show it with
-  working buttons. A jump to one opens it in a sheet (`HiddenCardSheet`), since there's no row to scroll to.
+- `bridge/hermit_decisions.py` owns profile-local durable state in `hermit/decisions.sqlite3`; the
+  plugin and bridge share the same transactions. See `DECISION-CARDS.md` for the lifecycle contract.
+- Message rows are aliases to immutable revisions. New cards include a namespaced decision token;
+  `ChatLine` uses it instead of the transcript row ID. A compacted older revision cannot overwrite
+  a newer one, and a generic text reply cannot infer an answer to a durable decision.
+- `session_counts` retains legacy answer inference and age limits, but the registry filters closed
+  and replaced revisions. Managed open decisions are projected independently of transcript rows
+  or the seven-day scan window, including their complete payload for `cardsFromMac`.
+- Existing rows are imported incrementally by row ID, including archived originals. Exact copies
+  share a revision. Legacy numeric closures, connector lookups and the old inbox answer API remain
+  supported. Updated legacy cards retain their newest source-row reference in the app.
+- `hermit_decision` lists/gets/clears/supersedes within the executing profile and session. Mutation
+  requires an exact token; supersession validates both records in one transaction. Model turns
+  receive a bounded inventory so compaction does not erase awareness of outstanding requests.
+- Action claims persist before execution. Stale versions, closed records and repeated claims are
+  rejected. Connector definitions come from the registry, not only conversation history. Plain
+  message choices carry a hidden marker for validation and context restoration. Native remote
+  sends and browser entries pass identity fields; local OS actions keep their existing handling.
+- A failure of unknown outcome stays uncertain; a process interrupted after claiming can remain
+  working. Neither silently retries. `answered` on a message choice records delivery of the choice,
+  not completion of everything the bot might do next.
+- Keep the registry when backing up/moving a profile. Publication and plugin-scan staging both copy
+  the shared module. Do not copy only `__init__.py` when testing this plugin version.
 
 ## Areas
 

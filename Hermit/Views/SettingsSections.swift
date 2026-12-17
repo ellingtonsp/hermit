@@ -37,6 +37,7 @@ struct BotsSettingsCard: View {
 
 /// How cards look, and what their buttons may do.
 struct CardsSettingsCard: View {
+    @AppStorage(Decisions.confirmDismissalKey) private var confirmDismissal = true
     @AppStorage(Integrations.cardHelpers) private var cardHelpers = true
     @AppStorage(Integrations.cardActions) private var cardActions = false
     @AppStorage(Integrations.infoCards) private var infoCards = true
@@ -44,6 +45,9 @@ struct CardsSettingsCard: View {
 
     var body: some View {
         SettingsCard {
+            ToggleRow(title: "Confirm before dismissing", subtitle: "Ask before marking a decision card as not needed. Turn off to dismiss with one tap on this device.",
+                      isOn: $confirmDismissal)
+            CardDivider()
             NavigationLink { CardDesignsView() } label: {
                 SettingsRow(title: "Card designs", subtitle: "Layouts your bots made for their cards")
             }

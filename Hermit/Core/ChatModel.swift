@@ -88,6 +88,15 @@ struct ChatLine: Identifiable, Equatable, Sendable {
     }
     let id: String
     let kind: Kind
+
+    init(id: String, kind: Kind) {
+        if case .card(let card) = kind, let decision = card.decision {
+            self.id = decision.token
+        } else {
+            self.id = id
+        }
+        self.kind = kind
+    }
 }
 
 @MainActor
@@ -563,6 +572,23 @@ final class ChatModel {
         }
     }
 
+    /// Search and old notifications name transcript rows; rendering names durable revisions. This mapping
+    /// is for navigation only, never for accepting an action from an obsolete revision.
+    func renderedMessageID(_ source: String) -> String {
+        Self.renderedMessageID(source, rows: rows, lines: lines)
+    }
+
+    nonisolated static func renderedMessageID(_ source: String, rows: [TranscriptMessage], lines: [ChatLine]) -> String {
+        if lines.contains(where: { $0.id == source }) { return source }
+        guard let row = rows.first(where: { $0.id == source }), row.role == "tool",
+              let card = RichCard.parse(toolResult: row.content), let stable = card.id,
+              let shown = lines.first(where: { line in
+                  if case .card(let current) = line.kind { return current.id == stable }
+                  return false
+              }) else { return source }
+        return shown.id
+    }
+
     /// A card by its message ID: in the chat, or else from the Mac's waiting list.
     func card(withID id: String) -> RichCard? {
         let line = lines.first { $0.id == id } ?? cardsFromMac.first { $0.id == id }
@@ -604,7 +630,7 @@ final class ChatModel {
         guard let api, store?.isDemo != true else { return }
         Task {
             guard let answers = try? await api.cardAnswers(session: session), bot.sessionId == session else { return }
-            for (card, label) in answers where answeredCards[card] == nil { answeredCards[card] = label }
+            for (card, label) in answers where answeredCards[card] != label { answeredCards[card] = label }
         }
     }
 
@@ -641,6 +667,7 @@ final class ChatModel {
         // The card may be far back in the chat, so say which one this answers.
         let title = card(withID: id).flatMap { $0.title ?? $0.app }
         message += "\n" + Self.cardAnswerNote(title: title, choice: action.label)
+        message += decisionAnswerNote(onCard: id, choice: action.label)
         if let final {
             editedCards[id] = final
             message += "\n" + Self.finalDraftMarker + "\n" + Self.describe(final)
@@ -667,7 +694,8 @@ final class ChatModel {
             UserDefaults.standard.set(answeredCards, forKey: "answeredCards.\(session)")
         }
         Haptics.tap()
-        send(message + "\n" + Self.cardAnswerNote(title: title, choice: action.label), mode: mode)
+        send(message + "\n" + Self.cardAnswerNote(title: title, choice: action.label)
+             + decisionAnswerNote(onCard: id, choice: action.label), mode: mode)
     }
 
     /// A solo button: the Mac runs the message the bot put on the card in a short session of its own, so you can
@@ -749,14 +777,16 @@ final class ChatModel {
     /// says how it went.
     private func runCardCall(_ action: RichCard.Action, onCard id: String) {
         guard !isRunning else { return }
-        let title = lines.first { $0.id == id }.flatMap { line -> String? in
-            if case .card(let card) = line.kind { return card.title }
-            return nil
-        } ?? ""
-        answeredCards[id] = action.done ?? action.label
-        if let session = bot.sessionId { UserDefaults.standard.set(answeredCards, forKey: "answeredCards.\(session)") }
-        struct Tap: Encodable { let title: String; let label: String; let inputs: [String: CardValue]? }
-        let call = (try? JSONEncoder().encode(Tap(title: title, label: action.label, inputs: action.inputs)))
+        let card = card(withID: id)
+        let title = card?.title ?? ""
+        // Durable calls are acknowledged by the registry after execution; a rejected stale tap must not
+        // leave an optimistic success stuck on the phone.
+        if card?.decision == nil {
+            answeredCards[id] = action.done ?? action.label
+            if let session = bot.sessionId { UserDefaults.standard.set(answeredCards, forKey: "answeredCards.\(session)") }
+        }
+        struct Tap: Encodable { let title: String; let label: String; let inputs: [String: CardValue]?; let decision: String? }
+        let call = (try? JSONEncoder().encode(Tap(title: title, label: action.label, inputs: action.inputs, decision: card?.decision?.token ?? (card == nil ? nil : id))))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         send(action.label + "\n" + Self.cardCallPrefix + " " + call + "]")
     }
@@ -776,6 +806,11 @@ final class ChatModel {
         let fields = Dictionary((final.fields ?? []).map { ($0.label.lowercased(), $0.value) }) { first, _ in first }
         var draft = ["id": "\(other ?? bot.sessionId ?? bot.profile):\(id)", "from": from, "to": fields["to"] ?? "",
                      "cc": fields["cc"] ?? "", "subject": fields["subject"] ?? final.title ?? "", "body": final.body ?? ""]
+        if let token = final.decision?.token {
+            draft["decision"] = token
+            draft["profile"] = bot.profile
+            draft["session"] = other ?? bot.sessionId
+        }
         if let reply = final.mail?.replyToMessageId { draft["reply_to_message_id"] = reply }
         let message = try await api.sendMail(draft)
         answeredCards[id] = "Sent"
@@ -806,7 +841,11 @@ final class ChatModel {
     func sendInvite(_ fields: [String: Any], summary: String, onCard id: String) async throws -> InviteReceipt {
         guard let api else { throw APIError(status: 0, message: "Pair Hermes first.") }
         let key = "\(bot.sessionId ?? bot.profile):\(id)"
-        let body = try JSONSerialization.data(withJSONObject: fields.merging(["id": key]) { _, new in new })
+        var identity: [String: Any] = ["id": key]
+        if let token = card(withID: id)?.decision?.token, let session = bot.sessionId {
+            identity.merge(["decision": token, "profile": bot.profile, "session": session]) { _, new in new }
+        }
+        let body = try JSONSerialization.data(withJSONObject: fields.merging(identity) { _, new in new })
         let receipt = try await api.sendInvite(body)
         UserDefaults.standard.set(try? JSONEncoder().encode(receipt), forKey: "invite.\(key)")
         answeredCards[id] = "Invited"
@@ -904,6 +943,13 @@ final class ChatModel {
     nonisolated static func cardAnswerNote(title: String?, choice: String) -> String {
         let card = title.map { "your card \"\($0)\"" } ?? "your card"
         return "\(cardAnswerPrefix) this answers \(card), choosing \"\(choice)\". It may be from earlier in the chat. Answer that card, not your latest message.]"
+    }
+
+    private func decisionAnswerNote(onCard id: String, choice: String) -> String {
+        guard let card = card(withID: id),
+              let data = try? JSONSerialization.data(withJSONObject: ["token": card.decision?.token ?? id, "label": choice]),
+              let json = String(data: data, encoding: .utf8) else { return "" }
+        return "\n[Card decision: " + json + "]"
     }
 
     nonisolated static let cardAnswerPrefix = "[Card answer:"
@@ -1506,7 +1552,7 @@ final class ChatModel {
             try? await Task.sleep(for: .seconds(1.2))
             guard let rows = try? await api.recentMessages(session: session), !Task.isCancelled else { continue }
             for row in rows where seenIds.insert(row.id).inserted && row.role != "user" {
-                if row.role == "tool", let card = RichCard.parse(toolResult: row.content), !Self.update(card, in: &lines) {
+                if row.role == "tool", let card = RichCard.parse(toolResult: row.content), !Self.update(card, in: &lines, sourceID: row.id) {
                     lines.append(ChatLine(id: row.id, kind: .card(card)))
                     if isVisible { Haptics.card() }
                 }
@@ -1648,7 +1694,7 @@ final class ChatModel {
             case "tool":
                 if let card = RichCard.parse(toolResult: message.content) {
                     // A newer version of a card with the same id takes the older one's place.
-                    if update(card, in: &lines) { continue }
+                    if update(card, in: &lines, sourceID: message.id) { continue }
                     kind = .card(card)
                 } else if message.toolName == "delegate_task", let helper = HelperJobs.dispatched(message.content) {
                     kind = .helper(id: helper.id, goal: helper.goal)
@@ -1669,10 +1715,15 @@ final class ChatModel {
 
     /// A card that carries an id replaces the earlier card with that id where it sits, so a deploy card can go
     /// from Running to Passed in place. True when it did, and nothing new should be added.
-    nonisolated static func update(_ card: RichCard, in lines: inout [ChatLine]) -> Bool {
+    nonisolated static func update(_ card: RichCard, in lines: inout [ChatLine], sourceID: String? = nil) -> Bool {
         guard let id = card.id, !id.isEmpty,
               let index = lines.lastIndex(where: { if case .card(let old) = $0.kind { old.id == id } else { false } }) else { return false }
-        lines[index] = ChatLine(id: lines[index].id, kind: .card(card))
+        if case .card(let old) = lines[index].kind, let previous = old.decision?.revision {
+            guard let incoming = card.decision?.revision, incoming >= previous else {
+                return true // A compacted older or legacy copy cannot replace a durable revision.
+            }
+        }
+        lines[index] = ChatLine(id: sourceID ?? lines[index].id, kind: .card(card))
         return true
     }
 
@@ -1731,7 +1782,7 @@ final class ChatModel {
         var files: [SentFile] = []
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             if line == finalDraftMarker || line == alreadySentMarker || line == messageSentMarker || line == browserEnteredMarker || line == browserDoneMarker || line == browserCouldNotMarker || line == inviteSentMarker
-                || line.hasPrefix(cardAnswerPrefix) || line.hasPrefix(cardCallPrefix) { break }
+                || line.hasPrefix(cardAnswerPrefix) || line.hasPrefix("[Card decision:") || line.hasPrefix(cardCallPrefix) { break }
             if line.hasPrefix(replyPrefix) { continue }
             if let match = line.firstMatch(of: /^\[Attached: (.+) \| (.+)\]$/) {
                 files.append(SentFile(name: String(match.1), path: String(match.2)))

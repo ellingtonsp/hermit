@@ -7,6 +7,9 @@ import SwiftUI
 struct BrowserEntryCardBody: View {
     let entry: RichCard.BrowserEntry
     let answered: Bool
+    var decision: String? = nil
+    var profile: String? = nil
+    var session: String? = nil
     /// What happened: entered, done on the page, or couldn't be done (and why, for the bot).
     let onOutcome: (BrowserEntryOutcome) -> Void
     @State private var showingPage = false
@@ -47,7 +50,7 @@ struct BrowserEntryCardBody: View {
             NavigationStack { BotBrowserView(site: entry.site, preferredTab: entry.tab) }.environment(AppStore.shared)
         }
         .sheet(isPresented: $typing) {
-            BrowserEntrySheet(entry: entry, host: host, onOutcome: { outcome in
+            BrowserEntrySheet(entry: entry, host: host, decision: decision, profile: profile, session: session, onOutcome: { outcome in
                 typing = false
                 onOutcome(outcome)
             }, openPage: {
@@ -64,6 +67,9 @@ struct BrowserEntryCardBody: View {
 private struct BrowserEntrySheet: View {
     let entry: RichCard.BrowserEntry
     let host: String
+    var decision: String? = nil
+    var profile: String? = nil
+    var session: String? = nil
     let onOutcome: (BrowserEntryOutcome) -> Void
     let openPage: () -> Void
     @State private var text = ""
@@ -141,7 +147,7 @@ private struct BrowserEntrySheet: View {
         errorText = nil
         defer { sending = false }
         do {
-            try await api.browserFill(entry, text: text)
+            try await api.browserFill(entry, text: text, decision: decision, profile: profile, session: session)
             text = ""
             onOutcome(.entered)
         } catch {

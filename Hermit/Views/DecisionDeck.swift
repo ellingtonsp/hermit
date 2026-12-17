@@ -10,7 +10,7 @@ struct DeckCard: Hashable, Identifiable {
     /// The whole card, from the Mac, for a card in a chat the app hasn't loaded.
     var card: RichCard? = nil
 
-    var id: String { "\(profile)/\(message)" }
+    var id: String { "\(profile)/\(session ?? "")/\(message)" }
     static func == (a: DeckCard, b: DeckCard) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
@@ -157,13 +157,7 @@ struct DecisionDeck: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open in \(bot(card)?.name ?? "its chat")")
                 // Any card can go: not relevant, nothing to do.
-                Button { dismiss(card) } label: {
-                    Image(systemName: "xmark").font(.system(size: scaled(11), weight: .bold)).foregroundStyle(Theme.secondary)
-                        .frame(width: 26, height: 26).background(Theme.fill, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 6)
-                .accessibilityLabel("Dismiss: not needed")
+                RequestDismissButton { dismiss(card) }
             }
             if let bot = bot(card), let shown = fullCard(card, in: store.chat(for: bot)) ?? card.card, MailNote.about(shown) != nil {
                 // A notice that someone wrote: the email itself, and the reply ready to send.

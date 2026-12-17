@@ -79,27 +79,31 @@ struct DecisionChoiceButton: View {
     }
 }
 
-/// Dismissal changes the request everywhere, so it is a named, confirmed action rather than a close icon.
+/// Direct dismissal, with an optional confirmation shared by every decision surface.
 struct RequestDismissButton: View {
     let dismiss: () -> Void
+    @AppStorage(Decisions.confirmDismissalKey) private var confirmDismissal = true
     @State private var confirming = false
 
     var body: some View {
-        Menu {
-            Button("Mark as not needed", systemImage: "minus.circle", role: .destructive) { confirming = true }
+        Button {
+            Haptics.tap()
+            if confirmDismissal { confirming = true } else { dismiss() }
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "xmark")
                 .font(.system(size: scaled(16), weight: .semibold))
                 .foregroundStyle(Theme.secondary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Request options")
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dismiss: not needed")
+        .help("Mark as not needed")
         .confirmationDialog("Mark this request as not needed?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Mark as not needed", role: .destructive) { Haptics.tap(); dismiss() }
+            Button("Mark as not needed", role: .destructive) { dismiss() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("It will leave Waiting on You.")
+            Text("It will leave Waiting on You on all your devices.")
         }
     }
 }

@@ -46,9 +46,12 @@ extension HermesAPI {
     }
 
     /// Types a card's entry into a tab on the card's site, and nowhere else.
-    func browserFill(_ entry: RichCard.BrowserEntry, text: String) async throws {
+    func browserFill(_ entry: RichCard.BrowserEntry, text: String, decision: String? = nil, profile: String? = nil, session: String? = nil) async throws {
         var fields: [String: any Sendable] = ["site": entry.site, "text": text, "enter": entry.enter == true,
                                               "secret": entry.secret == true]
+        if let decision { fields["decision"] = decision }
+        if let profile { fields["profile"] = profile }
+        if let session { fields["session"] = session }
         if let field = entry.field { fields["field"] = field }
         // Which field it's for, by its label, when the card doesn't name the field itself.
         if let label = entry.label { fields["label"] = label }

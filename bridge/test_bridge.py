@@ -50,6 +50,15 @@ class InviteTests(unittest.TestCase):
         self.gog = patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_stale_durable_invitation_cannot_send(self):
+        home = bridge.INVITES_SENT.parent
+        store = bridge.DecisionStore(home)
+        old = store.publish("s", {"id": "meeting", "app": "Calendar", "title": "Call", "event": {"title": "Call"}})
+        store.publish("s", {"id": "meeting", "app": "Calendar", "title": "Moved call", "event": {"title": "Moved call"}})
+        with mock.patch.object(bridge, "homes", return_value={"bot": home}), self.assertRaisesRegex(ValueError, "changed"):
+            bridge.send_invite(self.invite(profile="bot", session="s", decision=old["decision"]["token"]))
+        self.gog.assert_not_called()
+
     def invite(self, **changes):
         return {"id": "s1:9", "account": "me@example.com", "title": "Catch up", "start": "2026-12-01T10:00:00-08:00",
                 "guests": ["sam@example.com", "pat@example.com", "sam@example.com"], **changes}
@@ -120,6 +129,27 @@ class MailTests(unittest.TestCase):
         patcher = mock.patch.object(bridge, "run_gog", return_value=finished())
         self.gog = patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_durable_mail_rejects_stale_revision_before_sending(self):
+        home = self.sent.parent
+        store = bridge.DecisionStore(home)
+        old = store.publish("s", {"id": "draft", "app": "Mail", "title": "Old draft", "body": "Old"})
+        store.publish("s", {"id": "draft", "app": "Mail", "title": "New draft", "body": "New"})
+        fields = draft(profile="bot", session="s", decision=old["decision"]["token"])
+        with mock.patch.object(bridge, "homes", return_value={"bot": home}), self.assertRaisesRegex(ValueError, "changed"):
+            bridge.send_mail(fields)
+        self.gog.assert_not_called()
+
+    def test_durable_mail_records_result_and_retry_does_not_resend(self):
+        home = self.sent.parent
+        store = bridge.DecisionStore(home)
+        card = store.publish("s", {"id": "draft", "app": "Mail", "title": "Draft", "body": "Hi"})
+        fields = draft(profile="bot", session="s", decision=card["decision"]["token"])
+        with mock.patch.object(bridge, "homes", return_value={"bot": home}):
+            bridge.send_mail(fields)
+            self.assertTrue(bridge.send_mail(fields)["repeat"])
+        self.assertEqual(self.gog.call_count, 1)
+        self.assertEqual(store.get("s", card["decision"]["token"])["state"], "answered")
 
     def arguments(self):
         return self.gog.call_args.args[0]
@@ -1092,8 +1122,16 @@ class ConnectionTests(ProjectTests):
         opened = []
         real = sqlite3.connect
 
+        class TrackedConnection(sqlite3.Connection):
+            was_closed = False
+
+            def close(self):
+                self.was_closed = True
+                super().close()
+
         def tracked(*args, **kwargs):
-            connection = mock.MagicMock(wraps=real(*args, **kwargs))
+            # A real connection preserves row_factory assignments used by the decision registry.
+            connection = real(*args, **kwargs, factory=TrackedConnection)
             opened.append(connection)
             return connection
         self.subject_card("Birch deal", "Book it?", actions=[{"label": "Book", "message": "Book it"}])
@@ -1101,7 +1139,7 @@ class ConnectionTests(ProjectTests):
             bridge.projects_view()
             bridge.subject_view("Birch deal")
         self.assertTrue(opened)
-        self.assertTrue(all(c.close.called for c in opened))
+        self.assertTrue(all(c.was_closed for c in opened))
 
 
 class BackfillTests(SubjectTests):
@@ -1459,9 +1497,11 @@ class SoloTapTests(unittest.TestCase):
         self.addCleanup(bridge.solo_jobs.clear)
         # A run sets its status before it writes its log line, so let every run finish before the folder goes.
         runs, original = [], bridge.run_solo
+        self.run_threads = {}
 
         def run_solo(*args, **kwargs):
             runs.append(threading.current_thread())
+            self.run_threads[args[0]["id"]] = threading.current_thread()
             original(*args, **kwargs)
         patcher = mock.patch.object(bridge, "run_solo", run_solo)
         patcher.start()
@@ -1485,6 +1525,11 @@ class SoloTapTests(unittest.TestCase):
         deadline = time.time() + 5
         while time.time() < deadline:
             if all(bridge.solo_jobs[i]["status"] in status for i in ids):
+                for ident in ids:
+                    if bridge.solo_jobs[ident]["status"] in ("done", "failed"):
+                        worker = self.run_threads[ident]
+                        worker.join(max(0, deadline - time.time()))
+                        self.assertFalse(worker.is_alive(), "solo worker didn't finish its bookkeeping")
                 return
             time.sleep(0.01)
         self.fail("solo runs didn't settle")
@@ -3044,6 +3089,72 @@ class FreshCardTests(unittest.TestCase):
         self.assertEqual([n["title"] for n in needs], ["Reply to Ann?"])
 
 
+    def test_dismissed_compacted_copy_stays_closed_after_second_compaction(self):
+        now = time.time()
+        rows = [("tool", "hermes_card", self.CARD, now - age) for age in (900, 600, 300)]
+        self.assertEqual(self.needs(rows, closed={"2"}), [])
+
+    def test_information_replacement_supersedes_the_old_question(self):
+        now = time.time()
+        old = {**json.loads(self.CARD)["card"], "id": "server"}
+        new = {**old, "info": True, "title": "No longer needed"}
+        self.assertEqual(self.needs([("tool", "hermes_card", json.dumps({"card": old}), now - 90),
+                                    ("tool", "hermes_card", json.dumps({"card": new}), now - 30)]), [])
+
+
+class DurableInboxTests(InboxTests):
+    def publish(self, **changes):
+        return bridge.DecisionStore(self.home).publish("s1", {
+            "app": "Question", "title": "Which server?", "id": "server",
+            "actions": [{"label": "A", "message": "Use A"}], **changes})
+
+    def test_pending_decision_survives_without_any_transcript_rows(self):
+        card = self.publish()
+        need = self.state()["needs"][0]
+        self.assertEqual(need["card"], card["decision"]["token"])
+        self.assertEqual(need["full"], card)
+        self.db.close()
+        (self.home / "state.db").unlink()
+        self.assertEqual(bridge.session_counts(self.home, "s1", 0)[1][0]["card"], need["card"])
+
+    def test_project_cards_do_not_depend_on_transcript_rows(self):
+        card = self.publish(subject="Launch")
+        self.db.close()
+        (self.home / "state.db").unlink()
+        found = list(bridge.recent_cards(0))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0][2], card["decision"]["token"])
+        self.assertEqual(found[0][3]["subject"], "Launch")
+
+    def test_compacted_rows_use_one_token_and_closed_state_survives(self):
+        card = self.publish()
+        self.add("tool", json.dumps({"card": card}), tool="hermes_card")
+        self.add("tool", json.dumps({"card": card}), tool="hermes_card")
+        self.assertEqual(len(self.state()["needs"]), 1)
+        bridge.inbox_close("family", "s1", card["decision"]["token"], "dismissed")
+        self.add("tool", json.dumps({"card": card}), tool="hermes_card")
+        self.assertEqual(self.state()["needs"], [])
+        answers = bridge.card_answers("family", "s1")
+        self.assertEqual(answers[card["decision"]["token"]], "Not needed")
+        self.assertEqual(answers["3"], "Not needed")
+
+    def test_same_generic_reply_does_not_answer_a_durable_question(self):
+        card = self.publish()
+        self.add("tool", json.dumps({"card": card}), tool="hermes_card")
+        self.add("user", "Use A")
+        self.assertEqual(len(self.state()["needs"]), 1)
+
+    def test_information_update_and_stale_close_cannot_change_new_revision(self):
+        old = self.publish()
+        current = self.publish(title="Updated question")
+        with self.assertRaises(ValueError):
+            bridge.inbox_close("family", "s1", old["decision"]["token"], "dismissed")
+        self.assertEqual(self.state()["needs"][0]["card"], current["decision"]["token"])
+        self.publish(info=True)
+        self.assertEqual(self.state()["needs"], [])
+
+
+
 class PresenceTests(unittest.TestCase):
     def setUp(self):
         self.addCleanup(bridge.presence.clear)
@@ -4595,6 +4706,7 @@ class SignalsTests(unittest.TestCase):
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
                         mock.patch.object(bridge, "SIGNALS_STATE", self.root / "state" / "signals.json"),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
+                        mock.patch.object(bridge, "TIDINGS_EVALS", self.root / "state" / "tidings-evals.jsonl"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
                         mock.patch.object(bridge, "TIDINGS_RUNS", self.root / "state" / "tidings-runs"),
                         mock.patch.object(bridge, "ensure_tidings", lambda: None),
@@ -6583,6 +6695,31 @@ class BrowserHealthTests(unittest.TestCase):
 
 
 class BotBrowserTests(unittest.TestCase):
+    def test_durable_entry_rejects_stale_card_and_never_stores_typed_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = pathlib.Path(folder)
+            store = bridge.DecisionStore(home)
+            old = store.publish("s", {"id": "entry", "app": "Browser", "title": "Enter code",
+                                      "browser": {"site": "https://example.com"}})
+            new = store.publish("s", {"id": "entry", "app": "Browser", "title": "Enter new code",
+                                      "browser": {"site": "https://example.com"}})
+            view = mock.Mock()
+            fields = {"profile": "bot", "session": "s", "decision": old["decision"]["token"],
+                      "site": "https://example.com", "text": "synthetic-secret-123"}
+            with mock.patch.object(bridge, "homes", return_value={"bot": home}), \
+                    mock.patch.object(bridge, "site_tab", return_value={"id": "tab"}), \
+                    mock.patch.object(bridge, "browser_view", return_value=view):
+                with self.assertRaises(bridge.BrowserError):
+                    bridge.browser_fill(fields)
+                view.fill.assert_not_called()
+                fields["decision"] = new["decision"]["token"]
+                bridge.browser_fill(fields)
+                self.assertEqual(view.fill.call_count, 1)
+                with self.assertRaises(bridge.BrowserError):
+                    bridge.browser_fill(fields)
+            self.assertNotIn(b"synthetic-secret-123", store.path.read_bytes())
+
+
     def view(self):
         """A live view with no browser behind it, recording what it would send."""
         view = object.__new__(bridge.BrowserView)

@@ -172,13 +172,15 @@ tracks progress: when the job is done it disappears, and anything that needs you
 
 ### Waiting on you
 
-A card that asks something, such as a question, an approval-style choice or a draft, waits until you answer
-it, dismiss it, or it's a week old. Messages after it, such as a routine's report, don't count as answers.
+A card that asks something, such as a question, an approval-style choice or a draft, is a durable decision.
+It stays available until answered, dismissed or superseded, even when Hermes compacts the conversation.
+Older cards retain their seven-day waiting policy. Messages after a decision do not count as answers.
 An information card never waits, whatever buttons it has: they're offers.
 Open decisions sit in a tray just above the composer, so you can answer from there wherever the card is in
 the chat. Tap the title to jump to the card, the chevron to collapse its choices, and "1 of 2" to see the
 next one. Long choices open under **Choose an option**, in a readable list. Drafts show **Review**,
-which jumps to the card. The request's **…** menu offers **Mark as not needed**, with confirmation.
+which jumps to the card. Tap **×**, then **Mark as not needed** to dismiss the request. In **Settings → Cards**, turn off
+**Confirm before dismissing** for one-tap dismissal on this device. Confirmation is on by default.
 
 When none of a card's choices is right, a question card has **Something else** under its options, and a
 card with buttons has a speech-bubble button beside them (**Chat about this**). Either one quotes the card above the composer,
@@ -187,7 +189,7 @@ opens the card's chat with the card quoted.
 
 **Waiting on You**, beside the search field on Home, lists every bot's waiting cards in one view. A choice
 is answered right there and the bot carries on in its own chat, tapping a card opens its chat at that card,
-and **… → Mark as not needed** clears one after confirmation, including a card too far back for the view to show. Home, the tray and this view use
+and **×** clears one after confirmation (unless disabled in Settings), including a card too far back for the view to show. Home, the tray and this view use
 the same rule, and the Mac keeps the answered and dismissed cards, so every device agrees.
 
 ### Clearing cards fast
@@ -267,7 +269,7 @@ everywhere.
 **Working through a deck:** taps on project and area pages never wait. A card from a loaded chat goes the way
 the inbox sends it (apart in a helper, or queued or steering while the bot is busy); one from a routine's chat runs
 as a card helper. The card leaves, and a strip under the deck shows each one: working, done, sent, or **Needs you**
-with **Finish**, which opens the card. The **×** on any deck card dismisses it as not needed, everywhere. A helper that ends needing you, or fails, sends a notification. What you
+with **Finish**, which opens the card. The **×** on any deck card dismisses it as not needed, everywhere, using the same confirmation setting. A helper that ends needing you, or fails, sends a notification. What you
 chose is kept on the Mac, so the card shows it answered in its own chat too.
 
 **Mail notices, ready to act on:** in the deck, a card that only says someone wrote ("Dana Reyes wrote back")
@@ -964,7 +966,15 @@ anything runs. `show: true` on a calling button puts what the connector returned
 
 A card with an `id`, such as `deploy-142`, can be updated: another card with the same `id` in that chat takes the
 earlier one's place, so a deploy card goes from Running to Passed where it sits instead of piling up new cards.
-Send the whole new state each time.
+Send the whole new state each time. Identical repeats reuse the existing revision. For a new occurrence
+of a request that was already closed, use a new ID.
+
+Bots can use **`hermit_decision`** to list outstanding decisions, retrieve their full saved cards, clear one
+with a reason, or supersede it with another open decision. These operations never perform the proposed
+action. A short inventory survives context compaction; card actions resolve against saved revisions.
+Dismissed or replaced versions cannot be accepted again. If an action's outcome is uncertain, check what
+happened before creating a new request. See [Durable decisions](docs/DECISION-CARDS.md) for storage and
+compatibility details. This requires the updated app and plugin 0.75.20.
 
 ### A pinned status line: `hermit_status`
 
@@ -1324,6 +1334,7 @@ scripts/preflight.sh --quick          # same, without the iOS build
 | `scripts/check-secrets.sh` | Preflight, pre-push, CI | Credential files and secret-shaped text in tracked files |
 | `plugin/hermes-cards/test_cards.py` | Preflight, pre-push, CI | Card rules |
 | `scripts/check-plugin-scan.sh` | Preflight, publishing | Hermes's install scan over the plugin as published, which would block updates on a "caution" |
+| `bridge/test_decisions.py` | Preflight, pre-push, CI | Durable identity, revisions, claims, lifecycle and profile/session isolation |
 | `bridge/test_bridge.py` | Preflight, pre-push, CI | Mail, invitations, chat and inbox summaries and speech, inbox and waiting cards, Live Activities, pushes, connectors, search, calls, growth, helpers, updates, pairing, status bars, mini apps, bot files and Tidings |
 | `HermitTests/` through `scripts/run-ios-tests.sh` | Preflight, CI | App build, card rules, invitation cards, hidden message text, message rendering, Markdown documents, link names, streaming pace, when a summary is due, push environment |
 

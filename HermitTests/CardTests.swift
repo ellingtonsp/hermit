@@ -305,6 +305,63 @@ final class SummaryCacheTests: XCTestCase {
     }
 }
 
+final class DurableDecisionTests: XCTestCase {
+    private func card(_ revision: Int) -> RichCard {
+        RichCard(app: "Question", title: "Which server?", actions: [.init(label: "A", message: "Use A")],
+                 id: "server", decision: .init(token: "decision:server:\(revision)", revision: revision, state: "open"))
+    }
+
+    func testCompactionCopiesKeepTheSameIdentity() {
+        XCTAssertEqual(ChatLine(id: "10", kind: .card(card(1))).id,
+                       ChatLine(id: "99", kind: .card(card(1))).id)
+    }
+
+    func testRevisionsGetNewActionIdentityAndCannotRollBack() {
+        var lines = [ChatLine(id: "10", kind: .card(card(1)))]
+        XCTAssertTrue(ChatModel.update(card(2), in: &lines))
+        XCTAssertEqual(lines[0].id, "decision:server:2")
+        XCTAssertTrue(ChatModel.update(card(1), in: &lines))
+        XCTAssertEqual(lines[0].id, "decision:server:2")
+        XCTAssertTrue(ChatModel.update(RichCard(app: "Question", title: "Old copy", id: "server"), in: &lines))
+        XCTAssertEqual(lines[0].id, "decision:server:2")
+    }
+
+    func testLegacyUpdateUsesTheNewestTranscriptRow() {
+        var lines = [ChatLine(id: "10", kind: .card(RichCard(app: "Question", title: "Old", id: "server")))]
+        XCTAssertTrue(ChatModel.update(RichCard(app: "Question", title: "New", id: "server"), in: &lines, sourceID: "20"))
+        XCTAssertEqual(lines[0].id, "20")
+    }
+
+    func testPersistedTerminalAndInFlightStateLocksTheCard() {
+        for state in ["answered", "dismissed", "superseded", "expired", "working", "uncertain"] {
+            var full = card(1)
+            full.decision = .init(token: "decision:server:1", revision: 1, state: state)
+            XCTAssertNotNil(full.decisionAnswer)
+        }
+        XCTAssertNil(card(1).decisionAnswer)
+    }
+
+    func testSearchRowNavigatesToCurrentDurableRevision() throws {
+        let payload = try JSONEncoder().encode(card(1))
+        let body = "{\"card\":" + String(decoding: payload, as: UTF8.self) + "}"
+        let data = try JSONSerialization.data(withJSONObject: ["id": 10, "role": "tool", "content": body])
+        let row = try JSONDecoder().decode(TranscriptMessage.self, from: data)
+        let lines = [ChatLine(id: "20", kind: .card(card(2)))]
+        XCTAssertEqual(ChatModel.renderedMessageID("10", rows: [row], lines: lines), "decision:server:2")
+        XCTAssertEqual(ChatModel.renderedMessageID("missing", rows: [row], lines: lines), "missing")
+    }
+
+    func testGenericAnswerDoesNotSettleDurableCards() {
+        let lines = [ChatLine(id: "10", kind: .card(card(1))), ChatLine(id: "11", kind: .user("Use A"))]
+        XCTAssertTrue(Decisions.answered(in: lines).isEmpty)
+    }
+
+    func testCardDecisionMarkerIsNotShown() {
+        let lines = ChatModel.userLines("Use A\n[Card decision: {\"token\":\"decision:server:1\",\"label\":\"A\"}]", id: "1")
+        XCTAssertEqual(lines.first?.kind, .user("Use A"))
+    }
+}
+
 final class DecisionsTests: XCTestCase {
     private let card = RichCard(app: "Question", title: "Push test", actions: [
         .init(label: "Worked", style: "option", message: "Push worked"),
