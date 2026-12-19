@@ -89,6 +89,8 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
         private var seekingUntil: CFTimeInterval = 0
         /// When the rows last changed, as opposed to one of them growing.
         private var rowsChanged: CFTimeInterval = 0
+        private var arrivalIDs = Set<String>()
+        private var arrivalUntil: CFTimeInterval = 0
         private var lastHeight: CGFloat = 0
         private var lastViewport: CGFloat = 0
         private var measuring = 0
@@ -106,6 +108,7 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
 
         /// Every chat opened added one of these, and none were ever taken away.
         func detach() {
+            view?.motion.stop()
             if let iconObserver { NotificationCenter.default.removeObserver(iconObserver) }
             iconObserver = nil
             if let mediaObserver { NotificationCenter.default.removeObserver(mediaObserver) }
@@ -335,8 +338,18 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
             let current = dataSource.snapshot()
             let isFirst = current.numberOfItems == 0
             let topChanged = topKey != parent.topKey
-            let order = lineIDs == current.itemIdentifiers.compactMap { item -> String? in
+            let previousIDs = current.itemIdentifiers.compactMap { item -> String? in
                 if case .line(let id) = item { id } else { nil }
+            }
+            let order = lineIDs == previousIDs
+            // Only new messages at the end enter with motion. Opening a chat, loading older history,
+            // changing an existing card, and reading away from the end must retain their position.
+            let arriving = !isFirst && following && !view.isTracking && !view.isDecelerating
+                && lineIDs.count > previousIDs.count && lineIDs.starts(with: previousIDs)
+            if arriving {
+                if CACurrentMediaTime() >= arrivalUntil { arrivalIDs.removeAll() }
+                arrivalIDs.formUnion(lineIDs.dropFirst(previousIDs.count))
+                arrivalUntil = CACurrentMediaTime() + 0.45
             }
             let changed = lineIDs.filter { byID[$0] != nil && byID[$0] != fresh[$0] }
             let widthChanged = measuredWidth != parent.width
@@ -377,6 +390,8 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
         private func pin(animated: Bool) {
             guard let view, !view.isTracking, !view.isDecelerating else { return }
             let end = max(-view.contentInset.top, view.contentSize.height + view.contentInset.bottom - view.bounds.height)
+            if animated { view.motion.follow(to: end); return }
+            view.motion.stop()
             guard abs(view.contentOffset.y - end) > 0.5 else { return }
             view.setContentOffset(CGPoint(x: 0, y: end), animated: animated)
         }
@@ -386,9 +401,7 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
             guard let view, !view.isTracking, !view.isDecelerating else { return }
             let end = max(-view.contentInset.top, view.contentSize.height + view.contentInset.bottom - view.bounds.height)
             guard abs(view.contentOffset.y - end) > 0.5 else { return }
-            UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]) {
-                view.contentOffset = CGPoint(x: 0, y: end)
-            }
+            view.motion.follow(to: end)
         }
 
         /// Keeps the newest text in view as it grows, unless you've scrolled away.
@@ -397,12 +410,13 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
             let height = view.contentSize.height
             let viewport = view.bounds.height
             guard height != lastHeight || viewport != lastViewport else { return }
-            // A reply growing by a line glides up to make room. Anything bigger, such as a chat opening or
-            // the keyboard coming up, still lands at once.
+            // New tail rows and growing replies share one retargetable movement. Opening history and
+            // changes to the viewport still settle immediately.
             let grew = height - lastHeight
             // Not just after the rows themselves changed, when the list should simply be where it belongs.
-            let glides = lastHeight > 1 && viewport == lastViewport && grew > 0 && grew < 90
-                && CACurrentMediaTime() - rowsChanged > 0.5
+            let arriving = CACurrentMediaTime() < arrivalUntil
+            let glides = lastHeight > 1 && viewport == lastViewport && grew > 0
+                && (arriving || CACurrentMediaTime() - rowsChanged > 0.5)
             lastHeight = height
             lastViewport = viewport
             if height > 1 { ScrollMeter.shared.shown() }
@@ -411,11 +425,35 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             // A finger always wins over an animated move to the end.
+            view?.motion.stop()
+            arrivalIDs.removeAll()
+            arrivalUntil = 0
             scrollView.setContentOffset(scrollView.contentOffset, animated: false)
+        }
+
+        func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,
+                            forItemAt indexPath: IndexPath) {
+            guard let item = dataSource?.itemIdentifier(for: indexPath), case .line(let id) = item,
+                  arrivalIDs.remove(id) != nil, CACurrentMediaTime() < arrivalUntil,
+                  !UIAccessibility.isReduceMotionEnabled else { return }
+            cell.contentView.alpha = 0
+            cell.contentView.transform = CGAffineTransform(translationX: 0, y: 10)
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                cell.contentView.alpha = 1
+                cell.contentView.transform = .identity
+            }
+        }
+
+        func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell,
+                            forItemAt indexPath: IndexPath) {
+            cell.contentView.layer.removeAllAnimations()
+            cell.contentView.alpha = 1
+            cell.contentView.transform = .identity
         }
 
         private func reveal(_ id: String) {
             guard let view, let path = dataSource?.indexPath(for: .line(id)) else { return }
+            view.motion.stop()
             following = false
             parent.onFollowing(false)
             // Leaving the end, the first scroll is still near it, which would turn following back on and
@@ -461,6 +499,7 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
 
 final class PinnedCollectionView: UICollectionView {
     var afterLayout: (() -> Void)?
+    lazy var motion = TranscriptMotion(view: self)
 
     /// None, whatever the screen says. The chat screen already gives this list its insets, and a row
     /// drawn by SwiftUI adds any safe area it overlaps to its own height. Rows grew by the status bar's
@@ -476,24 +515,22 @@ final class PinnedCollectionView: UICollectionView {
     /// grows by a few hundred points: the list jumped to its end while the row was still stretching, so
     /// for a third of a second the reply was drawn under the message above it.
     func land() {
-        guard !landing, UIView.areAnimationsEnabled else { return }
         landing = true
-        UIView.setAnimationsEnabled(false)
-        // The pass that moves the rows ends this. If none comes, it still ends.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.landed() }
-    }
-
-    private func landed() {
-        guard landing else { return }
-        landing = false
-        UIView.setAnimationsEnabled(true)
     }
 
     override func layoutSubviews() {
-        let wasLanding = landing
-        super.layoutSubviews()
+        if landing {
+            landing = false
+            UIView.performWithoutAnimation { super.layoutSubviews() }
+        } else {
+            super.layoutSubviews()
+        }
         afterLayout?()
-        if wasLanding { landed() }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { motion.stop() }
     }
 }
 
