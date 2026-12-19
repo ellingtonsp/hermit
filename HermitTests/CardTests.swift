@@ -1318,3 +1318,27 @@ final class CallAddressTests: XCTestCase {
         XCTAssertEqual(asked, 1)
     }
 }
+
+final class SilentReplyTests: XCTestCase {
+    private func rows(_ json: String) -> [TranscriptMessage] {
+        try! JSONDecoder().decode([TranscriptMessage].self, from: Data(json.utf8))
+    }
+
+    /// A bot's [SILENT] showed in the chat and as the inbox's newest line, though Hermes never sent it.
+    func testASilentReplyNeverShows() {
+        let lines = ChatModel.buildLines(rows(#"""
+        [{"id": "1", "role": "assistant", "tool_calls": [], "content": "Here you go."},
+         {"id": "2", "role": "assistant", "tool_calls": [], "content": "[SILENT]"},
+         {"id": "3", "role": "assistant", "tool_calls": [], "content": " NO_REPLY "},
+         {"id": "4", "role": "assistant", "tool_calls": [], "content": "Kept quiet", "display_kind": "hidden"}]
+        """#))
+        XCTAssertEqual(lines.compactMap { if case .assistant(let text) = $0.kind { text } else { nil } }, ["Here you go."])
+    }
+
+    func testWordsAfterTheTokenStillShow() {
+        let lines = ChatModel.buildLines(rows(#"[{"id": "1", "role": "assistant", "tool_calls": [], "content": "[SILENT] but with words"}]"#))
+        XCTAssertEqual(lines.compactMap { if case .assistant(let text) = $0.kind { text } else { nil } }, ["[SILENT] but with words"])
+        XCTAssertTrue(ChatModel.isSilentReply("[SILENT]", kind: nil))
+        XCTAssertFalse(ChatModel.isSilentReply("Done.", kind: nil))
+    }
+}

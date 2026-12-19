@@ -1425,7 +1425,9 @@ final class ChatModel {
         // In the same breath as the turn ending. A call watches for a turn that stopped with no reply, and told
         // while the reload below was still fetching, it said the work had failed just before saying the result.
         // A picture comes back written into the run's text as data, megabytes of it, which is nothing to
-        // read out or preview. The reload below shows the reply as it was stored.
+        // read out or preview. The reload below shows the reply as it was stored. A reply the bot kept silent
+        // still ends the turn for a call, but it isn't previewed.
+        let reply = finalText.flatMap { Self.isSilentReply($0, kind: nil) ? nil : $0 }
         let said = finalText.map { MessageMedia.plain($0) }
         if let said, !said.isEmpty { onReply?(said) }
         if isVisible { LiveActivities.chatSeen(session: bot.sessionId) }
@@ -1434,9 +1436,9 @@ final class ChatModel {
         // Normally cleared inside the reload, with the finished reply. This is for a reload that failed.
         endsStream = false
         streamingText = ""
-        if let finalText, !finalText.isEmpty {
+        if let reply, !reply.isEmpty {
             // A reply that was a picture and nothing else still gets a few words in the inbox.
-            store?.updateSummary(bot, preview: MessageMedia.preview(finalText), date: .now, read: isVisible, fromBot: true)
+            store?.updateSummary(bot, preview: MessageMedia.preview(reply), date: .now, read: isVisible, fromBot: true)
             if isVisible { Haptics.success() }
         }
         sendNextQueued(api: api)
@@ -1681,7 +1683,9 @@ final class ChatModel {
                 continue
             case "assistant":
                 // The agent's note comes first, so it reads "I'm asking Family", then the handoff.
-                if !text.isEmpty {
+                // A reply the bot kept silent is stored only to keep the turns in order: Hermes never
+                // delivers it, and the Mac marks it hidden. It showed as "[SILENT]" in the chat and the inbox.
+                if !text.isEmpty && !isSilentReply(text, kind: message.displayKind) {
                     lines += timeLine(message, after: &lastDate)
                     lines.append(ChatLine(id: message.id, kind: .assistant(text)))
                 }
@@ -1759,6 +1763,13 @@ final class ChatModel {
         guard let data = arguments?.data(using: .utf8),
               let call = try? JSONDecoder().decode(AgentMessage.self, from: data), let target = call.target else { return nil }
         return BotHandoff(handle: target, text: call.message ?? "", incoming: false)
+    }
+
+    /// The tokens a bot answers with to stay quiet, as Hermes and the Mac bridge list them.
+    nonisolated static let silenceTokens: Set<String> = ["[SILENT]", "NO_REPLY", "NO_REPLY.", "[NO_REPLY]"]
+
+    nonisolated static func isSilentReply(_ text: String, kind: String?) -> Bool {
+        kind == "hidden" || silenceTokens.contains(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// Routine output and system prompts are for the agent. The person sees the agent's reply.
