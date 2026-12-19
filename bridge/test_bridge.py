@@ -6483,6 +6483,9 @@ class HermesProxyTests(unittest.TestCase):
         rows = json.loads(body)["data"]
         self.assertEqual(status, 200)
         self.assertEqual([row.get("display_kind") for row in rows], ["hidden", None, None, None, "hidden", None])
+        # Their text is emptied too, so an app build that ignores the mark still shows nothing. The rows stay.
+        self.assertEqual([row["content"] for row in rows], ["", "[SILENT] but with words after it", "NO_REPLY",
+                                                            "NO_REPLY", "", "Here you go."])
         # Everything else about the page and its rows is as Hermes sent it.
         self.assertEqual(json.loads(body)["next"], "c2")
         self.assertEqual(rows[1], {"role": "assistant", "content": "[SILENT] but with words after it"})

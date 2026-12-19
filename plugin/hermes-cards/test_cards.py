@@ -608,7 +608,8 @@ class CardTests(unittest.TestCase):
         self.assertIn(cards.MEDIA_GUIDE, both)
         # A person's own message gets the phone guide, never this one.
         self.assertNotIn(cards.ROUTINE_GUIDE, self.routine_turn("Hi" + cards.APP_MARKER)["context"])
-        for rule in ("info: true", "Never send", "one sentence", "no card", "Never invent a question"):
+        for rule in ("info: true", "Never send", "one sentence", "no card", "Never invent a question",
+                     "CARD line", "reply exactly [SILENT]"):
             self.assertIn(rule, cards.ROUTINE_GUIDE)
 
     def test_the_morning_brief_is_still_posted_as_written(self):
