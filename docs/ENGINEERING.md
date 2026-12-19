@@ -799,13 +799,16 @@ guard. `HermitNotifications` is Swift 6, and `HermitShare` is Swift 5.
 - New words fade in without any per-word timer. `StreamEdge` is a `TextRenderer` that draws the last
   eighteen letters of the growing block faint, so a letter brightens because more arrived after it. When
   the words stop for a moment, `settled` animates the faint end to full.
-- The list glides to the end when a reply grows by a line (`glide` in `ChatTranscript`). Anything bigger
-  still lands at once. Snapping a line at a time made the whole screen judder.
+- The list follows growing replies and newly appended messages with one display-linked, critically
+  damped motion (`TranscriptMotion`). New heights retarget it without resetting velocity, including
+  large cards. Newly appended visible rows fade and lift over 0.25 seconds. History loads and search
+  jumps do not use arrival motion; dragging cancels following motion and Reduce Motion skips it.
+  Large live-row sizing suppresses animation only inside that list's layout pass, never globally.
 - When the turn ends, the finished reply takes the streamed one's place in a single step: `load` clears
   `streamingText` in the same statement that sets the new lines (`endsStream`). A moment apart, the list
   held both, jumped to fit them, went blank for a frame, then slid back. The streaming text's blocks are
   thirteen points apart to match the finished message exactly, so nothing moves at the swap, and the list
-  doesn't glide for half a second after its rows change.
+  avoids growth-only glides for half a second after its rows change (new tail arrivals are explicit).
 - What a bot is doing away from this chat (`awayActivity`) floats above the composer and is not a row in
   the list. The Mac reports a bot as working for a little while after a turn, and the bot may tidy its
   memory then, so as a row it appeared the moment a reply landed, pushed the reply up, and let it drop

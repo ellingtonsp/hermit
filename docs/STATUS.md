@@ -1,6 +1,17 @@
 # Status
 
-Last updated 2026-12-14, while preparing build 49. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-18. Update this when something is confirmed, breaks, or the plan changes.
+
+## Chat motion (2026-12-18)
+
+- Appended messages fade and lift into the transcript. A display-linked spring follows growing
+  replies and large cards without restarting its velocity for each update. Dragging cancels it;
+  Reduce Motion bypasses arrival and scroll animation. Large-row sizing no longer disables UIKit
+  animation globally.
+- All 461 iOS tests passed, including five motion regressions. Synthetic simulator recording and
+  screenshots checked arrival, streaming completion, scroll-back, return to latest, and sending with
+  the keyboard raised. No real bot was contacted. Phone frame-time measurements and comparison with
+  the reference app remain unverified; simulator capture is not a refresh-rate benchmark.
 
 ## Durable decisions (2026-12-16, local branch)
 
