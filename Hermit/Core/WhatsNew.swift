@@ -219,6 +219,10 @@ enum WhatsNew {
             Item(symbol: "network", tint: .blue, title: "Dashboard sign-in on your private network",
                  text: "Connect to an HTTP dashboard with your approval, including its setup chat and returned server address."),
         ]),
+        Release(build: 51, items: [
+            Item(symbol: "bell.slash.fill", tint: .indigo, title: "Quiet replies stay quiet",
+                 text: "When a bot has nothing to say after a scheduled job, nothing shows in the chat or the inbox."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"
