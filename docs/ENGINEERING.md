@@ -829,6 +829,20 @@ guard. `HermitNotifications` is Swift 6, and `HermitShare` is Swift 5.
   has to give the same blocks as parsing the whole reply, which `StreamingTests` checks by feeding replies
   a few letters at a time.
 
+## Presses and small motion
+
+- Buttons that draw their own label use `.buttonStyle(.pressable)`, which sinks them a little while held.
+  Small round ones pass a deeper scale, such as `.pressable(0.88)`. With Reduce Motion they dim instead.
+  Otherwise they never dim: glass drawn at part opacity loses its blur. Inbox rows light up
+  (`InboxRowStyle`) rather than shrink, since a shrinking row reads as a swipe starting.
+- `.motion(_:value:)` is `.animation(_:value:)` that is immediate with Reduce Motion. Prefer it for new work.
+- In the composer only the trailing controls animate, inside their own stack. Animating the whole row would
+  slide the words being typed as the field changes width.
+- The dot on the arrow back to the newest message comes from a turn ending while the list isn't following,
+  not from a new last row: a finished reply's row changes its ID when the chat reloads.
+- The inbox animates its order only when not searching, since results change with every letter.
+- The hermit and the hops are play and check `Whimsy.isOn`. Press feedback and badges are not, and stay on.
+
 ## Development performance timings
 
 Build 47 adds local `performance` entries to `voice.log` for chat cache, session resolution, message fetch,

@@ -636,21 +636,11 @@ struct ChatView: View {
                 .offset(y: -30)
         }
         .overlay(alignment: .top) {
-            if !following {
-                Button {
-                    Haptics.step()
-                    jumpToLatest()
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: scaled(15), weight: .semibold))
-                        .foregroundStyle(Theme.primary)
-                        .frame(width: 36, height: 36)
-                        .glass(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Scroll to latest")
-                .offset(y: -46)
+            LatestButton(chat: chat, following: following, accent: accent) {
+                Haptics.step()
+                jumpToLatest()
             }
+            .offset(y: -46)
         }
     }
 
@@ -665,7 +655,10 @@ struct ChatView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
         WaitingTray(chat: chat) { jump(to: $0) }
-        if !attachments.isEmpty { PendingAttachmentsRow(items: $attachments).padding(.horizontal, -Theme.gutter) }
+        if !attachments.isEmpty {
+            PendingAttachmentsRow(items: $attachments).padding(.horizontal, -Theme.gutter)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
         if let quote = replyingTo {
             ReplyingStrip(quote: quote) { withAnimation(.snappy) { replyingTo = nil } }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -704,15 +697,27 @@ struct ChatView: View {
                 addImage(image, name: "Pasted.jpg")
             }
             .padding(.vertical, 8)
-            trailingControls
+            // Send, Stop and the microphone trade places with a small pop. Only these move: animating the row
+            // would slide the words being typed.
+            HStack(spacing: 8) { trailingControls }
+                .motion(.snappy(duration: 0.22), value: controlsShown)
         }
         .padding(6)
         .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
+    private var hasDraft: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+    }
+
+    /// Everything that decides which of `trailingControls` show.
+    private var controlsShown: [Bool] {
+        [chat.isUploading || preparing > 0 || dictation.holdsSend, holdingDictate, hasDraft, chat.isRunning, dictation.isRecording]
+    }
+
     @ViewBuilder
     private var trailingControls: some View {
-        let hasDraft = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+        let hasDraft = hasDraft
         // After Stop, until the words are written out, so nothing is sent without them. Not for the tidy: Send
         // takes it along.
         if chat.isUploading || preparing > 0 || dictation.holdsSend {
@@ -840,8 +845,9 @@ struct ChatView: View {
                 .frame(width: 38, height: 38)
                 .background(background, in: Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable(0.88))
         .accessibilityLabel(label)
+        .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
     /// Steering needs the bot chat's live session, so elsewhere a message waits its turn.
@@ -922,9 +928,13 @@ struct ChatView: View {
         guard let data = image.jpegData(compressionQuality: 0.9) else { return }
         preparing += 1
         Task {
-            if let item = await PendingAttachment.prepare(data, name: name) { attachments.append(item) }
+            if let item = await PendingAttachment.prepare(data, name: name) { attach(item) }
             preparing -= 1
         }
+    }
+
+    private func attach(_ item: PendingAttachment) {
+        withAnimation(.snappy) { attachments.append(item) }
     }
 
     private func addFiles(_ urls: [URL]) {
@@ -932,7 +942,7 @@ struct ChatView: View {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             if let data = try? Data(contentsOf: url) {
-                attachments.append(PendingAttachment(name: url.lastPathComponent, data: data))
+                attach(PendingAttachment(name: url.lastPathComponent, data: data))
             }
         }
     }
@@ -942,7 +952,7 @@ struct ChatView: View {
         for item in items {
             if let data = try? await item.loadTransferable(type: Data.self),
                let attachment = await PendingAttachment.prepare(data) {
-                attachments.append(attachment)
+                attach(attachment)
             }
             preparing -= 1
         }
@@ -1044,7 +1054,51 @@ private struct WaitingTray: View {
     let jump: (String) -> Void
 
     var body: some View {
-        DecisionTray(cards: chat.waitingCards, chat: chat, jump: jump)
+        let cards = chat.waitingCards
+        DecisionTray(cards: cards, chat: chat, jump: jump)
+            // A card can come or go from anywhere: the bot, another device, a tap here.
+            .motion(.snappy, value: cards.map(\.id))
+    }
+}
+
+/// Back to the newest message, while you're reading further up. A dot in the bot's color says a reply finished
+/// down there since you left the end.
+private struct LatestButton: View {
+    let chat: ChatModel
+    let following: Bool
+    let accent: BotAccent
+    let jump: () -> Void
+    @State private var landed = false
+
+    var body: some View {
+        ZStack {
+            if !following {
+                Button(action: jump) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: scaled(15), weight: .semibold))
+                        .foregroundStyle(Theme.primary)
+                        .frame(width: 36, height: 36)
+                        .glass(Circle())
+                        .overlay(alignment: .topTrailing) {
+                            if landed {
+                                Circle().fill(accent.fill)
+                                    .frame(width: 11, height: 11)
+                                    .overlay(Circle().stroke(Theme.background, lineWidth: 2))
+                                    .transition(.scale.combined(with: .opacity))
+                            }
+                        }
+                }
+                .buttonStyle(.pressable(0.88))
+                .accessibilityLabel("Scroll to latest")
+                .accessibilityValue(landed ? "New reply" : "")
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .motion(.snappy(duration: 0.25), value: [following, landed])
+        .onChange(of: chat.isRunning) { was, running in
+            if was, !running, !following, chat.errorText == nil { landed = true }
+        }
+        .onChange(of: following) { _, now in if now { landed = false } }
     }
 }
 
@@ -1086,14 +1140,30 @@ private struct TranscriptTop: View {
             if !learnedSince.isEmpty { SinceLastLooked(events: learnedSince, dismiss: clear) }
             if chat.isLoading { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
             if chat.lines.isEmpty && !chat.isLoading && !chat.isRunning {
-                VStack(spacing: 14) {
-                    BotFace(bot: chat.bot, size: 72)
-                    Text("Ask \(chat.bot.name) anything").foregroundStyle(Theme.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 180)
+                EmptyChat(bot: chat.bot)
             }
         }
+    }
+}
+
+/// A chat with nothing in it yet. The bot hops as you arrive, and again when you tap it.
+private struct EmptyChat: View {
+    let bot: Bot
+    @State private var hops = 0
+
+    var body: some View {
+        VStack(spacing: 14) {
+            BotFace(bot: bot, size: 72)
+                .hop(on: hops)
+                .onTapGesture {
+                    Haptics.tap()
+                    hops += 1
+                }
+            Text("Ask \(bot.name) anything").foregroundStyle(Theme.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 180)
+        .onAppear { hops += 1 }
     }
 }
 
@@ -1342,6 +1412,7 @@ private struct ActivityLine: View {
 /// animates by itself. Before, the words were given a new gradient in a body that ran on every frame.
 private struct ShimmerText: View {
     let text: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var crossed = false
 
     var body: some View {
@@ -1361,6 +1432,7 @@ private struct ShimmerText: View {
                     }
             }
             .onAppear {
+                guard !reduceMotion else { return }
                 withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) { crossed = true }
             }
     }

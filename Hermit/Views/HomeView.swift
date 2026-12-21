@@ -713,7 +713,7 @@ struct HomeView: View {
                 Button { showSettings = true } label: {
                     InitialsBadge(name: store.userName, size: 46)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable(0.9))
                 .accessibilityLabel("Settings")
                 Spacer()
             }
@@ -793,7 +793,7 @@ struct HomeView: View {
                     .padding(.top, 60)
                     .inboxRow()
             }
-            if !flat, !entries.isEmpty, entries.allSatisfy({ $0.unread == 0 && $0.needs.isEmpty }) {
+            if !flat, Whimsy.isOn, !entries.isEmpty, entries.allSatisfy({ $0.unread == 0 && $0.needs.isEmpty }) {
                 CaughtUpHermit().inboxRow()
             }
             if !query.isEmpty, messageSearch.query != query || messageSearch.phase != .loaded || messageSearch.showsNoResults(chatCount: rows.count) {
@@ -828,6 +828,9 @@ struct HomeView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        // A chat with something new glides to its place rather than jumping there. Not while searching, when
+        // the list changes with every letter.
+        .motion(.snappy, value: flat ? [] : rows.map(\.id))
         .refreshable {
             await store.refresh()
             await store.refreshInbox()
@@ -848,7 +851,7 @@ struct HomeView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.primary)
             } else if messageSearch.showsNoResults(chatCount: chatCount) {
-                Text("No matches")
+                Text("No matches for “\(query)”")
             }
         }
         .font(.system(size: scaled(15)))
@@ -877,12 +880,7 @@ struct HomeView: View {
                 GroupRow(room: room, entry: entry)
             }
         }
-        .buttonStyle(.plain)
-        .background {
-            if isOpen(entry) {
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.fill).padding(.horizontal, 8)
-            }
-        }
+        .buttonStyle(InboxRowStyle(isOpen: isOpen(entry)))
         .accessibilityAddTraits(isOpen(entry) ? .isSelected : [])
         .contextMenu { menu(entry) }
         // Swiping is a touch gesture. On the Mac a trackpad swipe squeezed the row to a sliver around its button,
@@ -1046,19 +1044,9 @@ struct HomeView: View {
                     .foregroundStyle(Theme.primary)
                     .frame(width: 50, height: 50)
                     .glass(Circle())
-                    .overlay(alignment: .topTrailing) {
-                        if waitingCount > 0 {
-                            Text("\(waitingCount)")
-                                .font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
-                                .foregroundStyle(Theme.pillText)
-                                .padding(.horizontal, 5)
-                                .frame(minWidth: 20, minHeight: 20)
-                                .background(Theme.pill, in: Capsule())
-                                .offset(x: 3, y: -3)
-                        }
-                    }
+                    .overlay(alignment: .topTrailing) { CountBadge(count: waitingCount).offset(x: 3, y: -3) }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable(0.9))
             .accessibilityLabel("Waiting on you")
             .accessibilityValue(waitingCount == 0 ? "Nothing" : "\(waitingCount)")
             if showsTidingsButton {
@@ -1080,7 +1068,7 @@ struct HomeView: View {
                             }
                         }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable(0.9))
                 .accessibilityLabel("Tidings")
                 .accessibilityValue(!store.tidingsOn ? "Off" : store.tidingsHasNews ? "New" : "")
             }
@@ -1123,6 +1111,21 @@ private extension View {
     }
 }
 
+/// An inbox row lights up under a finger, in the shape that marks the open chat on iPad and Mac.
+private struct InboxRowStyle: ButtonStyle {
+    let isOpen: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Theme.fill)
+                .padding(.horizontal, 8)
+                .opacity(isOpen || configuration.isPressed ? 1 : 0)
+                .animation(.easeOut(duration: configuration.isPressed ? 0.08 : 0.25), value: configuration.isPressed)
+        }
+    }
+}
+
 /// The number on a row or pinned face, in the bot's color.
 private struct UnreadBubble: View {
     let count: Int
@@ -1132,10 +1135,12 @@ private struct UnreadBubble: View {
         Text(count > 99 ? "99+" : "\(count)")
             .font(.system(size: scaled(13), weight: .semibold))
             .monospacedDigit()
+            .contentTransition(.numericText(value: Double(count)))
             .foregroundStyle(accent.ink)
             .padding(.horizontal, 6)
             .frame(minWidth: 22, minHeight: 22)
             .background(accent.fill, in: Capsule())
+            .motion(.snappy, value: count)
             .accessibilityLabel("\(count) unread")
     }
 }

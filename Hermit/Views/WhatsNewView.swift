@@ -4,6 +4,7 @@ import SwiftUI
 struct WhatsNewView: View {
     let releases: [WhatsNew.Release]
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
 
     private var items: [WhatsNew.Item] { releases.flatMap(\.items) }
@@ -45,7 +46,7 @@ struct WhatsNewView: View {
                             }
                             .opacity(shown ? 1 : 0)
                             .offset(y: shown ? 0 : 14)
-                            .animation(.spring(duration: 0.5).delay(0.15 + Double(index) * 0.06), value: shown)
+                            .motion(.spring(duration: 0.5).delay(0.15 + Double(index) * 0.06), value: shown)
                         }
                     }
                     .padding(.horizontal, 28)
@@ -63,14 +64,14 @@ struct WhatsNewView: View {
                     .frame(height: 54)
                     .background(Theme.pill, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable(0.98))
             .padding(.horizontal, 24)
             .padding(.bottom, 16)
         }
         .frame(maxWidth: 560)
         .foregroundStyle(Theme.primary)
         .background(Theme.surface.ignoresSafeArea())
-        .onAppear { withAnimation(.spring(duration: 0.6, bounce: 0.35)) { shown = true } }
+        .onAppear { withAnimation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0.35)) { shown = true } }
         .onDisappear { WhatsNew.markSeen() }
     }
 }

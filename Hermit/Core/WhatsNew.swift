@@ -223,6 +223,14 @@ enum WhatsNew {
             Item(symbol: "bell.slash.fill", tint: .indigo, title: "Quiet replies stay quiet",
                  text: "When a bot has nothing to say after a scheduled job, nothing shows in the chat or the inbox."),
         ]),
+        Release(build: 52, items: [
+            Item(symbol: "hand.tap.fill", tint: .orange, title: "Livelier to the touch",
+                 text: "Buttons give under your finger, Send and Stop trade places smoothly, and chats glide to the top when a bot writes."),
+            Item(symbol: "chevron.down.circle.fill", tint: .blue, title: "Know when a reply lands",
+                 text: "Reading further up a chat, the arrow back down gets a dot when a new reply is waiting below."),
+            Item(symbol: "checkmark.seal.fill", tint: .green, title: "A clear desk",
+                 text: "Clear the last thing in Waiting on You and the hermit is pleased."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

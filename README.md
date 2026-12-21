@@ -470,8 +470,9 @@ gives everything the gateway runs access to your files, not just Messages.
 
 Small moments, never in the way: a burst of the bot's color when you send a mail or text, add an event or
 tick off a whole checklist, a little hop when a reply lands on Home, a face that breathes while its bot
-works, your message springing into the chat, and a hermit at the bottom of Home when you're all caught up.
-Tap it. **Settings → Playful touches** turns these off, and Reduce Motion is always respected.
+works, your message springing into the chat, a bot that hops when you open an empty chat, and a hermit at
+the bottom of Home when you're all caught up. Tap it. It also turns up when you clear the last card in
+Waiting on You. **Settings → Playful touches** turns these off, and Reduce Motion is always respected.
 
 ### Integrations
 
@@ -613,6 +614,8 @@ device until someone chooses to send them.
   anywhere. It's also how App Review sees the app.
 - **Haptics:** a soft bump when a reply starts, a faint typewriter tick as it streams, a double beat when
   it finishes, and firmer taps for cards.
+- **Reading back:** while you're further up a chat, the arrow back to the newest message gets a dot in the
+  bot's color when a reply finishes below.
 
 ## How it works
 

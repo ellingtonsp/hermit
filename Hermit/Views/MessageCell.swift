@@ -266,14 +266,14 @@ final class MessageCell: UICollectionViewCell, UIContextMenuInteractionDelegate,
                     items.append(UIAction(title: "Steer Now", image: UIImage(systemName: BusySend.steer.icon)) { _ in actions.changePending(id, .steer) })
                 }
                 items.append(UIAction(title: "Interrupt and Send", image: UIImage(systemName: BusySend.interrupt.icon)) { _ in actions.changePending(id, .interrupt) })
-                items.append(UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = text })
+                items.append(UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in Self.copy(text) })
                 items.append(UIAction(title: "Remove from Queue", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in actions.removePending(id) })
                 return UIMenu(title: "Waiting to send", children: items)
             }
         }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             var items: [UIMenuElement] = [
-                UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = words },
+                UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in Self.copy(words) },
                 UIAction(title: "Select Text", image: UIImage(systemName: "selection.pin.in.out")) { _ in actions.select(words) },
                 UIAction(title: "Reply", image: UIImage(systemName: "arrowshape.turn.up.left")) { _ in actions.reply(replyText) },
                 UIAction(title: "Share", image: UIImage(systemName: "square.and.arrow.up")) { _ in self?.share(words) },
@@ -283,6 +283,11 @@ final class MessageCell: UICollectionViewCell, UIContextMenuInteractionDelegate,
                 : UIAction(title: "Read Aloud", image: UIImage(systemName: "speaker.wave.2")) { _ in actions.read(words) })
             return UIMenu(children: items)
         }
+    }
+
+    private static func copy(_ text: String) {
+        UIPasteboard.general.string = text
+        Haptics.tap()
     }
 
     private func share(_ text: String) {
@@ -324,9 +329,17 @@ final class CodeBlockView: UIView {
     private func copied() {
         UIPasteboard.general.string = code
         Haptics.tap()
-        copyButton.setImage(UIImage(systemName: "checkmark"), for: .normal)
+        UIAccessibility.post(notification: .announcement, argument: "Copied")
+        show("checkmark", color: UIColor(Theme.primary))
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            self?.copyButton.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
+            self?.show("doc.on.doc", color: UIColor(Theme.secondary))
+        }
+    }
+
+    private func show(_ symbol: String, color: UIColor) {
+        UIView.transition(with: copyButton, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) { [copyButton] in
+            copyButton.setImage(UIImage(systemName: symbol), for: .normal)
+            copyButton.tintColor = color
         }
     }
 
