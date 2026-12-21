@@ -256,6 +256,12 @@ project every six hours by day, and when a page is opened if it's been half an h
 sources with what was said. The project's brief reads them with its cards and mail. Bots preparing work or
 asked about a project are told where the area lives.
 
+**Next up:** in areas with a source of truth, Projects opens with what's due: today, what's late, then the next
+seven days, across areas, with the next step from its row. The area's page lists its projects by next date too, and
+a next date keeps a project out of Quiet until it has been past for the area's quiet days. Each has a setting in the
+area editor: **Show its dates in Next up**, **Sort projects by** (next date, stage or recent activity) and **Quiet
+counts from** (cards and dates, or cards only). Without a source of truth nothing changes.
+
 **Asking a bot from a page:** the speech-bubble button on a project or area page sends what you type to the bot
 you pick, in its Bot Chat, with the project or area, its record and where it lives. The bot's cards about it carry
 its subject, so they come back to the page.

@@ -35,7 +35,7 @@ enum Help {
         example: "Sales: your sales bot and your chief of staff.")
     static let rules = HelpTopic(
         title: "Rules",
-        text: "Prepare drafts and updates: what's open on your side of each project is made ready to approve by its bot, such as a reply with Send or a record change with Approve. Nothing is sent or changed until you tap. Bots add projects: without it, a bot suggests and you choose. Quiet after: a project with nothing new goes quiet by itself.",
+        text: "Prepare drafts and updates: what's open on your side of each project is made ready to approve by its bot, such as a reply with Send or a record change with Approve. Nothing is sent or changed until you tap. Bots add projects: without it, a bot suggests and you choose. Quiet after: a project with nothing new goes quiet by itself. With a source of truth, a next date there keeps it in sight.",
         example: "With Prepare on, \"Reply to Dana about pricing\" arrives as a drafted reply, ready to send.")
     static let pulse = HelpTopic(
         title: "Pulse",

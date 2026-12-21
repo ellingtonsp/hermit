@@ -232,6 +232,8 @@ enum WhatsNew {
                  text: "Clear the last thing in Waiting on You and the hermit is pleased."),
             Item(symbol: "sparkles", tint: .indigo, title: "Tidings, tidied",
                  text: "To-dos come first, the rest folds away, and cards leave once their meeting or event is over."),
+            Item(symbol: "calendar.badge.clock", tint: .purple, title: "What's next, first",
+                 text: "Projects opens with what's late, due today and coming up, from your area's source of truth."),
         ]),
     ]
 

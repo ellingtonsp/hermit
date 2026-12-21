@@ -257,6 +257,37 @@ struct ProjectList: Decodable, Sendable {
         /// The area it lives in, by slug, and its stage there.
         var area: String?
         var stage: String?
+        /// When it's next due, and what for, as its area's source of truth has it. Nil without one.
+        var due: Due?
+
+        struct Due: Decodable, Sendable, Hashable {
+            /// A day, as YYYY-MM-DD.
+            let date: String
+            var text: String?
+            /// When its row was last read.
+            var checked: Double?
+
+            /// Days from today, negative once it's late. Nil for a date that can't be read.
+            func days(from now: Date = .now, calendar: Calendar = .current) -> Int? {
+                let parts = date.split(separator: "-").compactMap { Int($0) }
+                guard parts.count == 3,
+                      let day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return nil }
+                return calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: day).day
+            }
+
+            /// "3 days late", "Today", "Tomorrow", "Friday" or "Jan 4".
+            func label(from now: Date = .now, calendar: Calendar = .current) -> String {
+                guard let days = days(from: now, calendar: calendar) else { return date }
+                switch days {
+                case ..<0: return days == -1 ? "1 day late" : "\(-days) days late"
+                case 0: return "Today"
+                case 1: return "Tomorrow"
+                default:
+                    guard let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now)) else { return date }
+                    return days < 7 ? day.formatted(.dateTime.weekday(.wide)) : day.formatted(.dateTime.month(.abbreviated).day())
+                }
+            }
+        }
 
         var date: Date { Date(timeIntervalSince1970: at) }
 
@@ -265,6 +296,36 @@ struct ProjectList: Decodable, Sendable {
             let at: Double
             let by: String?
         }
+    }
+}
+
+/// Projects by when they're next due, for Next up and for an area sorted by next date.
+struct DueGroups: Equatable {
+    var late: [ProjectList.Project] = []
+    var today: [ProjectList.Project] = []
+    var soon: [ProjectList.Project] = []
+    var later: [ProjectList.Project] = []
+    var undated: [ProjectList.Project] = []
+
+    init(_ projects: [ProjectList.Project], now: Date = .now, calendar: Calendar = .current) {
+        let dated = projects.map { ($0, $0.due?.days(from: now, calendar: calendar)) }
+        func pick(_ range: (Int) -> Bool) -> [(ProjectList.Project, Int)] {
+            dated.compactMap { project, days in days.flatMap { range($0) ? (project, $0) : nil } }
+        }
+        // The latest to slip first: something nine days late has usually been let go.
+        late = pick { $0 < 0 }.sorted { ($0.1, $0.0.name) > ($1.1, $1.0.name) }.map(\.0)
+        today = pick { $0 == 0 }.map(\.0)
+        soon = pick { (1...7).contains($0) }.sorted { ($0.1, $0.0.name) < ($1.1, $1.0.name) }.map(\.0)
+        later = pick { $0 > 7 }.sorted { ($0.1, $0.0.name) < ($1.1, $1.0.name) }.map(\.0)
+        undated = dated.filter { $0.1 == nil }.map(\.0).sorted { $0.at > $1.at }
+    }
+
+    /// What Projects opens with: what's live in the areas that show their dates.
+    static func nextUp(_ list: ProjectList, now: Date = .now, calendar: Calendar = .current) -> DueGroups {
+        let shown = Set((list.areas ?? []).filter { $0.next_up == true }.map(\.slug))
+        return DueGroups(list.projects.filter {
+            $0.due != nil && ["focus", "active"].contains($0.state) && shown.contains($0.area ?? "")
+        }, now: now, calendar: calendar)
     }
 }
 
@@ -279,6 +340,13 @@ struct Area: Decodable, Sendable, Hashable, Identifiable {
     var stages: [String]?
     var bots: [String]?
     var quiet_days: Int?
+    /// "record" also counts the next date in its source of truth, "cards" only new cards. Nil from an older bridge,
+    /// as are the next two.
+    var quiet_by: String?
+    /// How its projects are listed: "next", "stage" or "recent".
+    var sort: String?
+    /// Whether its dates show in Next up on Projects.
+    var next_up: Bool?
     var bots_add: Bool?
     /// Its bots prepare what's open on your side, ready to approve.
     var prepares: Bool?

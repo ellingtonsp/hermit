@@ -358,6 +358,23 @@ struct AreaView: View {
         return declared + Array(Set(used)).sorted()
     }
 
+    /// An older bridge says nothing, and lists by stage as before.
+    private var sort: String { area?.sort ?? "stage" }
+
+    private func byDate(_ projects: [ProjectList.Project]) -> [(String?, [ProjectList.Project])] {
+        let due = DueGroups(projects)
+        let dated: [(String?, [ProjectList.Project])] = [("Late", due.late), ("Today", due.today), ("Next 7 days", due.soon), ("Later", due.later)]
+            .filter { !$0.1.isEmpty }
+        return due.undated.isEmpty ? dated : dated + [(dated.isEmpty ? nil : "No date", due.undated)]
+    }
+
+    /// Its stage, where the list isn't already by stage, and when something last came in.
+    private func detail(_ project: ProjectList.Project) -> String {
+        let when = project.date.formatted(.relative(presentation: .named))
+        guard sort != "stage", let stage = project.stage, !stage.isEmpty else { return when }
+        return stage + " · " + when
+    }
+
     @ViewBuilder private var projectsSection: some View {
         let live = projects.filter { $0.state != "quiet" }
         let quiet = projects.filter { $0.state == "quiet" }
@@ -383,7 +400,9 @@ struct AreaView: View {
                 HelpButton(topic: Help.stages)
                 }
             }
-            let groups: [(String?, [ProjectList.Project])] = stages.isEmpty
+            let groups: [(String?, [ProjectList.Project])] = sort == "next" ? byDate(live)
+                : sort == "recent" ? [(nil, live.sorted { $0.at > $1.at })].filter { !$0.1.isEmpty }
+                : stages.isEmpty
                 ? [(nil, live)]
                 : stages.map { stage in (stage, live.filter { $0.stage == stage }) }.filter { !$0.1.isEmpty }
                     + [("No stage", live.filter { $0.stage == nil || !stages.contains($0.stage ?? "") })].filter { !$0.1.isEmpty }
@@ -437,10 +456,11 @@ struct AreaView: View {
                         Text(ProjectsView.trimmed(latest.title, of: project.name)).font(.system(size: scaled(14)))
                             .foregroundStyle(Theme.secondary).lineLimit(2)
                     }
-                    Text(project.date.formatted(.relative(presentation: .named)))
+                    Text(detail(project))
                         .font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary)
                 }
                 Spacer(minLength: 0)
+                if let due = project.due { DueLabel(due: due) }
                 if project.waiting > 0 {
                     Text("\(project.waiting)").font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
                         .foregroundStyle(.white)
@@ -608,6 +628,10 @@ struct AreaEditor: View {
     @State private var record = ""
     @State private var recordBot = ""
     @State private var quietDays = 10
+    /// Empty until chosen, so the Mac's own choice for the area stands.
+    @State private var quietBy = ""
+    @State private var sort = ""
+    @State private var nextUp = true
     @State private var symbol = ""
     @State private var color = ""
     @State private var problem: String?
@@ -646,6 +670,7 @@ struct AreaEditor: View {
                             Label("Choose a bot, or it's never read.", systemImage: "exclamationmark.triangle.fill")
                                 .font(.footnote).foregroundStyle(.orange)
                         }
+                        if known { Toggle("Show its dates in Next up", isOn: $nextUp) }
                     }
                 } header: {
                     HelpHeader(text: "Source of truth", help: Help.sourceOfTruth)
@@ -694,6 +719,20 @@ struct AreaEditor: View {
                         Text("Never").tag(0)
                         ForEach([5, 7, 10, 14, 21, 30], id: \.self) { Text("\($0) days").tag($0) }
                     }
+                    if known, hasRecord, quietDays > 0 {
+                        Picker("Quiet counts from", selection: Binding(get: { quietBy.isEmpty ? "record" : quietBy }, set: { quietBy = $0 })) {
+                            Text("Cards and dates").tag("record")
+                            Text("Cards only").tag("cards")
+                        }
+                    }
+                    if known {
+                        Picker("Sort projects by", selection: Binding(
+                            get: { sort.isEmpty || (sort == "next" && !hasRecord) ? (hasRecord ? "next" : "stage") : sort }, set: { sort = $0 })) {
+                            if hasRecord { Text("Next date").tag("next") }
+                            Text("Stage").tag("stage")
+                            Text("Recent activity").tag("recent")
+                        }
+                    }
                 } header: {
                     HelpHeader(text: "Rules", help: Help.rules)
                 } footer: {
@@ -741,6 +780,9 @@ struct AreaEditor: View {
             record = area.record ?? ""
             recordBot = area.record_bot ?? ""
             quietDays = area.quiet_days ?? 10
+            quietBy = area.quiet_by ?? ""
+            sort = area.sort ?? ""
+            nextUp = area.next_up != false
             symbol = area.symbol ?? ""
             color = area.color ?? ""
         }
@@ -748,6 +790,10 @@ struct AreaEditor: View {
             if let fresh = try? await store.bridgeAPI?.projects().connectors { connectors = fresh }
         }
     }
+
+    private var hasRecord: Bool { !record.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// Whether the Mac's bridge knows these settings. A new area has nothing to go by, so its page offers them after.
+    private var known: Bool { area?.sort != nil }
 
     private func binding(_ value: String, in set: Binding<Set<String>>) -> Binding<Bool> {
         Binding(get: { set.wrappedValue.contains(value) },
@@ -785,6 +831,10 @@ struct AreaEditor: View {
         fields["record"] = record.trimmingCharacters(in: .whitespacesAndNewlines)
         fields["record_bot"] = recordBot
         fields["quiet_days"] = quietDays
+        // Only what was changed, so an area left alone follows its source of truth if it gains one.
+        if !quietBy.isEmpty, quietBy != area?.quiet_by { fields["quiet_by"] = quietBy }
+        if !sort.isEmpty, sort != area?.sort { fields["sort"] = sort }
+        if nextUp != (area?.next_up != false) { fields["next_up"] = nextUp }
         fields["symbol"] = symbol
         fields["color"] = color
         if let area, area.name != trimmed { fields["rename"] = trimmed }

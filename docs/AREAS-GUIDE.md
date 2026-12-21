@@ -36,7 +36,10 @@ Projects → **New area**, or the **⚙︎** on an area's page to change one.
 | **Bots** | The bots that work in this area. Their cards are sorted into it. |
 | **Prepare drafts and updates** | Bots get your side of each project ready to approve: reply drafts, record changes, invites. Nothing is sent or changed until you tap. |
 | **Bots add projects without asking** | Off: a bot suggests a new project and you choose. On: it makes it. |
+| **Show its dates in Next up** | With a source of truth: its projects' next dates show at the top of Projects. |
 | **Quiet after** | A project with nothing new for this many days moves to Quiet by itself. |
+| **Quiet counts from** | With a source of truth: *Cards and dates* counts from the newest card or the next date, whichever is later, so nothing due is hidden. *Cards only* ignores the dates. |
+| **Sort projects by** | How its page lists projects: next date (with a source of truth), stage or recent activity. |
 | **Colour** and **Symbol** | How it looks on Projects and across its pages. |
 
 ## Projects
