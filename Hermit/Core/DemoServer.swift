@@ -685,6 +685,9 @@ enum DemoServer {
             for (name, value) in call.fields where name == "model" || DemoFixtures.tidingsDefaults()[name] != nil {
                 memory.tidings[name] = value is NSNull ? nil : value
             }
+            if let sender = call.text("unmute") {
+                memory.tidings["muted"] = (memory.tidings["muted"] as? [String] ?? []).filter { $0 != sender }
+            }
         case ("POST", "tidings/refresh"):
             // A look takes a few seconds, like the real one, and then turns up something new.
             if memory.lookingUntil == nil { memory.lookingUntil = now.addingTimeInterval(4) }
@@ -697,6 +700,13 @@ enum DemoServer {
             }
         case ("POST", "tidings/close"):
             if let id = call.text("id") { memory.closed.insert(id) }
+            memory.closed.formUnion(call.fields["ids"] as? [String] ?? [])
+        case ("POST", "tidings/mute"):
+            guard let id = call.text("id"),
+                  let card = DemoFixtures.tidingsCards(now: now.timeIntervalSince1970, afterLooking: true).first(where: { $0["id"] as? String == id }),
+                  let sender = (card["mail"] as? [String: Any])?["sender"] as? String else { return nil }
+            memory.closed.insert(id)
+            memory.tidings["muted"] = [sender] + (memory.tidings["muted"] as? [String] ?? [])
         case ("POST", "tidings/context"):
             return nil
         default:

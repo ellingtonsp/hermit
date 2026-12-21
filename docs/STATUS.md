@@ -2,6 +2,17 @@
 
 Last updated 2026-12-21. Update this when something is confirmed, breaks, or the plan changes.
 
+## Tidings cleanup and unread records (2026-12-21, bridge 0.75.21)
+
+- Tidings groups its cards (Needs you, To do, a folded Good to know with Clear all), hides a card once its meeting or
+  event is over, mutes a sender from a mail card, and gives live mail and calendar the thumbs a run already had. An
+  area whose source of truth has no bot to read it says so.
+- Bridge (855), plugin (124) and app (291) tests pass. In the simulator with demo data: the groups, the fold, the mail
+  card's menu button and the Clear all question. Not seen on screen: the settings rows, muting, and the area's warning.
+- Prompt 9 was asked again of five saved runs on Sonnet: the end dates it gave were right and nothing broke the
+  format. One run came back with no cards. In one made-up look at live mail the thumbs changed nothing, so whether they
+  help is still to be seen on real mail. Not on a phone yet.
+
 ## Presses and small motion (2026-12-21)
 
 - Buttons sink while held, inbox rows light up, and Send, Stop and the microphone trade places with a pop.

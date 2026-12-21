@@ -100,6 +100,18 @@ struct TidingsSettingsView: View {
             ToggleRow(title: "Bot actions", subtitle: "Cards can carry a button that sends a request to one of your bots",
                       isOn: toggle(\.asks, "asks"))
         }
+        if tidings.layout != nil {
+            title("Feed")
+            SettingsCard {
+                choiceRow("Layout", subtitle: "Grouped puts to-dos first and folds the rest",
+                          options: [("grouped", "Grouped"), ("single", "One list")], current: tidings.layout ?? "grouped") { choice in
+                    change(["layout": choice]) { $0.layout = choice }
+                }
+                CardDivider()
+                ToggleRow(title: "Clear past cards", subtitle: "A card leaves once its meeting or event is over",
+                          isOn: toggle(\.clearPast, "clearPast"))
+            }
+        }
         title("Instructions")
         SettingsCard {
             // Tidings' instructions are the watch guide now, shared with everything that watches for you.
@@ -120,6 +132,20 @@ struct TidingsSettingsView: View {
                     CardDivider()
                     NavigationLink { WatchingView() } label: {
                         SettingsRow(title: "Watching", subtitle: "Reads Mail and Google Calendar, when they're on there")
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let muted = tidings.muted, !muted.isEmpty {
+                    CardDivider()
+                    Menu {
+                        Section("Allow again") {
+                            ForEach(muted, id: \.self) { sender in
+                                Button(sender) { change(["unmute": sender]) { $0.muted?.removeAll { $0 == sender } } }
+                            }
+                        }
+                    } label: {
+                        SettingsRow(title: "Muted senders", subtitle: "Their mail never becomes a card",
+                                    value: "\(muted.count)", showsChevron: false)
                     }
                     .buttonStyle(.plain)
                 }
@@ -234,7 +260,7 @@ struct TidingsSettingsView: View {
             ToggleRow(title: "Thumbs", subtitle: "Rate cards. Ratings stay on your \(Host.name).", isOn: toggle(\.thumbs, "thumbs"))
             CardDivider()
             if tidings.thumbs != false, tidings.learns != nil {
-                ToggleRow(title: "Learn from thumbs", subtitle: "Recent ratings and notes are included in each run",
+                ToggleRow(title: "Learn from thumbs", subtitle: "Recent ratings and notes shape each run and what's noticed as it happens",
                           isOn: toggle(\.learns, "learns"))
                 CardDivider()
             }

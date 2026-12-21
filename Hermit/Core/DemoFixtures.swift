@@ -443,6 +443,7 @@ enum DemoFixtures {
         ["on": true, "web": true, "calendar": true, "reminders": false, "allowed": profiles.map(\.id),
          "kinds": ["action", "followup", "headsup", "trip", "link"], "asks": true, "thumbs": true, "learns": true, "guide": "",
          "hours": [8, 13, 18], "limit": 6, "days": 14, "keep": 60, "chat": "default", "lead": "ask",
+         "layout": "grouped", "clearPast": true, "muted": [String](),
          "pictures": true, "photos": true, "photoLinks": true, "photoMaps": true, "photoGoogle": true, "photoContacts": true]
     }
 
@@ -488,7 +489,7 @@ enum DemoFixtures {
              "action": ["label": "Ask DevOps to chase it", "bot": "devops", "message": "Please chase Fabrikam for the security questionnaire."]],
             ["id": "tide-times", "kind": "followup", "title": "Jordan is waiting on a time for the Contoso call",
              "body": "Both of these are open on your calendar. Chief of Staff can send whichever you pick.",
-             "from": ["Chief of Staff"], "at": now - 9 * hour,
+             "signal": true, "mail": ["sender": "jordan@contoso.example"], "from": ["Chief of Staff"], "at": now - 9 * hour,
              "visual": ["type": "choice", "options": [["label": "Wed", "value": "1:30 PM"], ["label": "Thu", "value": "10:00 AM"]]]],
             ["id": "tide-seats", "kind": "headsup", "title": "Contoso's renewal quote went up",
              "body": "The new quote for 50 seats is higher than this year's. Chief of Staff flagged it before Friday's review.",

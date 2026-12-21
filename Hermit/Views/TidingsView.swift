@@ -34,6 +34,10 @@ struct TidingsView: View {
     @State private var outdated = false
     /// The kind chosen in the chips above the feed, or nil for all of them.
     @State private var only: String?
+    /// Whether Good to know is unfolded, remembered on this device.
+    @AppStorage("tidings.restOpen") private var restOpen = false
+    /// The cards Clear all would dismiss, while it asks.
+    @State private var clearing: [Tidings.Card] = []
 
     private var tidings: Tidings? { store.tidings }
     private var all: [Tidings.Card] { (tidings?.cards ?? []).filter { !leaving.contains($0.id) } }
@@ -44,6 +48,8 @@ struct TidingsView: View {
         let shown = picked.isEmpty ? all : picked
         return shown.filter { $0.urgent == true } + shown.filter { $0.urgent != true }
     }
+    /// What needs doing first with the rest folded. A chosen kind is already a short list, so it isn't grouped.
+    private var grouped: Bool { tidings?.layout == "grouped" && only == nil }
     private var isWorking: Bool { waiting || tidings?.running == true }
 
     var body: some View {
@@ -76,33 +82,7 @@ struct TidingsView: View {
                 }
                 if all.isEmpty { empty }
                 kindChips
-                let urgentCount = cards.filter { $0.urgent == true }.count
-                let fresh = cards.filter { ($0.at ?? 0) > seenBefore }
-                ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                    // What needs you leads, under its own heading. With nothing urgent, new and earlier cards
-                    // are told apart instead, only when there's some of each.
-                    if urgentCount > 0, index == 0 || index == urgentCount, urgentCount < cards.count || index == 0 {
-                        heading(index == 0 ? "Needs you" : "This week", first: index == 0)
-                    } else if urgentCount == 0, !fresh.isEmpty, fresh.count < cards.count, index == 0 || index == fresh.count {
-                        heading(index == 0 ? "New" : "Earlier", first: index == 0)
-                    }
-                    TidingCard(card: card, botName: card.action.flatMap { action in bot(action.bot)?.name },
-                               leadsWithOpen: tidings?.lead == "open", showsThumbs: tidings?.thumbs != false,
-                               sources: sources(of: card),
-                               act: { act(on: card) }, close: { close(card, done: false) },
-                               rate: { rating, note in await rate(card, rating, note) },
-                               chat: { bot in
-                                   let body = card.body.map { " \($0)" } ?? ""
-                                   chat(bot, ChatModel.tidingQuotePrefix + card.title + "." + body)
-                               },
-                               openURL: { openURL($0) },
-                               look: TidingLook(tidings, api: store.bridgeAPI))
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                        // Cards settle in one after another as the feed opens.
-                        .opacity(arrived ? 1 : 0)
-                        .offset(y: arrived ? 0 : 14)
-                        .animation(.spring(duration: 0.5, bounce: 0.2).delay(Double(min(index, 8)) * 0.05), value: arrived)
-                }
+                if grouped { groups } else { single }
             }
             .padding(16)
             .frame(maxWidth: 640)
@@ -117,6 +97,13 @@ struct TidingsView: View {
             Button("Cancel", role: .cancel) { dismissing = nil }
         } message: {
             Text("Remind Me Later brings it back in two weeks.")
+        }
+        .confirmationDialog("Clear \(clearing.count) cards?", isPresented: Binding(get: { !clearing.isEmpty }, set: { if !$0 { clearing = [] } }),
+                            titleVisibility: .visible) {
+            Button("Clear all", role: .destructive) { clear(clearing) }
+            Button("Cancel", role: .cancel) { clearing = [] }
+        } message: {
+            Text("They won't come back.")
         }
         .animation(.snappy, value: isWorking)
         .foregroundStyle(Theme.primary)
@@ -134,6 +121,101 @@ struct TidingsView: View {
                 await load()
             }
         }
+    }
+
+    /// One list: what needs you first, or new cards apart from earlier ones.
+    @ViewBuilder private var single: some View {
+        let urgentCount = cards.filter { $0.urgent == true }.count
+        let fresh = cards.filter { ($0.at ?? 0) > seenBefore }
+        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+            // What needs you leads, under its own heading. With nothing urgent, new and earlier cards
+            // are told apart instead, only when there's some of each.
+            if urgentCount > 0, index == 0 || index == urgentCount, urgentCount < cards.count || index == 0 {
+                heading(index == 0 ? "Needs you" : "This week", first: index == 0)
+            } else if urgentCount == 0, !fresh.isEmpty, fresh.count < cards.count, index == 0 || index == fresh.count {
+                heading(index == 0 ? "New" : "Earlier", first: index == 0)
+            }
+            row(card, index: index)
+        }
+    }
+
+    /// Needs you, then To do, then the rest folded under Good to know.
+    @ViewBuilder private var groups: some View {
+        let urgent = all.filter { $0.urgent == true }
+        let doing = all.filter { $0.urgent != true && $0.needsDoing }
+        let rest = all.filter { $0.urgent != true && !$0.needsDoing }
+        // With nothing above it, a folded list would look like an empty feed.
+        let alone = urgent.isEmpty && doing.isEmpty
+        if !urgent.isEmpty {
+            heading("Needs you", first: true)
+            ForEach(Array(urgent.enumerated()), id: \.element.id) { index, card in row(card, index: index) }
+        }
+        if !doing.isEmpty {
+            heading("To do", first: urgent.isEmpty)
+            ForEach(Array(doing.enumerated()), id: \.element.id) { index, card in row(card, index: urgent.count + index) }
+        }
+        if !rest.isEmpty {
+            restHeading(rest, alone: alone)
+            if restOpen || alone {
+                ForEach(Array(rest.enumerated()), id: \.element.id) { index, card in
+                    row(card, index: urgent.count + doing.count + index)
+                }
+            }
+        }
+    }
+
+    private func restHeading(_ rest: [Tidings.Card], alone: Bool) -> some View {
+        let fresh = rest.filter { ($0.at ?? 0) > seenBefore }.count
+        return HStack(spacing: 8) {
+            Button {
+                Haptics.step()
+                withAnimation(.snappy) { restOpen.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Good to know")
+                    Text("\(rest.count)").monospacedDigit().opacity(0.7)
+                    if fresh > 0, !restOpen, !alone { Text("· \(fresh) new") }
+                    if !alone {
+                        Image(systemName: "chevron.down").font(.system(size: scaled(11), weight: .semibold))
+                            .rotationEffect(.degrees(restOpen ? 180 : 0))
+                    }
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(alone)
+            .accessibilityLabel("Good to know, \(rest.count)")
+            .accessibilityValue(alone ? "" : restOpen ? "Expanded" : "Collapsed")
+            Spacer(minLength: 0)
+            // Only beside cards you can see.
+            if rest.count > 1, restOpen || alone {
+                Button("Clear all") { clearing = rest }.buttonStyle(.plain).frame(minHeight: 44)
+            }
+        }
+        .font(.system(size: scaled(13), weight: .medium))
+        .foregroundStyle(Theme.tertiary)
+        .padding(.horizontal, 6)
+    }
+
+    private func row(_ card: Tidings.Card, index: Int) -> some View {
+        TidingCard(card: card, botName: card.action.flatMap { action in bot(action.bot)?.name },
+                   leadsWithOpen: tidings?.lead == "open", showsThumbs: tidings?.thumbs != false,
+                   sources: sources(of: card),
+                   act: { act(on: card) }, close: { close(card, done: false) },
+                   rate: { rating, note in await rate(card, rating, note) },
+                   chat: { bot in
+                       let body = card.body.map { " \($0)" } ?? ""
+                       chat(bot, ChatModel.tidingQuotePrefix + card.title + "." + body)
+                   },
+                   openURL: { openURL($0) },
+                   mute: tidings?.muted == nil ? nil : { mute(card) },
+                   look: TidingLook(tidings, api: store.bridgeAPI))
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            // Cards settle in one after another as the feed opens.
+            .opacity(arrived ? 1 : 0)
+            .offset(y: arrived ? 0 : 14)
+            .animation(.spring(duration: 0.5, bounce: 0.2).delay(Double(min(index, 8)) * 0.05), value: arrived)
     }
 
     private func heading(_ text: String, first: Bool) -> some View {
@@ -299,6 +381,35 @@ struct TidingsView: View {
         }
     }
 
+    private func clear(_ cards: [Tidings.Card]) {
+        guard let api = store.bridgeAPI else { return }
+        Haptics.tap()
+        let ids = cards.map(\.id)
+        withAnimation(.snappy) { leaving.formUnion(ids) }
+        Task {
+            if let latest = try? await api.closeTidings(ids) {
+                store.take(latest)
+            } else {
+                withAnimation(.snappy) { leaving.subtract(ids) }
+                note = "Those cards couldn't be cleared. Your \(Host.name) didn't answer."
+            }
+        }
+    }
+
+    /// Stops mail from a card's sender becoming cards, and puts away the ones open from them.
+    private func mute(_ card: Tidings.Card) {
+        guard let api = store.bridgeAPI else { return }
+        Haptics.tap()
+        Task {
+            if let latest = try? await api.muteTidingSender(card.id) {
+                withAnimation(.snappy) { store.take(latest) }
+                if let sender = card.sender { note = "Mail from \(sender) won't show here. Undo it in Tidings settings." }
+            } else {
+                note = "That didn't reach your \(Host.name)."
+            }
+        }
+    }
+
     private static var ratingLost: String { "That rating didn't reach your \(Host.name)." }
 
     /// Whether the Mac took it, so the card can take back a thumb it showed early.
@@ -392,6 +503,8 @@ private struct TidingCard: View {
     let rate: (String?, String?) async -> Bool
     let chat: (Bot) -> Void
     let openURL: (URL) -> Void
+    /// Stops mail from the card's sender. Nil when the Mac's bridge can't.
+    var mute: (() -> Void)?
     /// Card pictures and background photos, as switched on here and on the Mac.
     var look = TidingLook()
     /// A person's photo found for the backdrop, shown again in a people shape.
@@ -521,6 +634,15 @@ private struct TidingCard: View {
                 }
                 Spacer(minLength: 8)
                 // Chat and thumbs sit with where the card came from, as icons, so the button row is only buttons.
+                if let sender = card.sender, let mute {
+                    Menu {
+                        Button("Never from \(sender)", systemImage: "bell.slash", action: mute)
+                    } label: {
+                        Image(systemName: "ellipsis").font(.system(size: scaled(15), weight: .medium))
+                            .foregroundStyle(Theme.tertiary).frame(width: 34, height: 34).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("More")
+                }
                 chatButton
                 if showsThumbs {
                     thumbButton("up")

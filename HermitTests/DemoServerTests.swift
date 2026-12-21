@@ -481,6 +481,21 @@ import UIKit
         #expect(rated.cards.first { $0.id == third.id }?.rating == nil)
     }
 
+    @Test func tidingsGroupsClearsAndMutes() async throws {
+        let api = try api("default")
+        let feed = try await api.tidings()
+        #expect(feed.layout == "grouped" && feed.clearPast == true)
+        let rest = feed.cards.filter { $0.urgent != true && !$0.needsDoing }
+        #expect(!rest.isEmpty && rest.allSatisfy { !["action", "followup"].contains($0.kind) })
+        let cleared = try await api.closeTidings(rest.map(\.id))
+        #expect(cleared.cards.count == feed.cards.count - rest.count)
+        let mail = try #require(cleared.cards.first { $0.sender != nil })
+        let muted = try await api.muteTidingSender(mail.id)
+        #expect(muted.muted == [mail.sender ?? ""] && !muted.cards.contains { $0.id == mail.id })
+        let back = try await api.changeTidings(JSONSerialization.data(withJSONObject: ["unmute": mail.sender ?? ""]))
+        #expect(back.muted == [])
+    }
+
     @Test func tidingsSettingsStick() async throws {
         let api = api()
         func change(_ fields: [String: Any]) async throws -> Tidings {

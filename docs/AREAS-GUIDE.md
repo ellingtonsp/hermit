@@ -30,7 +30,7 @@ Projects → **New area**, or the **⚙︎** on an area's page to change one.
 | **A project here is** | One line, such as "a deal with one customer". Bots use it to tell a project from a one-off. |
 | **Stages** | The order your pipeline runs in, separated by commas. They label and order the stage strip. With a source of truth, the stages come from it (see below). |
 | **Source of truth** | Where this area's records are kept, by name, such as *Notion CRM*, *HubSpot* or *Jira*. Leave it empty if there isn't one. |
-| **Read by** | The bot that reads and changes those records. It needs a connection to that system (see below). |
+| **Read by** | The bot that reads and changes those records. It needs a connection to that system (see below). Leave it on the area's first bot, or choose any bot. With no bot at all nothing is read, and the area's page says so. |
 | **Where it lives** | The apps this area's work happens in. Their links lead a project's Sources, and bots working on its projects are told to look there. |
 | **Connectors** | Connectors your bots have, such as *Wispr Flow* for meeting transcripts. A bot in the area searches the ones you choose for each live project a few times a day, and what it finds joins the project's Sources and brief. |
 | **Bots** | The bots that work in this area. Their cards are sorted into it. |

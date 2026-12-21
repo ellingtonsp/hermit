@@ -286,6 +286,8 @@ struct Area: Decodable, Sendable, Hashable, Identifiable {
     var record: String?
     /// The bot that reads its rows there and makes the changes you approve.
     var record_bot: String?
+    /// It names a source of truth but has no bot to read it, so nothing is ever read.
+    var unread: Bool?
     var symbol: String?
     var color: String?
     var projects: Int?
