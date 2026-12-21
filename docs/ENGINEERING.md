@@ -464,6 +464,8 @@ Why things are built the way they are, and the traps already hit. Check here bef
   step come only from it; `behind` items need a field the row has and evidence other than `r1`, and become
   `prepare_actions` items keyed by evidence plus field, sent to `record_bot`. `brief.record_at` makes the brief
   rewrite after each read.
+- A record with no bot to read it was skipped without a word (`start_record_read` returned early). `record_reader`
+  decides who reads, and `unread` on an area lets its page say when that's no one.
 - An area is one `NavigationStack`: projects push with a back button named for the area. A card's subject chip
   hides on that project's own page (`shownProject`), since it opened the same page in a second drawer.
 - Pages above a chat close when it opens: AreaView dismisses on `pendingChat`, or the chat opened behind it.
@@ -1248,6 +1250,17 @@ leaves routine runs out on purpose.
 
 ## Tidings
 
+- **Cards that end (prompt 9, bridge 0.75.21).** A card may carry `until`: a prep card's meeting end, a calendar
+  change's start, or the writer's own date (`tiding_until` leaves out one that's past or over a year off).
+  `open_tidings` hides a passed card and closes nothing, so no outcome is logged for something the owner didn't do,
+  its subject still counts as raised, and it's back with **Clear past cards** off.
+- **Layout.** `grouped` leads with urgent cards, then `Card.needsDoing` (steps, follow-ups, anything noticed live,
+  prep), and folds the rest. The app groups only when the Mac sends `layout`, so an older bridge gets one list. The
+  fold opens by itself when nothing is above it, or the feed would look empty.
+- **Live cards learn too.** `triage_signals` is given `tidings_lessons`, as a run is. It wasn't at first, and a sender
+  marked not useful came back a week later. Lessons only persuade, so `mute_sender` is the certain way: it takes the
+  address from the Mac's own card, never the app, and `run_signals` rereads `muted` before saving, since a look at
+  the mail is slow and would otherwise write over a mute made meanwhile.
 - **Pictures and photos (prompt 8, bridge 0.70.0).** The writer may add `urgent`, one `visual` (timeline, date,
   change, choice, queue, place, people) and an `image` that only names what it's of (`link`, `place`,
   `person`). `tiding_visual` keeps listed keys only and drops a bad visual, never the card; the app decodes

@@ -373,16 +373,20 @@ Tidings**, but it reads nothing, and runs no model, until you choose which bots 
   Links are named for what they open, with the app's icon: Open Docs, Open GitHub, Open Maps for a place,
   Open Calendar for the event itself and Open Reminders. **Chat about this** opens the source bot's chat
   with the card quoted above the composer.
+- **Layout:** what needs you today leads, then **To do** (steps, follow-ups, live mail and meeting prep), and the
+  rest folds under **Good to know**, with **Clear all**. **Settings → Tidings → Layout** has one plain list instead.
+- **Past cards:** a card about a meeting or an event leaves once it's over. **Clear past cards** turns that off.
 - **Dismissing:** swipe a card off either side, or tap its **×**. A closed card's subject is remembered for
   90 days and doesn't come back under another name.
-- **Thumbs:** rate a card up or down, with a note after a thumbs down. Recent ratings shape the next runs,
-  and all of it stays on your Mac.
+- **Thumbs:** rate a card up or down, with a note after a thumbs down. Recent ratings shape the next runs
+  and what's noticed as it happens, and all of it stays on your Mac.
 - **Notice as it happens:** with this on in Tidings' settings, and Mail or Google Calendar on in Watching,
   the Mac looks every five minutes for new Gmail threads in your inbox and for meetings with guests in the
   next two days that are new, moved or gone. The Tidings bot, which has no tools, weighs them against your
   watch guide. Most need nothing; what matters becomes a card, and only what can't wait sends a
   notification, at most six a day and none from 10 PM to 7 AM. The first look after switching it on only
-  notes what's already there, so you don't get a day of old mail. It reads senders and subjects, not bodies.
+  notes what's already there, so you don't get a day of old mail. It reads the sender, the subject and
+  the first lines. **⋯** on a mail card has **Never from** its sender, undone under **Muted senders** in the settings.
 - **Meeting prep:** with **Meeting prep** on in Tidings' settings and Google Calendar on in Watching, a card
   arrives 5, 10, 15 or 30 minutes before a meeting that has guests, with a notification. It says who it's
   with and, with Mail on in Watching too, what your recent Gmail with them was about, written by the

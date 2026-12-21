@@ -1032,6 +1032,17 @@ class AreaTests(SubjectTests):
         bridge.change_area({"name": "Acme sales", "about": "Selling Acme", "apps": ["notion", "gmail", "nope"],
                             "stages": ["Lead", "Demo", "Proposal"], "bots": ["family"], "quiet_days": 10})
 
+    def test_an_area_says_when_no_bot_reads_its_source_of_truth(self):
+        def unread():
+            return bridge.projects_view()["areas"][0]["unread"]
+        self.assertFalse(unread())  # nothing to read
+        bridge.change_area({"name": "Acme sales", "record": "Acme CRM"})
+        self.assertFalse(unread())  # its first bot does
+        bridge.change_area({"name": "Acme sales", "bots": []})
+        self.assertTrue(unread())
+        bridge.change_area({"name": "Acme sales", "record_bot": "family"})
+        self.assertFalse(unread())
+
     def test_with_areas_a_subject_is_offered_not_made(self):
         self.subject_card("Globex", "Intro")
         self.subject_card("Globex", "Demo went well")
@@ -4446,6 +4457,7 @@ class MeetingPrepTests(unittest.TestCase):
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "SIGNALS_STATE", self.root / "state" / "signals.json"),
                         mock.patch.object(bridge, "PREP_STATE", self.root / "state" / "meeting-prep.json"),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
@@ -4455,7 +4467,7 @@ class MeetingPrepTests(unittest.TestCase):
                         mock.patch.dict(bridge.prep_cache, {"at": 0.0, "meetings": []})):
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.now = 1_800_000_000.0
+        self.now = float(int(time.time()))  # the feed drops a meeting once it's over, so it has to be coming up
         self.calls, self.alerts, self.asked = [], [], []
 
     def event(self, minutes, **extra):
@@ -4507,6 +4519,21 @@ class MeetingPrepTests(unittest.TestCase):
         self.assertNotIn("room@", self.asked[0])
         # Never twice for the same meeting.
         self.assertEqual(self.prep([self.event(15)]), 0)
+
+    def test_a_prep_card_leaves_once_the_meeting_is_over(self):
+        self.switch_on()
+        ends = datetime.datetime.fromtimestamp(self.now + 45 * 60, datetime.timezone.utc).isoformat()
+        self.prep([self.event(15, end={"dateTime": ends})])
+        state = bridge.tidings_state()
+        self.assertEqual(state["cards"][0]["until"], self.now + 45 * 60)
+        self.assertEqual(len(bridge.open_tidings(state, self.now + 44 * 60)), 1)
+        self.assertEqual(bridge.open_tidings(state, self.now + 46 * 60), [])
+        # Hidden, not dismissed: it's back with the setting off, and nothing was logged as the owner's doing.
+        self.assertEqual(state["closed"], {})
+        self.assertEqual(len(bridge.open_tidings(state | {"clearPast": False}, self.now + 46 * 60)), 1)
+        # One written before cards carried an end goes after a while.
+        del state["cards"][0]["until"]
+        self.assertEqual(bridge.open_tidings(state, time.time() + bridge.PREP_CARD_SECONDS + 60), [])
 
     def test_mail_is_read_only_when_its_switch_is_on(self):
         self.switch_on(mail=False)
@@ -4821,6 +4848,60 @@ class SignalsTests(unittest.TestCase):
         self.assertEqual(self.asked, [])
         self.assertEqual(json.loads(bridge.SIGNALS_STATE.read_text())["muted"], ["@adsdaily.example", "sales@vendor.io"])
 
+    def test_muting_a_cards_sender_closes_their_cards_and_stops_their_mail(self):
+        self.switch_on(calendar=False)
+        self.look()
+        def mail(key, sender, at):
+            return {"id": key, "threadId": key, "from": sender, "subject": f"Booking {key}",
+                    "internalDateIso": self.iso(self.now + at), "labels": ["INBOX"]}
+        self.mail = [mail("d1", "Demo Clinic <Demo@clinic.example>", 100), mail("d2", "Demo Clinic <demo@clinic.example>", 100),
+                     mail("d3", "Ann <ann@x.com>", 100)]
+        self.answer = json.dumps([{"fact": n, "title": t} for n, t in ((1, "Clinic visit booked"), (2, "Another slot changed"), (3, "Ann says hello"))])
+        self.look(self.now + 300)
+        cards = bridge.tidings_view()["cards"]
+        self.assertEqual(len(cards), 3)
+        first = next(card for card in cards if card["title"] == "Clinic visit booked")
+        view = bridge.mute_sender(first["id"])
+        self.assertEqual(([card["title"] for card in view["cards"]], view["muted"]), (["Ann says hello"], ["demo@clinic.example"]))
+        self.mail = [mail("d4", "Demo Clinic <demo@clinic.example>", 400)]
+        self.look(self.now + 600)
+        self.assertEqual(len(self.asked), 1)
+        self.assertEqual(bridge.change_tidings({"unmute": "demo@clinic.example"})["muted"], [])
+        with self.assertRaises(bridge.VoiceError):
+            bridge.mute_sender("no-such-card")
+
+    def test_a_sender_muted_during_a_look_stays_muted(self):
+        self.switch_on(calendar=False)
+        self.look()
+        def slow(arguments):
+            if "in:sent newer_than:2d" in arguments:
+                with bridge.signal_lock:
+                    state = bridge.signals_state()
+                    bridge.write_json(bridge.SIGNALS_STATE, state | {"muted": ["late@x.com"]})
+            return self.gog(arguments)
+        bridge.run_signals(self.now + 300, slow, self.model, self.alerts.append)
+        self.assertEqual(bridge.signals_state()["muted"], ["late@x.com"])
+
+    def test_what_is_noticed_learns_from_thumbs(self):
+        self.switch_on(calendar=False)
+        self.look()
+        bridge.tidings_log("rating", rating="down", note="These are from a demo account", card="signal-x", title="Clinic visit booked", kind="headsup")
+        for name, at in (("e1", 300), ("e2", 600)):
+            self.mail = [{"id": name, "threadId": name, "from": "Eve <e@x.com>", "subject": "Hi",
+                          "internalDateIso": self.iso(self.now + at - 100), "labels": ["INBOX"]}]
+            self.look(self.now + at)
+            bridge.change_tidings({"learns": False})
+        self.assertIn("These are from a demo account", self.asked[0])
+        self.assertNotIn("demo account", self.asked[1])
+
+    def test_a_calendar_card_ends_as_the_meeting_starts(self):
+        self.switch_on(mail=False)
+        self.look()
+        self.events = [self.meeting("e9", 5, "Intro call")]
+        self.answer = '[{"fact": 1, "title": "Intro call added today"}]'
+        self.look(self.now + 300)
+        self.assertEqual(bridge.tidings_state()["cards"][0]["until"], self.now + 5 * 3600)
+
     def test_mail_that_arrived_before_the_last_look_is_not_new(self):
         self.switch_on(calendar=False)
         self.look()
@@ -5062,6 +5143,7 @@ class TidingsTests(unittest.TestCase):
         (self.home / ".env").write_text("API_SERVER_KEY=k-default\n")
         (self.home / "config.yaml").write_text("model:\n  default: m1\n  provider: p1\n")
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
+                        mock.patch.object(bridge, "SIGNALS_STATE", self.root / "state" / "signals.json"),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
@@ -5105,6 +5187,36 @@ class TidingsTests(unittest.TestCase):
         bridge.save_tidings({"on": False})
         self.assertFalse(bridge.tidings_view()["on"])
         self.assertEqual(view["defaultModel"], {"model": "m1", "provider": "p1"})
+
+    def test_a_cards_end_comes_from_the_writer_and_a_slip_is_left_out(self):
+        now = datetime.datetime(2026, 11, 18, 10, 0).timestamp()
+        self.assertEqual(bridge.tiding_until("2026-11-18", now), datetime.datetime(2026, 11, 19).timestamp())
+        self.assertEqual(bridge.tiding_until("2026-11-18T14:30", now), datetime.datetime(2026, 11, 18, 14, 30).timestamp())
+        for slip in ("2026-11-17", "2029-01-01", "Friday", "", None, 5, "9999-12-31"):
+            self.assertIsNone(bridge.tiding_until(slip, now), slip)
+
+    def test_a_past_card_is_hidden_but_not_raised_again(self):
+        bridge.change_tidings({"on": True, "allowed": ["family"]})
+        tomorrow = (datetime.datetime.now() + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+        cards = [{"key": "fair", "kind": "trip", "title": "Fair tomorrow", "until": tomorrow},
+                 {"key": "tax", "kind": "action", "title": "Pay the tax"}]
+        bridge.run_tidings(run=self.answer(cards))
+        state = bridge.tidings_state()
+        state["cards"][0]["until"] = time.time() - 1
+        bridge.save_tidings(state)
+        self.assertEqual([card["key"] for card in bridge.tidings_view()["cards"]], ["tax"])
+        bridge.run_tidings(run=self.answer(cards))
+        self.assertEqual([card["key"] for card in bridge.tidings_view()["cards"]], ["tax"])
+        self.assertEqual(len(bridge.change_tidings({"clearPast": False})["cards"]), 2)
+
+    def test_several_cards_close_at_once_and_the_layout_is_kept(self):
+        self.assertEqual((bridge.tidings_view()["layout"], bridge.tidings_view()["clearPast"]), ("grouped", True))
+        self.assertEqual(bridge.change_tidings({"on": True, "layout": "single"})["layout"], "single")
+        self.assertEqual(bridge.change_tidings({"layout": "sideways"})["layout"], "single")
+        bridge.save_tidings({"on": True, "cards": [{"id": x, "key": x, "title": x, "kind": "link", "at": time.time()} for x in "abc"]})
+        self.assertEqual([card["id"] for card in bridge.close_tidings(["a", "c", "gone"], "dismissed")["cards"]], ["b"])
+        lines = [json.loads(line) for line in bridge.TIDINGS_EVALS.read_text().splitlines()]
+        self.assertEqual([(line["card"], line["how"]) for line in lines], [("a", "dismissed"), ("c", "dismissed")])
 
     def test_only_allowed_bots_are_read(self):
         bridge.change_tidings({"on": True, "allowed": ["family", "missing", bridge.TIDINGS]})

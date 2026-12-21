@@ -230,6 +230,8 @@ enum WhatsNew {
                  text: "Reading further up a chat, the arrow back down gets a dot when a new reply is waiting below."),
             Item(symbol: "checkmark.seal.fill", tint: .green, title: "A clear desk",
                  text: "Clear the last thing in Waiting on You and the hermit is pleased."),
+            Item(symbol: "sparkles", tint: .indigo, title: "Tidings, tidied",
+                 text: "To-dos come first, the rest folds away, and cards leave once their meeting or event is over."),
         ]),
     ]
 

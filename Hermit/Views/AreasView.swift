@@ -267,6 +267,25 @@ struct AreaView: View {
                         ForEach(apps, id: \.self) { app in AppTile(app: ProjectsView.appName(app), url: nil, size: 18) }
                     }
                 }
+                if let area, area.unread == true {
+                    Button { editing = true } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("No bot reads \(area.record ?? "its source of truth")").font(.system(size: scaled(15), weight: .semibold))
+                                Text("Stages and dates stay as they are until you choose one.")
+                                    .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Text("Choose").font(.system(size: scaled(15), weight: .semibold)).foregroundStyle(tint)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .padding(14)
+                        .background(Theme.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                }
                 DecisionDeck(title: "Waiting on you", tint: tint, cards: (page?.waiting ?? []).map {
                     DeckCard(profile: $0.profile, session: $0.session, message: $0.message, title: $0.title,
                              project: $0.project, card: $0.card)
@@ -618,9 +637,14 @@ struct AreaEditor: View {
                 Section {
                     TextField("Such as Notion CRM", text: $record)
                     if !record.trimmingCharacters(in: .whitespaces).isEmpty {
+                        // Any bot, not only the area's: with none chosen below, this used to offer nobody.
                         Picker("Read by", selection: $recordBot) {
-                            Text("Its first bot").tag("")
-                            ForEach(store.bots.filter { bots.contains($0.profile) }) { bot in Text(bot.name).tag(bot.profile) }
+                            Text(bots.isEmpty ? "No one yet" : "Its first bot").tag("")
+                            ForEach(store.bots) { bot in Text(bot.name).tag(bot.profile) }
+                        }
+                        if bots.isEmpty, recordBot.isEmpty {
+                            Label("Choose a bot, or it's never read.", systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote).foregroundStyle(.orange)
                         }
                     }
                 } header: {
