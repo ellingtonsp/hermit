@@ -760,6 +760,7 @@ struct HomeView: View {
         let sections = InboxEntry.sections(found)
         // Pinned chats are ordinary rows kept at the top, so pinning never hides a chat's preview.
         let rows = query.isEmpty ? sections.pinned + sections.rows : found
+        let order: [String] = flat ? [] : rows.map(\.id)
         return List {
             if let error = store.loadError {
                 Button {
@@ -830,7 +831,7 @@ struct HomeView: View {
         .scrollDismissesKeyboard(.interactively)
         // A chat with something new glides to its place rather than jumping there. Not while searching, when
         // the list changes with every letter.
-        .motion(.snappy, value: flat ? [] : rows.map(\.id))
+        .motion(.snappy, value: order)
         .refreshable {
             await store.refresh()
             await store.refreshInbox()
