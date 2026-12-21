@@ -6981,5 +6981,37 @@ class InformationCardTests(unittest.TestCase):
         card = {"card": {"app": "Browser", "title": "Enter the code", "info": True, "browser": {"site": "https://example.com"}}}
         self.assertEqual(bridge.card_need(json.dumps(card))["kind"], "card")
 
+
+class PickerExtrasTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name)
+        home = self.root / "bot"
+        home.mkdir()
+        (home / "config.yaml").write_text("model:\n  default: glm-5.2\n  provider: ollama-cloud\n")
+        for patcher in (mock.patch.object(bridge, "homes", return_value={"bot": home}),
+                        mock.patch.object(bridge, "PICKER_EXTRAS", self.root / "picker-models.json")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_an_extra_model_joins_the_short_list(self):
+        bridge.PICKER_EXTRAS.write_text(json.dumps({"models": [
+            {"provider": "ollama-cloud", "model": "deepseek-v4.1-flash:1214"},
+            {"provider": "ollama-cloud", "model": "glm-5.2"}]}))
+        self.assertEqual(bridge.picker_models(), [
+            {"provider": "ollama-cloud", "model": "glm-5.2"},
+            {"provider": "ollama-cloud", "model": "deepseek-v4.1-flash:1214"}])
+        # Only the picker sees it: features that use the bots' own models don't.
+        self.assertEqual(bridge.configured_models(), [{"provider": "ollama-cloud", "model": "glm-5.2"}])
+
+    def test_no_file_or_a_bad_file_leaves_only_the_bots_models(self):
+        self.assertEqual(bridge.picker_models(), [{"provider": "ollama-cloud", "model": "glm-5.2"}])
+        bridge.PICKER_EXTRAS.write_text("not json")
+        self.assertEqual(len(bridge.picker_models()), 1)
+        bridge.PICKER_EXTRAS.write_text(json.dumps([{"provider": "x", "model": "bad name; rm"}, {"model": "y"}]))
+        self.assertEqual(len(bridge.picker_models()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
