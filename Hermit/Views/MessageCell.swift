@@ -266,14 +266,14 @@ final class MessageCell: UICollectionViewCell, UIContextMenuInteractionDelegate,
                     items.append(UIAction(title: "Steer Now", image: UIImage(systemName: BusySend.steer.icon)) { _ in actions.changePending(id, .steer) })
                 }
                 items.append(UIAction(title: "Interrupt and Send", image: UIImage(systemName: BusySend.interrupt.icon)) { _ in actions.changePending(id, .interrupt) })
-                items.append(UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in Self.copy(text) })
+                items.append(UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in Self.copyText(text) })
                 items.append(UIAction(title: "Remove from Queue", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in actions.removePending(id) })
                 return UIMenu(title: "Waiting to send", children: items)
             }
         }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             var items: [UIMenuElement] = [
-                UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in Self.copy(words) },
+                UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in Self.copyText(words) },
                 UIAction(title: "Select Text", image: UIImage(systemName: "selection.pin.in.out")) { _ in actions.select(words) },
                 UIAction(title: "Reply", image: UIImage(systemName: "arrowshape.turn.up.left")) { _ in actions.reply(replyText) },
                 UIAction(title: "Share", image: UIImage(systemName: "square.and.arrow.up")) { _ in self?.share(words) },
@@ -285,7 +285,7 @@ final class MessageCell: UICollectionViewCell, UIContextMenuInteractionDelegate,
         }
     }
 
-    private static func copy(_ text: String) {
+    private static func copyText(_ text: String) {
         UIPasteboard.general.string = text
         Haptics.tap()
     }
