@@ -257,6 +257,7 @@ struct HomeView: View {
                 }
             }
             if env["HERMES_SCREEN"] == "create" { editor = .create }
+            if env["HERMES_SCREEN"] == "sidechat" { editor = .createSideChat }
             if env["HERMES_SCREEN"] == "routines" { go(.routines) }
             if env["HERMES_SCREEN"] == "hub" { showHub = true }
             if env["HERMES_SCREEN"] == "waiting" { go(.waiting) }
@@ -540,6 +541,7 @@ struct HomeView: View {
     private var sidebar: some View {
         PlacesSidebar(place: placeBinding, places: places, count: placeCount, dot: placeDot,
                       settings: { showSettings = true }, newBot: { editor = .create },
+                      newSideChat: { editor = .createSideChat },
                       newGroup: { showNewGroup = true }, more: { showHub = true })
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
             .toolbar(removing: .sidebarToggle)
@@ -723,6 +725,7 @@ struct HomeView: View {
             GlassCircleButton(systemName: "ellipsis", label: "Routines, tools, connectors and usage") { showHub = true }
             Menu {
                 Button("New Bot", systemImage: "sparkles") { editor = .create }
+                Button("New Side Chat", systemImage: "bubble.left.and.bubble.right") { editor = .createSideChat }
                 Button("New Group", systemImage: "person.3") { showNewGroup = true }
             } label: {
                 Image(systemName: "plus")

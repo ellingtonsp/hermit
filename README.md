@@ -67,8 +67,8 @@ the copy can't be replaced where it is, the disk image opens for you to drag Her
 ### Inbox
 
 Every paired Hermes profile is a bot in one list with your group chats, sorted by latest activity. The
-top has Settings, **Your Bots** (routines, tools and skills, connectors and usage) and **+** for a new bot
-or group. Beside the search field sit **Waiting on You** and **Tidings**.
+top has Settings, **Your Bots** (routines, tools and skills, connectors and usage) and **+** for a new
+bot, side chat or group. Beside the search field sit **Waiting on You** and **Tidings**.
 
 - Search shows when messages are loading, offers Retry after a failure, and says No matches only after
   a successful search with neither matching chats nor messages. The clear button resets the query.
@@ -1270,8 +1270,9 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
 
 - **Approvals with the bridge off:** Hermes can only deliver a prompt to a watched turn, so turns started
   from the phone need the bridge running.
-- **Created bots:** **New Bot** makes a separate conversation on an existing profile, not a new Hermes
-  profile.
+- **Created bots:** **New Bot** makes a Hermes profile with its own settings, memory and model. It starts
+  with a copy of the default bot's model and the keys in its `.env`, minus every messaging channel's, so
+  remove any key it shouldn't have. **New Side Chat** is a separate conversation with an existing bot.
 - **Foreign sessions:** the API can't continue chats owned by Telegram or Desktop, other than Bot Chat.
   They're readable in All Conversations.
 - **Group chats:** text only, and updates arrive by polling rather than streaming.

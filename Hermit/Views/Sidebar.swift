@@ -75,6 +75,7 @@ struct PlacesSidebar: View {
     let dot: (HomePlace) -> Bool
     let settings: () -> Void
     let newBot: () -> Void
+    let newSideChat: () -> Void
     let newGroup: () -> Void
     let more: () -> Void
     @Environment(AppStore.self) private var store
@@ -90,6 +91,7 @@ struct PlacesSidebar: View {
                 GlassCircleButton(systemName: "ellipsis", label: "Routines, tools, connectors and usage", action: more)
                 Menu {
                     Button("New Bot", systemImage: "sparkles", action: newBot)
+                    Button("New Side Chat", systemImage: "bubble.left.and.bubble.right", action: newSideChat)
                     Button("New Group", systemImage: "person.3", action: newGroup)
                 } label: {
                     Image(systemName: "plus")

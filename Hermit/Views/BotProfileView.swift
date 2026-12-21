@@ -1,7 +1,7 @@
 import PhotosUI
 import SwiftUI
 
-/// New bots and side chats use the shape editor. A main bot's profile lives in Hermes.
+/// New bots and side chats use the shape editor, each saying which it makes. A main bot's profile lives in Hermes.
 struct BotSheet: View {
     let mode: BotEditorMode
 

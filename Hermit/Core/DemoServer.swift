@@ -263,6 +263,8 @@ enum DemoServer {
                         "hidden": changed["hidden"] as? Bool ?? false, "voiceCalls": changed["voiceCalls"] as? Bool ?? true,
                         "voiceContext": changed["voiceContext"] as? Bool ?? true]
             }]
+        case (false, "bots"):
+            throw cannot
         case (true, "updates/bridge"):
             return ["installed": "0.30.0", "latest": "0.30.0", "available": false, "canUpdate": true] as [String: Any]
         case (true, "voice/status"):
