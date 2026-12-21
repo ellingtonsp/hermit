@@ -2,7 +2,7 @@
 
 Last updated 2026-12-21. Update this when something is confirmed, breaks, or the plan changes.
 
-## Presses and small motion (2026-12-21, not yet built)
+## Presses and small motion (2026-12-21)
 
 - Buttons sink while held, inbox rows light up, and Send, Stop and the microphone trade places with a pop.
   The tray's count rolls, waiting cards and attachments slide in and out, and the inbox glides into its new
@@ -10,9 +10,8 @@ Last updated 2026-12-21. Update this when something is confirmed, breaks, or the
   in Waiting on You brings out the hermit. An empty Routines page says what a routine is and starts one.
 - Fixed on the way: Playful touches now hides the hermit on Home, as the setting always said, and the
   working line's shimmer and What's New follow Reduce Motion.
-- Only parsed with the Swift compiler on Linux. Not compiled against SwiftUI, run in a simulator or tried on
-  a phone. To check: tap to dictate and hold to talk, since the microphone now fades as it leaves; swipes
-  and long-press on inbox rows; the glass buttons mid-press on iOS 26; the tray with the keyboard up.
+- Built with Xcode and installed on an iPhone as Hermit Dev (optimized). The owner tried it there and approved
+  it; which checks were walked through wasn't recorded. Not tried on iPad or Mac.
 - What's New has notes for build 52. The build number is still 51.
 
 ## Chat motion (2026-12-18)
