@@ -87,24 +87,30 @@ struct Breathing: ViewModifier {
     }
 }
 
-/// The hermit, at the bottom of Home when nothing needs you. Tap it and it scuttles.
+/// The hermit, where nothing needs you: the bottom of Home, and Waiting on You. Tap it and it scuttles.
+/// Places that show it check `Whimsy.isOn` first.
 struct CaughtUpHermit: View {
+    var lines = ["All caught up", "Nothing waiting on you", "Inbox zero. Nice.", "All quiet in the shell"]
+    var size: CGFloat = 44
+    /// You just cleared the last thing, so it's worth a burst and a little dance.
+    var cheers = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scuttles = 0
+    @State private var bursts = 0
     @State private var shift = 0.0
     @State private var tilt = 0.0
-
-    private static let lines = ["All caught up", "Nothing waiting on you", "Inbox zero. Nice.", "All quiet in the shell"]
-    @State private var line = lines[0]
+    @State private var line = ""
 
     var body: some View {
         VStack(spacing: 8) {
             Image("HermitMark")
                 .resizable()
-                .frame(width: 44, height: 44)
+                .frame(width: size, height: size)
                 .foregroundStyle(Theme.tertiary)
                 .offset(x: shift)
                 .rotationEffect(.degrees(tilt))
+                .celebrate(bursts)
+                .accessibilityHidden(true)
             Text(line).font(.system(size: scaled(14))).foregroundStyle(Theme.tertiary)
         }
         .frame(maxWidth: .infinity)
@@ -113,12 +119,22 @@ struct CaughtUpHermit: View {
         .onTapGesture { scuttle() }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .onAppear { line = Self.lines.randomElement() ?? Self.lines[0] }
+        .onAppear {
+            if line.isEmpty { line = lines.randomElement() ?? "" }
+            guard cheers, bursts == 0 else { return }
+            bursts += 1
+            dance()
+        }
     }
 
     private func scuttle() {
         Haptics.step()
         scuttles += 1
+        dance()
+        if scuttles.isMultiple(of: 5) { line = "Okay, okay. Back in the shell." }
+    }
+
+    private func dance() {
         guard !reduceMotion else { return }
         let steps: [(Double, Double)] = [(-10, -6), (10, 6), (-6, -4), (0, 0)]
         for (index, step) in steps.enumerated() {
@@ -127,7 +143,6 @@ struct CaughtUpHermit: View {
                 tilt = step.1
             }
         }
-        if scuttles.isMultiple(of: 5) { line = "Okay, okay. Back in the shell." }
     }
 }
 

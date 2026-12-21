@@ -288,6 +288,7 @@ struct PairView: View {
                 } else {
                     try await store.claim(address: address, code: setupCode, approvedHTTPOrigin: approvedHTTPOrigin)
                 }
+                Haptics.success()
                 dismiss()
             } catch {
                 errorText = PairingHelp.message(for: error)
@@ -304,7 +305,10 @@ struct PairView: View {
         errorText = nil
         Task {
             do {
-                if try await store.claimThroughProxy(address: address) { dismiss() }
+                if try await store.claimThroughProxy(address: address) {
+                    Haptics.success()
+                    dismiss()
+                }
             } catch let refused as APIError where [401, 403].contains(refused.status) && !refused.message.isEmpty {
                 // The server's own words, such as who isn't allowed, say more here than the advice about codes.
                 errorText = refused.message
@@ -322,6 +326,7 @@ struct PairView: View {
         Task {
             do {
                 try await store.pair(parsed, approvedHTTPOrigin: approvedHTTPOrigin)
+                Haptics.success()
                 dismiss()
             } catch {
                 errorText = PairingHelp.message(for: error)

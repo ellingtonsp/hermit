@@ -8,6 +8,8 @@ struct WaitingView: View {
     @Environment(\.inColumn) private var inColumn
     /// Opens a bot's chat, at a card when there is one.
     let open: (Bot, String?) -> Void
+    /// Something was waiting while this was open, so an empty page means you cleared it.
+    @State private var hadSome = false
 
     private var waiting: [(bot: Bot, needs: [InboxState.Need])] {
         store.entries().compactMap { entry in
@@ -24,9 +26,15 @@ struct WaitingView: View {
                     PlaceTitle(title: "Waiting on You")
                 }
                 if waiting.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: "checkmark.circle").font(.system(size: scaled(34))).foregroundStyle(Theme.tertiary)
-                        Text("Nothing is waiting on you").foregroundStyle(Theme.secondary)
+                    Group {
+                        if Whimsy.isOn {
+                            CaughtUpHermit(lines: [hadSome ? "That's everything" : "Nothing is waiting on you"], size: 64, cheers: hadSome)
+                        } else {
+                            VStack(spacing: 10) {
+                                Image(systemName: "checkmark.circle").font(.system(size: scaled(34))).foregroundStyle(Theme.tertiary)
+                                Text("Nothing is waiting on you").foregroundStyle(Theme.secondary)
+                            }
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 80)
@@ -42,6 +50,7 @@ struct WaitingView: View {
         .foregroundStyle(Theme.primary)
         .background(inColumn ? Theme.background : Theme.surface)
         .presentationCornerRadius(40)
+        .onChange(of: waiting.isEmpty, initial: true) { _, empty in if !empty { hadSome = true } }
     }
 }
 

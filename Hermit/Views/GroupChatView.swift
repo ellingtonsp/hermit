@@ -215,7 +215,7 @@ struct GroupChatView: View {
                         } label: {
                             TeammateFace(handle: member, size: 28)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable(0.88))
                         .accessibilityLabel("Mention \(store.displayName(handle: member))")
                     }
                 }
@@ -243,7 +243,7 @@ struct GroupChatView: View {
                         .frame(width: 38, height: 38)
                         .background(Theme.pill, in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable(0.88))
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Send")
             }

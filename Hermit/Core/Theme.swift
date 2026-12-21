@@ -65,7 +65,7 @@ struct GlassCircleButton: View {
                 .contentShape(Circle())
                 .glass(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable(0.9))
         .accessibilityLabel(label)
     }
 }
@@ -106,6 +106,7 @@ extension Date {
 /// near white in the dark, and draws the label in white on top of it.
 struct ProminentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -116,9 +117,81 @@ struct ProminentButtonStyle: ButtonStyle {
             .background(Theme.pill, in: Capsule())
             .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
             .contentShape(Capsule())
+            .scaleEffect(PressFeel.scale(pressed: configuration.isPressed, to: 0.96, reduceMotion: reduceMotion))
+            .animation(PressFeel.animation(pressed: configuration.isPressed), value: configuration.isPressed)
     }
 }
 
 extension ButtonStyle where Self == ProminentButtonStyle {
     static var prominent: ProminentButtonStyle { ProminentButtonStyle() }
+}
+
+/// How a button gives under a finger: down at once, then back with a little spring.
+enum PressFeel {
+    static func scale(pressed: Bool, to depth: CGFloat, reduceMotion: Bool) -> CGFloat {
+        pressed && !reduceMotion ? depth : 1
+    }
+
+    static func animation(pressed: Bool) -> Animation {
+        pressed ? .easeOut(duration: 0.1) : .spring(duration: 0.35, bounce: 0.4)
+    }
+}
+
+/// A button drawn by its own label that sinks a little while it's held. Small round buttons sink further than
+/// wide ones, since the same scale moves their edges less. With Reduce Motion it dims instead. The dimming is
+/// only for then: glass drawn at part opacity loses its blur.
+struct PressableButtonStyle: ButtonStyle {
+    var depth: CGFloat = 0.96
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(PressFeel.scale(pressed: configuration.isPressed, to: depth, reduceMotion: reduceMotion))
+            .opacity(!isEnabled ? 0.5 : configuration.isPressed && reduceMotion ? 0.6 : 1)
+            .animation(PressFeel.animation(pressed: configuration.isPressed), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressableButtonStyle {
+    static var pressable: PressableButtonStyle { PressableButtonStyle() }
+    static func pressable(_ depth: CGFloat) -> PressableButtonStyle { PressableButtonStyle(depth: depth) }
+}
+
+private struct ValueMotion<Value: Equatable>: ViewModifier {
+    let animation: Animation
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : animation, value: value)
+    }
+}
+
+extension View {
+    /// As `animation(_:value:)`, but the change is immediate with Reduce Motion.
+    func motion<Value: Equatable>(_ animation: Animation, value: Value) -> some View {
+        modifier(ValueMotion(animation: animation, value: value))
+    }
+}
+
+/// How many of something, on the corner of a button. It pops in, and its number rolls.
+struct CountBadge: View {
+    let count: Int
+
+    var body: some View {
+        ZStack {
+            if count > 0 {
+                Text("\(count)")
+                    .font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
+                    .contentTransition(.numericText(value: Double(count)))
+                    .foregroundStyle(Theme.pillText)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 20, minHeight: 20)
+                    .background(Theme.pill, in: Capsule())
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+            }
+        }
+        .motion(.spring(duration: 0.35, bounce: 0.4), value: count)
+    }
 }
