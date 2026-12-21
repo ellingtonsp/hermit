@@ -765,6 +765,22 @@ final class AppStore {
         persist()
     }
 
+    /// Makes a full bot on the Mac, then takes it on here with the look chosen for it.
+    func createBot(name: String, job: String, shape: AvatarShape, color: BotColor) async throws {
+        guard let main = api(for: "default") else {
+            throw APIError(status: 0, message: "Connect \(Bot.displayName(for: "default")) first. New bots are made through it.")
+        }
+        let profile = try await main.createBot(name: name, job: job)
+        await syncFromHermes()
+        guard var bot = bots.first(where: { $0.profile == profile && $0.usesBotChat }) else {
+            throw APIError(status: 0, message: "\(name) was made, but hasn't appeared here yet. Close this and pull to refresh.")
+        }
+        bot.shape = shape
+        bot.color = color
+        upsert(bot)
+        chat(for: bot).applyBot(bot)
+    }
+
     func syncFromHermes() async {
         guard let profile = pairedProfiles.first, let api = api(for: profile) else { return }
         // The demo only takes names and switches back, after a change made on a bot's profile. Its groups,

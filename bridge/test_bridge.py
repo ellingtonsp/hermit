@@ -3702,6 +3702,67 @@ class NewSkillTests(unittest.TestCase):
             self.assertFalse(self.ok(relative), relative)
 
 
+class CreateBotTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name)
+        (self.root / "profiles/sales").mkdir(parents=True)
+        patcher = mock.patch.object(bridge, "HOME", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.calls = []
+
+    def hermes(self, method, wait=20, **params):
+        self.calls.append((method, params))
+        home = self.root / "profiles" / params["name"]
+        home.mkdir()
+        (home / ".env").write_text("MODEL_API_KEY=m\n")
+        return {"ok": True, "name": params["name"]}
+
+    def make(self, title, job="", rpc=None):
+        self.readied = []
+        with mock.patch.object(bridge, "gateway_rpc", side_effect=rpc or self.hermes):
+            return bridge.create_bot(title, job, ready=lambda name, home: self.readied.append(name))
+
+    def test_a_bot_is_a_real_profile_with_its_own_key_name_and_job(self):
+        self.assertEqual(self.make("  Travel  Planner ", "Plan trips."), {"profile": "travel-planner"})
+        method, params = self.calls[0]
+        self.assertEqual(method, "profiles.create")
+        self.assertEqual(params, {"name": "travel-planner", "no_alias": True, "share_auth": True,
+                                  "description": "Plan trips.", "soul": "You are Travel Planner.\n\nPlan trips.\n"})
+        home = self.root / "profiles/travel-planner"
+        self.assertEqual(len(bridge.api_key(home)), 64)
+        self.assertIn("MODEL_API_KEY=m", (home / ".env").read_text())
+        self.assertEqual((home / ".env").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(bridge.bot_info("travel-planner", home)["title"], "Travel Planner")
+        self.assertEqual(self.readied, ["travel-planner"])
+
+    def test_without_a_job_hermes_keeps_its_own_personality(self):
+        self.make("Caf\u00e9 2")
+        self.assertEqual(self.calls[0][1], {"name": "cafe-2", "no_alias": True, "share_auth": True})
+
+    def test_a_name_that_cant_be_used_never_reaches_hermes(self):
+        for title in ("", "   ", "x" * 61, "\u65c5\u884c", "Sales", "Tidings"):
+            with self.assertRaises(bridge.VoiceError, msg=title):
+                self.make(title)
+        with self.assertRaises(bridge.VoiceError):
+            self.make("Fine", "x" * 4001)
+        self.assertEqual(self.calls, [])
+
+    def test_hermess_own_refusal_is_shown_and_other_failures_are_not(self):
+        def refuse(code):
+            error = ValueError("request_failed")
+            error.code = code
+            return mock.Mock(side_effect=error)
+        with self.assertRaisesRegex(bridge.VoiceError, "Choose another"):
+            self.make("Root", rpc=refuse(4062))
+        with self.assertRaises(ValueError) as caught:
+            self.make("Root", rpc=refuse(5062))
+        self.assertNotIsInstance(caught.exception, bridge.VoiceError)
+        self.assertEqual(self.readied, [])
+
+
 class ModelChoiceTests(unittest.TestCase):
     def test_real_model_names_pass(self):
         for model, provider in [("claude-sonnet-5-5", "anthropic"), ("glm-5.3-flash", "ollama-cloud"),

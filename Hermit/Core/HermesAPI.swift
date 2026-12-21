@@ -342,6 +342,22 @@ struct HermesAPI: Sendable {
         try JSONDecoder().decode(BotInfoList.self, from: await send(bridgeRequest("/bots"))).bots
     }
 
+    /// Makes a full Hermes bot: a profile with its own settings, memory and model. Returns the profile's
+    /// name. Hermes copies its built-in skills in, which can take longer than most requests.
+    func createBot(name: String, job: String) async throws -> String {
+        struct Created: Decodable { let profile: String }
+        var request = try bridgeRequest("/bots")
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["name": name, "job": job])
+        do {
+            return try JSONDecoder().decode(Created.self, from: await send(request)).profile
+        } catch let error as APIError where error.status == 404 {
+            throw APIError(status: 404, message: "Update Hermit's setup on your \(Host.name) to make bots from here.")
+        }
+    }
+
     func avatar(of profile: String) async throws -> Data {
         try await send(bridgeRequest("/avatars/\(profile).png"))
     }
