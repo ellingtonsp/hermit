@@ -11,7 +11,7 @@ struct HelpTopic: Sendable {
 enum Help {
     static let areas = HelpTopic(
         title: "Areas and projects",
-        text: "Areas are the big parts of your work or life, each with its own rules: what a project is there, its stages, its bots and where its records are kept. Projects live in an area: one ongoing thing worth following, with its own page. Everything else in an area is its pulse. Bots suggest new projects; you choose.",
+        text: "Areas are the big parts of your work or life, each with its own rules: what a project is there, its stages, its bots and where its records are kept. Projects live in an area: one ongoing thing worth following, with its own page. Everything else in an area is its pulse. Bots suggest new projects, and Hermit can find them in the chats you choose; you decide.",
         example: "Area: Sales. Projects: Acme deal, Globex deal. Pulse: a one-off intro and a newsletter.")
     static let projectIs = HelpTopic(
         title: "What a project is here",

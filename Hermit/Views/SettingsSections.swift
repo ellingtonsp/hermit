@@ -90,6 +90,10 @@ struct FeaturesSettingsCard: View {
                 CardDivider()
                 ToggleRow(title: "Prepared work", subtitle: "In areas that ask for it, bots get drafts, record changes and invites ready to approve. Nothing is sent until you tap.",
                           isOn: $prepareWork)
+                CardDivider()
+                NavigationLink { FinderSettingsView() } label: {
+                    SettingsRow(title: "Find projects", subtitle: "Suggests projects from the chats you choose", value: nil)
+                }
             }
             CardDivider()
             NavigationLink { TidingsSettingsView() } label: {

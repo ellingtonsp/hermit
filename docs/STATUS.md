@@ -2,6 +2,16 @@
 
 Last updated 2026-12-21. Update this when something is confirmed, breaks, or the plan changes.
 
+## Projects found in your chats (2026-12-21, bridge 0.75.23)
+
+- Once a day, the chats someone chose are read together for projects that run across them, compared with every project
+  they have, and offered. Off until chosen.
+- Bridge (897) and plugin (124) tests pass. Run on real chats against copies of the project files: 7 new ones offered,
+  one merge that was right, and talk added to 12 projects, with no second copy of a project already kept. Names vary a
+  little from run to run. Whether the offers are worth taking is for daily use to show.
+- In the simulator, with made-up projects and a pretend look: the offer, choosing chats, a look running, the
+  suggestions, adding one and its page. App tests (296) pass. Not on a phone yet.
+
 ## Next up, dates in Quiet, and Tidings after a restart (2026-12-21, bridge 0.75.22)
 
 - Projects opens with what's due from each area's source of truth, an area with one lists its projects by next date,

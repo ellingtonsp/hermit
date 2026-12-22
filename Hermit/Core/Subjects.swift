@@ -23,6 +23,16 @@ struct SubjectPage: Decodable, Sendable {
     var area: String?
     var stage: String?
     var areas: [AreaChoice]?
+    /// What done looks like, and what was said about it in your chats, newest first.
+    var outcome: String?
+    var talk: [Talk]?
+
+    struct Talk: Decodable, Sendable, Hashable {
+        let bot: String
+        /// A day, as YYYY-MM-DD, or empty.
+        var date: String?
+        let text: String
+    }
     /// What the page leads with once there are areas: facts and open actions, each resting on mail or cards.
     var brief: Brief?
     /// Its row in the area's source of truth, such as a Notion CRM, as a bot last read it. Its stage comes from here.
@@ -221,6 +231,18 @@ struct ProjectList: Decodable, Sendable {
     var suggestions: [Suggestion]?
     /// Every connector a bot has, such as Wispr Flow, for an area to name as somewhere its work lives.
     var connectors: [Connector]?
+    /// Looking for projects in your chats. Nil from an older bridge.
+    var finder: Finder?
+
+    struct Finder: Decodable, Sendable, Hashable {
+        /// Nil until you've chosen: then nothing is read.
+        var on: Bool?
+        /// Whose chats are read, or before you've chosen, the ones offered.
+        var bots: [String]
+        var ran: Double?
+        var running: Bool?
+        var problem: String?
+    }
 
     struct Connector: Decodable, Sendable, Hashable {
         /// "mcp:" and the connector's name, such as mcp:wispr-flow.
@@ -269,10 +291,16 @@ struct ProjectList: Decodable, Sendable {
 
             /// Days from today, negative once it's late. Nil for a date that can't be read.
             func days(from now: Date = .now, calendar: Calendar = .current) -> Int? {
-                let parts = date.split(separator: "-").compactMap { Int($0) }
-                guard parts.count == 3,
-                      let day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return nil }
+                guard let day = day(in: calendar) else { return nil }
                 return calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: day).day
+            }
+
+            var day: Date? { day(in: .current) }
+
+            private func day(in calendar: Calendar) -> Date? {
+                let parts = date.split(separator: "-").compactMap { Int($0) }
+                guard parts.count == 3 else { return nil }
+                return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
             }
 
             /// "3 days late", "Today", "Tomorrow", "Friday" or "Jan 4".
@@ -388,6 +416,9 @@ struct Suggestion: Decodable, Sendable, Hashable, Identifiable {
     var area: String?
     var into: String?
     var about: String?
+    /// For one found in your chats: every bot it came up with, and a date you gave, as YYYY-MM-DD.
+    var bots: [String]?
+    var due: String?
 }
 
 /// One area's page: its projects and its pulse.
@@ -492,6 +523,15 @@ extension HermesAPI {
     /// Makes, changes or removes an area. `fields` carries its name and whatever changes.
     func changeArea(_ fields: [String: any Sendable]) async throws -> ProjectList {
         try await projectsPost(["area_change": fields])
+    }
+
+    /// Turns looking for projects in your chats on or off, chooses whose, or looks now.
+    func changeFinder(on: Bool? = nil, bots: [String]? = nil, look: Bool = false) async throws -> ProjectList {
+        var fields: [String: any Sendable] = [:]
+        fields["on"] = on
+        fields["bots"] = bots
+        if look { fields["look"] = true }
+        return try await projectsPost(["finder": fields])
     }
 
     /// Yes or no to a suggestion. Yes can carry a new name, an area, or a project to merge into.

@@ -245,6 +245,13 @@ project) and **Not this**, which is remembered. Bots keep each project's stage f
 (`hermit_project` with `stage`), and one closed in its source is suggested for archiving. A project's page has
 an area and stage menu.
 
+**Found in your chats:** choose which bots' chats may be read (the offer on Projects, or **Settings → Features → Find
+projects**), and once a day Sonnet, through Hermes, reads the last 45 days of them and their cards for efforts that
+run across chats, whether or not they have a record anywhere. It's off until you choose, and it only suggests: a new
+project with where it was said, or a merge of two you have that look the same. Every project in every area is compared
+first, with archived ones and ones you turned down, so what belongs to a project you have joins it instead. A project
+you add starts with its cards, what done looks like, and **In your chats**, the lines that led to it.
+
 Project and area pages open with **Waiting on you**: the real cards, full size, one at a time, swiped
 sideways with a count ("2 of 7"). A draft can be edited and sent, a choice answered, right there. A card from one
 of a bot's routine chats runs through the Mac for that chat, as a card helper, and the bot hears how it went;
@@ -1179,7 +1186,7 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /tidings/refresh` | Any key | Look now |
 | `POST /tidings/context` | Any key | A device's Calendar and Reminders lines, for sources that are on |
 | `POST /tidings/rate`, `/tidings/close` | Any key | A thumb with an optional note, and marking a card done or dismissed |
-| `GET /projects`, `POST /projects` | Any key | Every project with its counts; shape one by name: `state` (focus, active, quiet, archived), `order`, `rename`, `merge_into`, `forget`. Empty or refused while Projects is off |
+| `GET /projects`, `POST /projects` | Any key | Every project with its counts; shape one by name: `state` (focus, active, quiet, archived), `order`, `rename`, `merge_into`, `forget`. `finder` (`on`, `bots`, `look`) sets whose chats are read to find projects. Empty or refused while Projects is off |
 | `GET /subject?name=` | Any key | Everything about one subject: cards naming it in any bot's chats, whether each still waits, and Tidings cards. Empty while Subjects is off |
 | `POST /presence` | Any key | Say a chat is on screen, so its pushes are skipped |
 | `POST /integrations` | Any key | Save which Mac integrations bots may use |

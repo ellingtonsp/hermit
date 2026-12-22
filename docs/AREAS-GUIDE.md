@@ -14,7 +14,8 @@ Waiting on you deck or the area editor, for what that part is and an example. Ke
 - **Areas** are the big parts of your work or life: *Sales*, *Fundraising*, *Family*. Each has its own
   rules: what a project is there, its stages, which bots work on it, and where its truth is kept.
 - **Projects** live in an area. A project is one ongoing thing worth following: a deal, a grant, a trip, a
-  release. Each project has its own page.
+  release. Not every project has a record somewhere: a recovery, a grant or this year's taxes is one too. Each
+  project has its own page.
 - **Pulse** is everything in an area that isn't a project: one-off cards, notices, small asks. It's listed on
   the area's page, newest first, and any of it can be made into a project.
 
@@ -45,6 +46,10 @@ Projects → **New area**, or the **⚙︎** on an area's page to change one.
 ## Projects
 
 **Making one.** Any of these:
+- Let Hermit find them. **Find projects in your chats**, on Projects, asks which bots' chats it may read. Once a day
+  it looks for what keeps coming up, across bots and areas, and suggests it with where it was said. It compares every
+  project you have first, archived ones too, so it adds to one you have rather than offering a second. When two of
+  yours look like the same thing, it offers to merge them. It doesn't offer again what you turned down.
 - Accept a bot's suggestion on Projects ("Acme Corp: 3 cards in 14 days").
 - Hold a pulse item on an area's page and choose **Make a project**.
 - Ask a bot. Bots can propose areas and projects; each proposal waits for your yes.
@@ -65,7 +70,7 @@ the menu at the top moves it to another area.
 4. **Where it stands**: one line and a few facts that are true now. Each one has chips showing what it rests on;
    a mail chip opens Gmail, a card chip opens its chat. Hold any fact and choose **This is wrong** to remove it.
 5. **Actions**: what's open, yours first, then the other side's, then the bots'.
-6. **Sources** and **Cards**: every link, file and card about it.
+6. **Sources**, **In your chats** and **Cards**: every link, file and card about it, and what was said about it lately.
 
 ## Sources of truth
 
@@ -136,6 +141,7 @@ them.
 ## Settings
 
 - **Settings → Features → Projects** turns the whole feature on or off.
+- **Settings → Features → Find projects** chooses whose chats are read to find projects, or turns that off.
 - **Settings → Features → Prepared work** stops all prepared drafts and record changes, whatever each area says.
 - **Settings → Cards → Card helpers** stops taps running apart; they go to the bot's chat instead.
 

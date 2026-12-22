@@ -464,6 +464,16 @@ Why things are built the way they are, and the traps already hit. Check here bef
   step come only from it; `behind` items need a field the row has and evidence other than `r1`, and become
   `prepare_actions` items keyed by evidence plus field, sent to `record_bot`. `brief.record_at` makes the brief
   rewrite after each read.
+- **Finding projects (bridge 0.75.23).** `find_projects` sends the chosen bots' chats and cards, with every kept
+  project, in one request (about 200,000 characters for fifteen bots, 50 s on Sonnet), since an effort shows only when
+  the bots are read together. The model says what's the same; `take_findings` checks it again, because names differ from
+  run to run: `kept_project` compares names without plain words such as "deal", in every area and state, and the same
+  check now guards a bot's `propose`. A find needs two quotes from bots that were really read. `declined_names` is
+  what lets the model see what was turned down, since `declined` holds only hashes.
+- It asks through `finder_worker`, not `voice_worker`, which answers one thing at a time: a 50-second look would have
+  held up a call. Bot Chats are `hidden` in Hermes's sessions, so filtering hidden ones out reads nothing.
+- A card's own subject beats the sorted one, so a found project takes its cards' subjects as aliases, but only a
+  subject whose cards are all about it.
 - **Next dates (bridge 0.75.22).** `project_due` copies the next date from the row: a field that is only a date, whose
   label says next, follow-up or due and not last. A date inside a sentence isn't one, or a note such as "Call held
   12/18" would become a deadline. The bridge sends the day as text and the app counts from it, so "today" is the
