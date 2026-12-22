@@ -77,9 +77,12 @@ struct SubjectView: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                 } else if let problem {
                     Text(problem).foregroundStyle(Theme.secondary).padding(.top, 40)
-                } else if items.isEmpty {
+                } else if items.isEmpty, page?.talk?.isEmpty != false {
                     Text("Nothing else is about \(name) yet.").foregroundStyle(Theme.secondary)
                         .frame(maxWidth: .infinity).padding(.top, 60)
+                }
+                if let outcome = page?.outcome, !outcome.isEmpty {
+                    Text(outcome).font(.system(size: scaled(16))).padding(.horizontal, 4)
                 }
                 if let record = page?.record { recordView(record) }
                 if let page, let brief = page.brief {
@@ -94,6 +97,7 @@ struct SubjectView: View {
                     briefView(brief)
                     actionsView(brief)
                     sourcesSection
+                    talkSection
                     if !rest.isEmpty { section("Cards", rest) }
                 } else {
                     if let page, page.summary != nil || page.summarizing == true || page.suggested_type != nil {
@@ -101,6 +105,7 @@ struct SubjectView: View {
                     }
                     if !waiting.isEmpty { section("Waiting on you", waiting) }
                     if page != nil { sourcesSection }
+                    talkSection
                     if !rest.isEmpty { section(waiting.isEmpty ? nil : "Everything else", rest) }
                 }
             }
@@ -708,6 +713,46 @@ struct SubjectView: View {
         if bots > 1 { parts.append("from \(bots) bots") }
         if !waiting.isEmpty { parts.append("\(waiting.count) waiting") }
         return parts.joined(separator: " · ")
+    }
+
+    /// What was said about it in your chats, as the last look found it. A line opens that bot's chat.
+    @ViewBuilder private var talkSection: some View {
+        if let talk = page?.talk, !talk.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("In your chats").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
+                    .padding(.horizontal, 4)
+                SettingsCard {
+                    ForEach(Array(talk.enumerated()), id: \.offset) { index, line in
+                        if index > 0 { CardDivider() }
+                        talkRow(line)
+                    }
+                }
+            }
+        }
+    }
+
+    private func talkRow(_ line: SubjectPage.Talk) -> some View {
+        let speaker = bot(line.bot)
+        let day = line.date.flatMap { $0.isEmpty ? nil : ProjectList.Project.Due(date: $0).day }
+        return Button {
+            guard let speaker else { return }
+            Haptics.tap()
+            dismiss()
+            store.pendingChat = speaker
+        } label: {
+            HStack(spacing: 12) {
+                if let speaker { BotFace(bot: speaker, size: 32) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(line.text).font(.system(size: scaled(16))).lineLimit(3)
+                    Text([speaker?.name, day?.formatted(.dateTime.month(.abbreviated).day())].compactMap(\.self).joined(separator: " · "))
+                        .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 12).padding(.horizontal, 18)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func section(_ title: String?, _ items: [SubjectPage.Item]) -> some View {

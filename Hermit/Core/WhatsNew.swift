@@ -234,6 +234,8 @@ enum WhatsNew {
                  text: "To-dos come first, the rest folds away, and cards leave once their meeting or event is over."),
             Item(symbol: "calendar.badge.clock", tint: .purple, title: "What's next, first",
                  text: "Projects opens with what's late, due today and coming up, from your area's source of truth."),
+            Item(symbol: "text.magnifyingglass", tint: .teal, title: "Projects, found for you",
+                 text: "Choose the chats Hermit may read, and it suggests projects from what keeps coming up across your bots."),
         ]),
     ]
 

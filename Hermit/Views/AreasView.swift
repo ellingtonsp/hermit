@@ -95,8 +95,8 @@ struct SuggestionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                if let bot = store.bots.first(where: { $0.profile == suggestion.by }) {
-                    BotFace(bot: bot, size: 20).clipShape(Circle())
+                HStack(spacing: -6) {
+                    ForEach(faces) { bot in BotFace(bot: bot, size: 20).clipShape(Circle()) }
                 }
                 Text(heading).font(.system(size: scaled(15), weight: .semibold)).lineLimit(2)
             }
@@ -107,13 +107,18 @@ struct SuggestionCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(found, id: \.self) { line in
                         Label(line, systemImage: "checkmark").font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
-                            .labelStyle(.titleAndIcon).lineLimit(1)
+                            .labelStyle(.titleAndIcon).lineLimit(suggestion.bots == nil ? 1 : 2)
                     }
                 }
             }
+            if let due = suggestion.due {
+                Label("Due \(ProjectList.Project.Due(date: due).label())", systemImage: "calendar")
+                    .font(.system(size: scaled(13), weight: .medium)).foregroundStyle(Theme.secondary)
+            }
             HStack(spacing: 8) {
                 button(primaryLabel, primary: true) {
-                    answer(true, nil, suggestion.kind == "project" ? (suggestion.area ?? areas.first?.slug) : nil, nil)
+                    // With no area that fits, it's kept outside them rather than put in the first.
+                    answer(true, nil, suggestion.kind == "project" ? suggestion.area : nil, nil)
                 }
                 if suggestion.kind == "project" || suggestion.kind == "area" {
                     button("Rename", primary: false) {
@@ -153,9 +158,13 @@ struct SuggestionCard: View {
             Button("Cancel", role: .cancel) {}
             Button("Add") {
                 let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !name.isEmpty { answer(true, name, suggestion.area ?? areas.first?.slug, nil) }
+                if !name.isEmpty { answer(true, name, suggestion.area, nil) }
             }
         }
+    }
+
+    private var faces: [Bot] {
+        Array((suggestion.bots ?? [suggestion.by].compactMap(\.self)).compactMap { p in store.bots.first { $0.profile == p } }.prefix(3))
     }
 
     private var areaName: String? {

@@ -19,6 +19,8 @@ struct ProjectsView: View {
     @State private var newArea = false
     @State private var showLoose = false
     @State private var showLate = false
+    @State private var showSuggestions = false
+    @State private var choosingChats = false
 
     private var areas: [Area] { list?.areas ?? [] }
     /// Every area, with the ones that have nothing in them yet last, so a new one shows the moment it's made.
@@ -67,7 +69,22 @@ struct ProjectsView: View {
                 .font(.system(size: scaled(14)))
                 .listRowBackground(Color.clear)
             }
+            if list?.finder?.running == true {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Looking through your chats for projects").foregroundStyle(Theme.secondary)
+                }
+                .font(.system(size: scaled(14)))
+                .listRowBackground(Color.clear)
+            }
+            if let finder = list?.finder, finder.on == nil {
+                FinderOffer { choosingChats = true } decline: { changeFinder(on: false) }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             if areas.isEmpty {
+                suggestionsSection
                 section("Focus", projects("focus"))
                 section("Active", projects("active"))
                 folded("Quiet", projects("quiet"), open: $showQuiet)
@@ -97,6 +114,15 @@ struct ProjectsView: View {
             }
             .disabled(list?.sorting == true)
             .listRowBackground(Color.clear)
+            if let finder = list?.finder, finder.on != nil {
+                Button {
+                    Haptics.tap()
+                    choosingChats = true
+                } label: {
+                    Label("Find projects in your chats", systemImage: "text.magnifyingglass").foregroundStyle(Theme.secondary)
+                }
+                .listRowBackground(Color.clear)
+            }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -113,6 +139,19 @@ struct ProjectsView: View {
         .sheet(item: Binding(get: { openedArea.map { Opened(name: $0) } }, set: { openedArea = $0?.name })) { item in
             AreaView(name: item.name).environment(store).followsCall(always: true)
                 .onDisappear { Task { await load() } }
+        }
+        .task(id: list?.finder?.running == true) {
+            while !Task.isCancelled, list?.finder?.running == true {
+                try? await Task.sleep(for: .seconds(5))
+                await load()
+            }
+        }
+        .sheet(isPresented: $choosingChats) {
+            NavigationStack {
+                FinderSettingsView(finder: list?.finder) { list = $0 }
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { choosingChats = false } } }
+            }
+            .environment(store)
         }
         .sheet(isPresented: $newArea, onDismiss: {
             if let made = madeArea {
@@ -150,17 +189,7 @@ struct ProjectsView: View {
     /// What bots suggest, then each area with its pulse, then projects in no area.
     @ViewBuilder private var areasHome: some View {
         nextUp
-        if let suggestions = list?.suggestions, !suggestions.isEmpty {
-            Section("Suggestions") {
-                ForEach(suggestions) { suggestion in
-                    SuggestionCard(suggestion: suggestion, areas: areas, projects: list?.projects ?? []) { accept, rename, area, into in
-                        answer(suggestion, accept: accept, rename: rename, area: area, into: into)
-                    }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
-                    .listRowBackground(Color.clear)
-                }
-            }
-        }
+        suggestionsSection
         if !shownAreas.isEmpty {
             Section {
                 ForEach(shownAreas) { area in
@@ -176,6 +205,27 @@ struct ProjectsView: View {
         }
         let loose = (list?.projects ?? []).filter { $0.area == nil && $0.state != "archived" }
         folded("Not in an area", loose, open: $showLoose)
+    }
+
+    /// What waits on your yes, a few at a time so they don't bury your areas.
+    @ViewBuilder private var suggestionsSection: some View {
+        if let suggestions = list?.suggestions, !suggestions.isEmpty {
+            let shown = showSuggestions || suggestions.count <= 4 ? suggestions : Array(suggestions.prefix(3))
+            Section("Suggestions") {
+                ForEach(shown) { suggestion in
+                    SuggestionCard(suggestion: suggestion, areas: areas, projects: list?.projects ?? []) { accept, rename, area, into in
+                        answer(suggestion, accept: accept, rename: rename, area: area, into: into)
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+                if shown.count < suggestions.count {
+                    Button("\(suggestions.count - shown.count) more suggestions") { withAnimation(.snappy) { showSuggestions = true } }
+                        .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                }
+            }
+        }
     }
 
     /// What's due, across areas: today, what slipped, then the next seven days.
@@ -214,6 +264,18 @@ struct ProjectsView: View {
         }
         .buttonStyle(.plain)
         .contextMenu { menu(project) }
+    }
+
+    private func changeFinder(on: Bool) {
+        guard let api = store.bridgeAPI else { return }
+        Task {
+            do {
+                let updated = try await api.changeFinder(on: on)
+                withAnimation(.snappy) { list = updated }
+            } catch {
+                problem = AppStore.friendly(error)
+            }
+        }
     }
 
     private func answer(_ suggestion: Suggestion, accept: Bool, rename: String?, area: String?, into: String?) {
@@ -457,6 +519,8 @@ struct ProjectsView: View {
             withAnimation(.snappy) { list = loaded }
             problem = nil
         } catch {
+            // A look that ended, or a sheet closing, stops a refresh midway: that isn't a failure.
+            guard !Task.isCancelled else { return }
             problem = "Couldn't load your projects. " + AppStore.friendly(error)
         }
     }

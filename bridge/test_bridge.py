@@ -405,6 +405,7 @@ class SubjectTests(InboxTests):
         for patcher in (mock.patch.object(bridge, "integration_on", side_effect=lambda name: name == "subjects"),
                         mock.patch.object(bridge, "PROJECTS", self.home / "projects.json"),
                         mock.patch.object(bridge, "CARD_PROJECTS", self.home / "project-cards.json"),
+                        mock.patch.object(bridge, "FINDER", self.home / "project-finder.json"),
                         mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "mirror_projects"),
                         mock.patch.object(bridge, "start_summary", return_value=False),
@@ -1201,6 +1202,181 @@ class ConnectionTests(ProjectTests):
             bridge.subject_view("Birch deal")
         self.assertTrue(opened)
         self.assertTrue(all(c.was_closed for c in opened))
+
+
+class FinderTests(SubjectTests):
+    """Projects found in the chats the owner chooses: suggested once, never a copy of one they have."""
+
+    def setUp(self):
+        super().setUp()
+        self.db.execute("create table sessions (id text, title text, source text)")
+        self.db.executemany("insert into sessions values (?,?,?)", [
+            ("s1", "Bot Chat", "desktop"), ("s2", "Knee notes", "telegram"), ("s3", "Digest", "cron"), ("s4", None, "oneshot")])
+        bridge.change_area({"name": "Acme sales"})
+        bridge.change_area({"name": "Home"})
+        bridge.change_finder({"on": True, "bots": ["family", "nobody"]})
+
+    def found(self, name, **more):
+        return {"name": name, "outcome": f"Finish {name}", "area": "Home", "confidence": 0.9, "cards": [],
+                "evidence": [{"bot": "family", "date": "2026-12-10", "text": f"{name} came up"},
+                             {"bot": "family", "date": "2026-12-14", "text": f"{name} again"}], **more}
+
+    def look(self, now=None, **answer):
+        self.asked = []
+        self.add("user", "Morning")
+
+        def ask(model, messages):
+            self.asked.append(messages[1]["content"])
+            return "Here you go: " + json.dumps(answer)
+        with mock.patch.object(bridge, "projects_model", return_value="model"):
+            return bridge.find_projects(pressed=True, now=now, ask=ask)
+
+    def offered(self):
+        return {x["name"]: x for x in bridge.projects_view()["suggestions"]}
+
+    def test_reads_nothing_until_the_owner_chooses(self):
+        bridge.FINDER.unlink()
+        self.assertIsNone(bridge.finder_view()["on"])
+        self.assertFalse(bridge.start_finder(pressed=True, look=lambda **k: self.fail("looked"), wait=True))
+        for fields in ({"on": True}, {"on": True, "bots": ["nobody"]}):
+            with self.assertRaisesRegex(bridge.VoiceError, "at least one"):
+                bridge.change_finder(fields)
+        self.assertIsNone(bridge.finder_view()["on"])
+        with mock.patch.object(bridge, "tidings_state", return_value={"allowed": ["family", "gone"], "cards": []}):
+            self.assertEqual(bridge.finder_view()["bots"], ["family"])  # offered to agree to, not read
+            self.assertFalse(bridge.start_finder(pressed=True, look=lambda **k: self.fail("looked"), wait=True))
+
+    def test_only_what_the_owner_and_a_chosen_bot_said_is_read(self):
+        self.add("user", "Shoulder feels better")
+        self.add("assistant", "Good, keep the bands")
+        self.add("user", "[Cronjob] digest")
+        self.add("user", "Knee is stiff", session="s2")
+        self.add("assistant", "Routine words", session="s3")
+        self.add("user", "Helper words", session="s4")
+        text, _ = bridge.finder_material(["family"], time.time())
+        self.assertIn("Owner: Shoulder feels better", text)
+        self.assertIn("Bot: Good, keep the bands", text)
+        self.assertIn("(Knee notes) Owner: Knee is stiff", text)
+        for word in ("Cronjob", "Routine words", "Helper words"):
+            self.assertNotIn(word, text)
+        self.assertEqual(bridge.finder_material([], time.time())[0], "")
+
+    def test_a_find_is_offered_with_where_it_was_said_and_starts_its_page(self):
+        self.subject_card("", "Stretch plan")
+        self.subject_card("Rehab checks", "Pain today")
+        self.look(new=[self.found("Shoulder rehab", cards=["c1", "c2", "c99"], due="2027-01-05")])
+        self.assertIn("[c1]", self.asked[0])
+        offer = self.offered()["Shoulder rehab"]
+        self.assertEqual((offer["why"], offer["area"], offer["due"], offer["bots"]),
+                         ("Finish Shoulder rehab", "home", "2027-01-05", ["family"]))
+        self.assertTrue(offer["found"][0].endswith(": Shoulder rehab again"))
+        self.assertEqual(bridge.projects_view()["projects"], [])
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "area": "home"})
+        page = bridge.subject_view("Shoulder rehab")
+        self.assertEqual(sorted(i["title"] for i in page["items"]), ["Pain today", "Stretch plan"])
+        self.assertEqual((page["outcome"], page["talk"][0]["text"]), ("Finish Shoulder rehab", "Shoulder rehab again"))
+
+    def test_a_rename_keeps_what_was_found(self):
+        self.look(new=[self.found("Shoulder rehab")])
+        bridge.answer_suggestion({"suggestion": self.offered()["Shoulder rehab"]["id"], "answer": "accept", "rename": "Left shoulder"})
+        self.assertEqual(len(bridge.subject_view("Left shoulder")["talk"]), 2)
+
+    def test_a_project_kept_in_any_area_is_never_offered_again(self):
+        bridge.change_project({"name": "Birch deal", "area": "Acme sales"})
+        bridge.change_project({"name": "Old roof", "area": "Home", "state": "archived"})
+        bridge.change_project({"name": "Grant application", "area": "Acme sales"})
+        self.look(new=[self.found("The Birch project"), self.found("Old roof"),
+                       self.found("Spring funding", closest="Grant application", same_as_closest=True)])
+        self.assertEqual(self.offered(), {})
+        self.assertEqual(len(bridge.subject_view("Birch deal")["talk"]), 2)
+        self.assertEqual(len(bridge.subject_view("Grant application")["talk"]), 2)
+
+    def test_one_offered_or_turned_down_is_not_offered_again(self):
+        self.look(new=[self.found("Shoulder rehab")])
+        self.look(new=[self.found("Shoulder rehab project", area="Acme sales")])
+        self.assertEqual(list(self.offered()), ["Shoulder rehab"])
+        self.assertIn('"already_suggested": ["Shoulder rehab"]', self.asked[0])
+        bridge.answer_suggestion({"suggestion": self.offered()["Shoulder rehab"]["id"], "answer": "decline"})
+        self.look(new=[self.found("The shoulder rehab", area=None)])
+        self.assertEqual(self.offered(), {})
+        self.assertIn('"said_no_to": ["Shoulder rehab"]', self.asked[0])
+
+    def test_a_bots_own_proposal_is_not_a_second_copy_either(self):
+        bridge.change_project({"name": "Birch deal", "area": "Acme sales"})
+        store = bridge.load_projects()
+        bridge.take_proposal(store, {"kind": "project", "name": "Birch", "area": "Home"}, "family")
+        bridge.take_proposal(store, {"kind": "project", "name": "Tokyo trip", "area": "Home"}, "family")
+        bridge.take_proposal(store, {"kind": "project", "name": "Tokyo trip", "area": "Acme sales"}, "family")
+        self.assertEqual([(x["name"], x["area"]) for x in store["suggestions"]], [("Tokyo trip", "home")])
+
+    def test_a_guess_without_two_real_places_is_dropped(self):
+        once = self.found("Thin")
+        once["evidence"] = once["evidence"][:1]
+        made_up = self.found("Made up")
+        made_up["evidence"] = [{"bot": "sales", "date": "2026-12-10", "text": t} for t in ("a", "b")]
+        self.look(new=[once, made_up, self.found("Unsure", confidence=0.3), self.found("Odd", confidence="high"), "junk", {"name": 4}],
+                  matches="junk", duplicates=[{"drop": "x"}])
+        self.assertEqual(self.offered(), {})
+
+    def test_a_subject_in_a_found_project_is_not_offered_beside_it(self):
+        for title in ("One", "Two", "Three"):
+            self.subject_card("Rehab checks", title)
+        self.assertEqual(list(self.offered()), ["Rehab checks"])
+        self.look(new=[self.found("Shoulder recovery", cards=["c1", "c2", "c3"])])
+        self.assertEqual(list(self.offered()), ["Shoulder recovery"])
+
+    def test_a_match_brings_its_loose_cards_and_leaves_sorted_ones(self):
+        bridge.change_project({"name": "Birch deal", "area": "Acme sales"})
+        self.subject_card("", "Loose")
+        self.subject_card("", "Sorted")
+        cards = bridge.load_card_projects()
+        cards["assigned"]["family:" + str(self.db.execute("select max(id) from messages").fetchone()[0])] = "Cedar deal"
+        bridge.write_json(bridge.CARD_PROJECTS, cards)
+        self.look(matches=[self.found("x", project="Birch deal", cards=["c1", "c2"])])
+        self.assertEqual([i["title"] for i in bridge.subject_view("Birch deal")["items"]], ["Loose"])
+
+    def test_two_copies_are_offered_as_one_merge(self):
+        bridge.change_project({"name": "Fund application", "area": "Acme sales"})
+        bridge.change_project({"name": "Growth grant", "area": "Home"})
+        same = {"drop": "Fund application", "keep": "Growth grant", "why": "Same form"}
+        self.look(duplicates=[same])
+        self.look(duplicates=[{"drop": "Growth grant", "keep": "Fund application", "why": "Same form"}, {"drop": "Growth grant", "keep": "Nothing"}])
+        view = bridge.projects_view()["suggestions"]
+        self.assertEqual([(x["kind"], x["name"], x["into"]) for x in view], [("merge", "Fund application", "Growth grant")])
+        bridge.answer_suggestion({"suggestion": view[0]["id"], "answer": "decline"})
+        self.look(duplicates=[same, {"drop": "Growth grant", "keep": "Fund application"}])
+        self.assertEqual(bridge.projects_view()["suggestions"], [])
+
+    def test_looks_once_a_day_and_waits_after_a_failure(self):
+        noon = datetime.datetime(2026, 12, 21, 12).timestamp()
+        state = {"ran": None, "tried": None}
+        self.assertTrue(bridge.finder_due(state, noon))
+        self.assertFalse(bridge.finder_due(state, noon - 6 * 3600))
+        self.assertFalse(bridge.finder_due({"ran": noon - 3600, "tried": noon - 3600}, noon))
+        self.assertTrue(bridge.finder_due({"ran": noon - 86400, "tried": noon - 86400}, noon))
+        self.assertFalse(bridge.finder_due({"ran": None, "tried": noon - 3600}, noon))
+
+        def fails(**k):
+            raise bridge.VoiceError("No answer")
+        self.assertTrue(bridge.start_finder(pressed=True, look=fails, wait=True))
+        view = bridge.finder_view()
+        self.assertEqual((view["problem"], view["ran"], view["running"]), ("No answer", None, False))
+        self.assertTrue(bridge.start_finder(pressed=True, look=lambda **k: None, wait=True))
+        self.assertIsNone(bridge.finder_view()["problem"])
+
+    def test_the_same_material_is_not_asked_about_twice_by_itself(self):
+        self.add("user", "Shoulder feels better")
+        self.db.commit()
+        self.look()
+        with mock.patch.object(bridge, "projects_model", side_effect=AssertionError("asked")):
+            self.assertEqual(bridge.find_projects()["new"], 0)
+
+    def test_an_answer_that_cannot_be_read_changes_nothing(self):
+        self.add("user", "Hello")
+        self.db.commit()
+        with mock.patch.object(bridge, "projects_model", return_value="model"), self.assertRaisesRegex(bridge.VoiceError, "couldn't be read"):
+            bridge.find_projects(pressed=True, ask=lambda *a: "Sorry")
+        self.assertIsNone(bridge.finder_state()["read"])
 
 
 class BackfillTests(SubjectTests):
