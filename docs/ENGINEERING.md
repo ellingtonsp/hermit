@@ -1602,8 +1602,9 @@ mark without its background, as a template image.
   do not update it. Keep all-external-contributor approval enabled and only run trusted code on this Mac.
 - The two independent-request dictation deadline tests run off the main actor. CI returned the correct
   nil result but failed the two-second elapsed assertion after about 29 seconds alongside headless audio
-  initialization. Main-actor scheduling was included in the measurement; the fix preserves both strict
-  deadlines and the production-shaped independent task. The test runner now streams results live and
+  initialization. Main-actor scheduling was included in the measurement; the fix keeps the
+  production-shaped independent task. A hosted Mac later took 7.8 seconds off the main actor too, so the request now
+  lasts two minutes and the limit is one: not waiting is still told from waiting, on any machine. The test runner now streams results live and
   preserves full logs/result bundles, instead of hiding them until Xcode's shutdown finishes.
 - GitHub blocks `pull_request_target` on public repos unless an Actions policy allows it (Settings → Actions →
   Policies). Two repo policies are set: "CLA bot" lets only `.github/workflows/cla.yml` run on

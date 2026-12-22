@@ -390,22 +390,23 @@ struct StagedTidyTests {
     // Measure on the generic executor: unrelated voice suites can block the main actor while the
     // headless simulator initializes audio. That delay is not time spent waiting for the tidy request.
     @Test nonisolated func deadlineDoesNotWaitForAnIndependentRequest() async {
+        // A request far longer than the limit tells the two apart, however slow the machine is.
         // The production closure awaits an already-running request. Cancelling the waiter does not
         // cancel that request, unlike the sleep directly inside a task-group child in the test above.
         let request = Task<String?, Never> {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(120))
             return "Too late."
         }
         defer { request.cancel() }
         let clock = ContinuousClock.now
         let result = await ChatModel.tidied({ await request.value }, wait: .milliseconds(50))
         #expect(result == nil)
-        #expect(ContinuousClock.now - clock < .seconds(2))
+        #expect(ContinuousClock.now - clock < .seconds(60))
     }
 
     @Test nonisolated func cancellingTheWaitDoesNotWaitForTheRequest() async {
         let request = Task<String?, Never> {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(120))
             return "Too late."
         }
         defer { request.cancel() }
@@ -415,7 +416,7 @@ struct StagedTidyTests {
         waiter.cancel()
         let result = await waiter.value
         #expect(result == nil)
-        #expect(ContinuousClock.now - clock < .seconds(2))
+        #expect(ContinuousClock.now - clock < .seconds(60))
     }
 
     @Test func sendWithNothingDictatedGoesAtOnce() {
