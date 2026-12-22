@@ -2,6 +2,16 @@
 
 Last updated 2026-12-21. Update this when something is confirmed, breaks, or the plan changes.
 
+## Bringing a project up to date (2026-12-21, bridge 0.75.25)
+
+- A project's page has Update, with each step shown, and pulling down does the same. Fields of its record can be changed
+  on the page, and a change it suggests can be made, edited or dropped with one tap. Brief items can be marked done or
+  wrong, and the next brief knows. An area with no bot is read by the one that last read it.
+- Bridge (910), plugin (124) and app (303) tests pass. Run for real on one project, against copies of the project files:
+  a row last read two weeks before was read again and had moved on; 75 s for the row, 129 s in all. In the simulator with
+  a made-up record: an update, a change that was refused, one that went through, and a new date. Changing a real record
+  hasn't been tried. Not on a phone yet.
+
 ## Adding a suggestion shows its progress (2026-12-21, bridge 0.75.24)
 
 - A suggestion's card says "Adding…" in the buttons' place, then "Added", or what went wrong with the buttons back. New

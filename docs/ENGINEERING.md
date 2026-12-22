@@ -472,6 +472,15 @@ Why things are built the way they are, and the traps already hit. Check here bef
   what lets the model see what was turned down, since `declined` holds only hashes.
 - It asks through `finder_worker`, not `voice_worker`, which answers one thing at a time: a 50-second look would have
   held up a call. Bot Chats are `hidden` in Hermes's sessions, so filtering hidden ones out reads nothing.
+- **Updating a project (bridge 0.75.25).** `update_project` reads the project's own row and searches its connectors at
+  the same time, then writes the brief from them. Whether the row was read is judged by the row's own time, not by the
+  bot saying so. `record_reader` falls back to the bot that last read a row in the area: one with no bots of its own had
+  gone unread for two weeks. A failed mail search raises `MailUnread` and leaves the old brief, since "no mail found"
+  made finished work look open, and an area that prepares would have drafted it again.
+- **Changing a record (bridge 0.75.25).** `change_record` gives the record's bot the field, the value the owner saw and
+  the new one, and counts it done only when the row read back holds the new value. The bot leaves a field alone if it no
+  longer holds what the owner saw. Values that may have been cut (`SOURCE_VALUE`) are refused, because writing one back
+  would lose the rest. What the owner calls wrong or done goes to the next brief as `the owner said`.
 - **Answering a suggestion (bridge 0.75.24).** Building the Projects page reads every bot's cards and takes seconds, so
   a change goes through `shape_project`, which doesn't build it, and the request builds it once at the end. The page
   reads the last two weeks' cards once for all areas, and a bot's config again only when it changes. In the app,

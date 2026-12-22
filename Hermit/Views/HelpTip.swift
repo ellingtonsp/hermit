@@ -55,19 +55,19 @@ enum Help {
         example: "\"Thanks Dana, Tuesday at 2 works. I'll send the invite. [your title]\" — fill the gap, then Send.")
     static let record = HelpTopic(
         title: "The record",
-        text: "This project's record in its source of truth, as its bot last read it: the status, then the other fields. Hermit never writes it, only copies it. Tap to open the record itself.",
+        text: "This project's record in its source of truth, as its bot last read it: the status, then the other fields. Tap a field to change it: its bot makes the change there and reads the record back. Open goes to the record itself.",
         example: "HubSpot · Contract Sent. Amount 12,000. Close date Jan 15. Read 2 hours ago.")
     static let behind = HelpTopic(
         title: "When the record is behind",
-        text: "Mail or cards newer than the record show something it doesn't have yet. With Prepare drafts and updates on, the record's bot prepares each change as a card to approve, and reads the record again after.",
+        text: "Mail or cards newer than the record show something it doesn't have yet. Update makes the change, Edit lets you change the words first, and Not this drops it. The record's bot makes the change and reads the record back, and nothing changes there until you tap.",
         example: "Stage: Contacted → Demo Scheduled, from the calendar invite sent Dec 4.")
     static let standing = HelpTopic(
         title: "Where it stands",
-        text: "What's true now, in a line and a few facts. Each fact shows what it rests on: a mail chip opens Gmail, a card chip opens its chat. Hold a fact and choose This is wrong to remove it.",
+        text: "What's true now, in a line and a few facts. Each fact shows what it rests on: a mail chip opens Gmail, a card chip opens its chat. The dots beside a fact let you say it's wrong, and the next brief won't repeat it. Update reads everything again.",
         example: "\"Pricing is with Dana's finance team; she expects an answer by Friday.\" Mail: Re: pricing, Dec 2.")
     static let actions = HelpTopic(
         title: "Actions",
-        text: "What's still open: yours first, then what you're waiting on from the other side, then what a bot is doing.",
+        text: "What's still open: yours first, then what you're waiting on from the other side, then what a bot is doing. The dots beside one let you mark it done.",
         example: "You: reply to Dana's note. Waiting on them: the signed order form.")
     static let sources = HelpTopic(
         title: "Sources",
