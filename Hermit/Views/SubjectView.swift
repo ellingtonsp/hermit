@@ -27,6 +27,7 @@ struct SubjectView: View {
     @State private var newType = ""
     @State private var nudging = false
     @State private var editing: Editing?
+    @State private var dating = false
     /// Why something asked for here didn't happen, beside the page rather than instead of it.
     @State private var note: String?
     @Environment(\.openURL) private var openURL
@@ -77,10 +78,10 @@ struct SubjectView: View {
                     if let page, page.areas?.isEmpty != false { typeMenu }
                 }
                 // Its own line, so a project's name has room beside its buttons.
-                if let page, let areas = page.areas, !areas.isEmpty {
+                if let page, page.areas?.isEmpty == false || page.update != nil {
                     HStack(alignment: .top, spacing: 8) {
-                        areaMenu(page, areas)
-                        if let update = page.update {
+                        if let areas = page.areas, !areas.isEmpty { areaMenu(page, areas) }
+                        if let update = page.update, !building {
                             UpdateLine(update: update, checked: page.checked) { Task { await self.update() } }
                         }
                         Spacer(minLength: 0)
@@ -95,12 +96,18 @@ struct SubjectView: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                 } else if let problem {
                     Text(problem).foregroundStyle(Theme.secondary).padding(.top, 40)
-                } else if items.isEmpty, page?.talk?.isEmpty != false, page?.record?.url == nil, page?.brief?.line?.isEmpty != false {
+                } else if !building, items.isEmpty, sources.isEmpty, page?.talk?.isEmpty != false, page?.record?.url == nil, page?.brief?.line?.isEmpty != false {
                     Text("Nothing else is about \(name) yet.").foregroundStyle(Theme.secondary)
                         .frame(maxWidth: .infinity).padding(.top, 60)
                 }
                 if let outcome = page?.outcome, !outcome.isEmpty {
                     Text(outcome).font(.system(size: scaled(16))).padding(.horizontal, 4)
+                }
+                if let page, page.own_due == true { dueButton(page.due) }
+                if let update = page?.update, building { BuildCard(update: update, tint: accent) }
+                if let questions = page?.brief?.questions, !questions.isEmpty, !building {
+                    QuestionsCard(questions: questions, tint: accent) { question, text in answer(question, text) }
+                        skip: { correct($0, "skip") }
                 }
                 if let record = page?.record {
                     RecordCard(record: record, tint: accent, elsewhere: Set((page?.brief?.behind ?? []).map(\.field))) { editing = Editing(field: $0) }
@@ -114,13 +121,13 @@ struct SubjectView: View {
                         return DeckCard(profile: profile, session: item.session, message: message, title: item.title,
                                         card: item.card)
                     }) { card in openDeck(card) }
-                    briefView(brief)
+                    if brief.line?.isEmpty == false || !building { briefView(brief) }
                     actionsView(brief)
                     sourcesSection
                     talkSection
                     if !rest.isEmpty { section("Cards", rest) }
                 } else {
-                    if let page, page.summary != nil || page.summarizing == true || page.suggested_type != nil {
+                    if let page, !building, page.summary != nil || page.summarizing == true || page.suggested_type != nil {
                         standing(page)
                     }
                     if !waiting.isEmpty { section("Waiting on you", waiting) }
@@ -146,6 +153,9 @@ struct SubjectView: View {
                 if Task.isCancelled { return }
                 await load()
             }
+        }
+        .sheet(isPresented: $dating) {
+            DueEditor(due: page?.due) { change(.due($0)) }
         }
         .sheet(item: $editing) { editing in
             if let record = page?.record { editor(editing, record) }
@@ -248,6 +258,33 @@ struct SubjectView: View {
         page?.update?.running == true || page?.record?.changes?.contains { $0.state == "working" } == true
     }
 
+    /// Its page is being filled for the first time.
+    private var building: Bool { page?.update?.running == true && page?.update?.build == true }
+
+    private func dueButton(_ due: ProjectList.Project.Due?) -> some View {
+        Button { Haptics.tap(); dating = true } label: {
+            Label(due.map { ($0.days() ?? 1) < 0 ? $0.label() : "Due \($0.label())" } ?? "Add a date", systemImage: "calendar")
+                .font(.system(size: scaled(14), weight: .medium))
+                .foregroundStyle((due?.days() ?? 0) < 0 ? Theme.danger : due == nil ? Theme.secondary : Theme.primary)
+                .padding(.horizontal, 4).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, -8)
+    }
+
+    private func answer(_ question: String, _ text: String) {
+        Haptics.step()
+        guard let api = store.bridgeAPI else { return }
+        note = nil
+        Task {
+            do {
+                page = try await api.answerQuestion(page?.subject ?? name, question: question, text: text)
+            } catch {
+                note = AppStore.friendly(error)
+            }
+        }
+    }
+
     private var areaPrepares: Bool {
         page?.areas?.first { $0.slug == page?.area }?.prepares == true
     }
@@ -345,7 +382,10 @@ struct SubjectView: View {
             if evidence.kind == "mail", let url = evidence.url.flatMap(URL.init(string:)) {
                 // Through the app's own links, so it reaches Gmail; a plain open was filtered out.
                 TidingsOpen.open(url)
-            } else if evidence.kind == "record", let url = evidence.url.flatMap(URL.init(string:)) {
+            } else if evidence.kind == "talk", let bot = store.bots.first(where: { $0.profile == evidence.profile }) {
+                dismiss()
+                store.pendingChat = bot
+            } else if ["record", "note"].contains(evidence.kind), let url = evidence.url.flatMap(URL.init(string:)) {
                 openURL(url)
             } else if let profile = evidence.profile, let message = evidence.message,
                       let bot = store.bots.first(where: { $0.profile == profile }) {
@@ -357,14 +397,17 @@ struct SubjectView: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: evidence.kind == "mail" ? (evidence.sent == true ? "paperplane" : "envelope")
-                      : evidence.kind == "record" ? "tablecells" : "bubble.left")
+                      : evidence.kind == "record" ? "tablecells" : evidence.kind == "you" ? "person"
+                      : evidence.kind == "note" ? "doc.text" : "bubble.left")
                     .font(.system(size: scaled(10), weight: .semibold))
                 Text(evidence.title).lineLimit(1)
                 Text(Date(timeIntervalSince1970: evidence.at).formatted(.dateTime.month(.abbreviated).day()))
                     .foregroundStyle(Theme.tertiary)
                 // Mail leaves the app for Gmail; a card opens its chat.
-                Image(systemName: evidence.kind == "card" ? "chevron.right" : "arrow.up.right")
-                    .font(.system(size: scaled(9), weight: .bold)).foregroundStyle(Theme.tertiary)
+                if evidence.leads {
+                    Image(systemName: ["card", "talk"].contains(evidence.kind) ? "chevron.right" : "arrow.up.right")
+                        .font(.system(size: scaled(9), weight: .bold)).foregroundStyle(Theme.tertiary)
+                }
             }
             .font(.system(size: scaled(12), weight: .medium))
             .foregroundStyle(Theme.secondary)
@@ -373,7 +416,8 @@ struct SubjectView: View {
             .frame(maxWidth: 240, alignment: .leading)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(evidence.kind == "mail" ? "Mail, opens Gmail" : evidence.kind == "record" ? "Record, opens it" : "Card, opens its chat"): \(evidence.title)")
+        .disabled(!evidence.leads)
+        .accessibilityLabel("\(evidence.spoken): \(evidence.title)")
     }
 
     private func openDeck(_ card: DeckCard) {
@@ -850,7 +894,10 @@ struct SubjectView: View {
         }
         do {
             page = try await api.subject(name)
+            problem = nil
         } catch {
+            // A look cut short by the next one isn't a failure, and a page already here stays as it was.
+            guard page == nil, !Task.isCancelled else { return }
             problem = "Couldn't gather everything about \(name). " + AppStore.friendly(error)
         }
     }

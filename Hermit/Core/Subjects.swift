@@ -26,6 +26,9 @@ struct SubjectPage: Decodable, Sendable {
     /// What done looks like, and what was said about it in your chats, newest first.
     var outcome: String?
     var talk: [Talk]?
+    /// When it's due, and whether that's a day you set here rather than one read from its record.
+    var due: ProjectList.Project.Due?
+    var own_due: Bool?
 
     struct Talk: Decodable, Sendable, Hashable {
         let bot: String
@@ -44,6 +47,8 @@ struct SubjectPage: Decodable, Sendable {
         var problem: String?
         var ended: Double?
         var steps: [Step]?
+        /// The first look, just after it was made.
+        var build: Bool?
 
         struct Step: Decodable, Sendable, Hashable {
             let label: String
@@ -111,6 +116,8 @@ struct SubjectPage: Decodable, Sendable {
         let actions: [Item]?
         /// Where the record is out of date, by newer mail or cards: a change for you to approve.
         var behind: [Behind]?
+        /// What only you can answer, for a project that was just set up.
+        var questions: [String]?
         /// When it was written, after checking the mail.
         let at: Double?
 
@@ -130,7 +137,7 @@ struct SubjectPage: Decodable, Sendable {
         }
 
         struct Evidence: Decodable, Sendable, Hashable {
-            /// "mail", "card" or "record".
+            /// "mail", "card", "record", "note" for what a bot found, "talk" for something said in a chat, or "you".
             let kind: String
             let title: String
             let at: Double
@@ -139,6 +146,19 @@ struct SubjectPage: Decodable, Sendable {
             let profile: String?
             let session: String?
             let message: String?
+
+            /// Whether a tap goes anywhere: your own words don't, nor does a note with no link.
+            var leads: Bool { kind != "you" && (kind != "note" || url != nil) }
+            var spoken: String {
+                switch kind {
+                case "mail": "Mail, opens Gmail"
+                case "record": "Record, opens it"
+                case "note": leads ? "Found by a bot, opens it" : "Found by a bot"
+                case "talk": "Said in a chat, opens it"
+                case "you": "You said"
+                default: "Card, opens its chat"
+                }
+            }
         }
     }
 
@@ -291,6 +311,8 @@ struct ProjectList: Decodable, Sendable {
     var connectors: [Connector]?
     /// Looking for projects in your chats. Nil from an older bridge.
     var finder: Finder?
+    /// A new project can be made from a brief, and looks things up for itself. Nil from an older bridge.
+    var builds: Bool?
 
     struct Finder: Decodable, Sendable, Hashable {
         /// Nil until you've chosen: then nothing is read.
@@ -339,6 +361,8 @@ struct ProjectList: Decodable, Sendable {
         var stage: String?
         /// When it's next due, and what for, as its area's source of truth has it. Nil without one.
         var due: Due?
+        /// Its page is being filled for the first time.
+        var building: Bool?
 
         struct Due: Decodable, Sendable, Hashable {
             /// A day, as YYYY-MM-DD.
@@ -410,7 +434,8 @@ struct DueGroups: Equatable {
     static func nextUp(_ list: ProjectList, now: Date = .now, calendar: Calendar = .current) -> DueGroups {
         let shown = Set((list.areas ?? []).filter { $0.next_up == true }.map(\.slug))
         return DueGroups(list.projects.filter {
-            $0.due != nil && ["focus", "active"].contains($0.state) && shown.contains($0.area ?? "")
+            // In no area, a date is one you set yourself.
+            $0.due != nil && ["focus", "active"].contains($0.state) && ($0.area.map(shown.contains) ?? true)
         }, now: now, calendar: calendar)
     }
 }
@@ -518,6 +543,28 @@ struct AreaPage: Decodable, Sendable {
     }
 }
 
+/// What came of asking for a new project: its name, or the one you already have.
+struct NewProject: Decodable, Sendable {
+    var made: String?
+    var match: Match?
+
+    struct Match: Decodable, Sendable, Hashable {
+        let name: String
+        var state: String?
+        var area: String?
+
+        /// "In Sales", "Archived, in Sales" or "Active".
+        var place: String {
+            let state = state == "archived" ? "Archived" : state == "quiet" ? "Quiet" : nil
+            switch (state, area) {
+            case (let state?, let area?): return "\(state), in \(area)"
+            case (nil, let area?): return "In \(area)"
+            case (let state, nil): return state ?? "Active"
+            }
+        }
+    }
+}
+
 /// What can be done to a project.
 enum ProjectChange {
     case area(String?), stage(String?), fromCard(key: String, area: String)
@@ -526,6 +573,8 @@ enum ProjectChange {
     /// Takes off something a bot found through a connector, which may have no link: by its connector and title.
     case removeNote(kind: String, title: String)
     case type(String), key([String]?), typeKey([String])
+    /// A day as YYYY-MM-DD, or nil for none.
+    case due(String?)
 
     var fields: [String: any Sendable] {
         switch self {
@@ -546,6 +595,7 @@ enum ProjectChange {
         case .type(let name): ["type": name]
         case .key(let apps): ["key": apps.map { $0 as any Sendable } ?? NSNull()]
         case .typeKey(let apps): ["type_key": apps]
+        case .due(let day): ["due": day ?? ""]
         }
     }
 }
@@ -629,6 +679,23 @@ extension HermesAPI {
     /// knows.
     func wrongBriefItem(project: String, text: String, how: String = "wrong") async throws {
         _ = try await projectsPost(["name": project, "wrong": text, "how": how])
+    }
+
+    /// Makes a project from a few words or a whole brief. `anyway` makes one even when it looks like one you have.
+    func newProject(_ text: String, area: String?, anyway: Bool) async throws -> NewProject {
+        var request = try bridgeRequest("/projects")
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var fields: [String: any Sendable] = ["text": text, "anyway": anyway]
+        fields["area"] = area
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["new_project": fields])
+        return try JSONDecoder().decode(NewProject.self, from: try await send(request))
+    }
+
+    /// Answers one of a project's questions. Returns its page.
+    func answerQuestion(_ name: String, question: String, text: String) async throws -> SubjectPage {
+        try await subjectPost(["name": name, "question": question, "text": text], name: name)
     }
 
     /// Brings a project's page up to date on the Mac. Returns the page as it stands, with the update under way.

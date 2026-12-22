@@ -46,6 +46,10 @@ Projects → **New area**, or the **⚙︎** on an area's page to change one.
 ## Projects
 
 **Making one.** Any of these:
+- Write it yourself. **New project**, on Projects or under **+**, takes two words or a whole brief. If it's one you
+  have, in any area or archived, that one is offered first. Then its page fills in: your chosen chats are read, and a
+  bot looks through the mail, calendar, files and connectors it can reach. It only reads. **Only you know** asks up to
+  three things it couldn't find: **Answer**, or **Doesn't matter** to drop one for good.
 - Let Hermit find them. **Find projects in your chats**, on Projects, asks which bots' chats it may read. Once a day
   it looks for what keeps coming up, across bots and areas, and suggests it with where it was said. It compares every
   project you have first, archived ones too, so it adds to one you have rather than offering a second. When two of

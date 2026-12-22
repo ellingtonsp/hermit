@@ -75,6 +75,7 @@ struct PlacesSidebar: View {
     let dot: (HomePlace) -> Bool
     let settings: () -> Void
     let newBot: () -> Void
+    let newProject: () -> Void
     let newGroup: () -> Void
     let more: () -> Void
     @Environment(AppStore.self) private var store
@@ -91,6 +92,7 @@ struct PlacesSidebar: View {
                 Menu {
                     Button("New Bot", systemImage: "sparkles", action: newBot)
                     Button("New Group", systemImage: "person.3", action: newGroup)
+                    if places.contains(.projects) { Button("New Project", systemImage: "circle.hexagongrid", action: newProject) }
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: scaled(17), weight: .medium))

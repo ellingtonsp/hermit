@@ -36,6 +36,8 @@ final class AppStore {
     var pendingChat: Bot?
     /// A screen a tapped notification asks for, such as "watch-guide" when a bot proposes a line for it.
     var pendingScreen: String?
+    /// New Project was chosen from a menu, for Projects to start once it's showing.
+    var startsProject = false
     /// Text to leave in the composer of the chat that opens next, for the user to read and send.
     var pendingDraft: String?
     /// The session a tapped notification came from, so a chat moved to another session goes back to it.

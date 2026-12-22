@@ -539,7 +539,7 @@ struct HomeView: View {
 
     private var sidebar: some View {
         PlacesSidebar(place: placeBinding, places: places, count: placeCount, dot: placeDot,
-                      settings: { showSettings = true }, newBot: { editor = .create },
+                      settings: { showSettings = true }, newBot: { editor = .create }, newProject: { newProject() },
                       newGroup: { showNewGroup = true }, more: { showHub = true })
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
             .toolbar(removing: .sidebarToggle)
@@ -686,6 +686,11 @@ struct HomeView: View {
         }
     }
 
+    private func newProject() {
+        go(.projects)
+        store.startsProject = true
+    }
+
     /// A notification tap lands in its chat, not under whatever sheet happened to be open.
     private func dismissSheets() {
         showSettings = false
@@ -724,6 +729,7 @@ struct HomeView: View {
             Menu {
                 Button("New Bot", systemImage: "sparkles") { editor = .create }
                 Button("New Group", systemImage: "person.3") { showNewGroup = true }
+                if projectsOn { Button("New Project", systemImage: "circle.hexagongrid", action: newProject) }
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: scaled(18), weight: .medium))
