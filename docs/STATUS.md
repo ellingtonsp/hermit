@@ -2,6 +2,14 @@
 
 Last updated 2026-12-21. Update this when something is confirmed, breaks, or the plan changes.
 
+## Next up, dates in Quiet, and Tidings after a restart (2026-12-21, bridge 0.75.22)
+
+- Projects opens with what's due from each area's source of truth, an area with one lists its projects by next date,
+  and a next date keeps a project out of Quiet. A Tidings run that meets a restart waits for Hermes and tries again.
+- Bridge (860) and app (294) tests pass. The dates were read correctly from real rows, without changing them. In the
+  simulator, against a scratch bridge with made-up deals: Next up, the area by date, the editor's rules, and a changed
+  sort being saved. The restart fix is only tested with a pretend restart, not a real one. Not on a phone yet.
+
 ## Tidings cleanup and unread records (2026-12-21, bridge 0.75.21)
 
 - Tidings groups its cards (Needs you, To do, a folded Good to know with Clear all), hides a card once its meeting or

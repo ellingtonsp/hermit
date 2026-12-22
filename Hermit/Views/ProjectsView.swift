@@ -18,6 +18,7 @@ struct ProjectsView: View {
     @State private var openedArea: String?
     @State private var newArea = false
     @State private var showLoose = false
+    @State private var showLate = false
 
     private var areas: [Area] { list?.areas ?? [] }
     /// Every area, with the ones that have nothing in them yet last, so a new one shows the moment it's made.
@@ -148,6 +149,7 @@ struct ProjectsView: View {
 
     /// What bots suggest, then each area with its pulse, then projects in no area.
     @ViewBuilder private var areasHome: some View {
+        nextUp
         if let suggestions = list?.suggestions, !suggestions.isEmpty {
             Section("Suggestions") {
                 ForEach(suggestions) { suggestion in
@@ -174,6 +176,44 @@ struct ProjectsView: View {
         }
         let loose = (list?.projects ?? []).filter { $0.area == nil && $0.state != "archived" }
         folded("Not in an area", loose, open: $showLoose)
+    }
+
+    /// What's due, across areas: today, what slipped, then the next seven days.
+    @ViewBuilder private var nextUp: some View {
+        let due = list.map { DueGroups.nextUp($0) }
+        if let due, !(due.late + due.today + due.soon).isEmpty {
+            // Late ones pile up when nobody moves their dates, so a few stand for the rest.
+            let late = showLate || due.late.count <= 4 ? due.late : Array(due.late.prefix(3))
+            Section("Next up") {
+                ForEach(due.today + late, id: \.slug) { project in dueRow(project) }
+                if late.count < due.late.count {
+                    Button("\(due.late.count - late.count) more late") { withAnimation(.snappy) { showLate = true } }
+                        .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                }
+                ForEach(due.soon, id: \.slug) { project in dueRow(project) }
+            }
+        }
+    }
+
+    private func dueRow(_ project: ProjectList.Project) -> some View {
+        Button {
+            Haptics.tap()
+            if let openPage { openPage(.project(project.name)) } else { opened = project.name }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(project.name).font(.system(size: scaled(16), weight: .medium))
+                    if let text = project.due?.text, !text.isEmpty {
+                        Text(text).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary).lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let due = project.due { DueLabel(due: due) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { menu(project) }
     }
 
     private func answer(_ suggestion: Suggestion, accept: Bool, rename: String?, area: String?, into: String?) {
@@ -419,5 +459,19 @@ struct ProjectsView: View {
         } catch {
             problem = "Couldn't load your projects. " + AppStore.friendly(error)
         }
+    }
+}
+
+/// When a project is next due: red once it's late, strong today, quiet after that.
+struct DueLabel: View {
+    let due: ProjectList.Project.Due
+
+    var body: some View {
+        let days = due.days() ?? 1
+        Text(due.label())
+            .font(.system(size: scaled(13), weight: days <= 0 ? .semibold : .regular))
+            .foregroundStyle(days < 0 ? Theme.danger : days == 0 ? Theme.primary : Theme.secondary)
+            .fixedSize()
+            .accessibilityLabel(days < 0 ? due.label() : "Due \(due.label())")
     }
 }

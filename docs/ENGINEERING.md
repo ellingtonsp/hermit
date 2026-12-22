@@ -464,6 +464,13 @@ Why things are built the way they are, and the traps already hit. Check here bef
   step come only from it; `behind` items need a field the row has and evidence other than `r1`, and become
   `prepare_actions` items keyed by evidence plus field, sent to `record_bot`. `brief.record_at` makes the brief
   rewrite after each read.
+- **Next dates (bridge 0.75.22).** `project_due` copies the next date from the row: a field that is only a date, whose
+  label says next, follow-up or due and not last. A date inside a sentence isn't one, or a note such as "Call held
+  12/18" would become a deadline. The bridge sends the day as text and the app counts from it, so "today" is the
+  phone's. A finished stage (`FINISHED_STAGE`) has no next date; "Demo Completed" isn't finished.
+- `quiet_by` and `sort` stay empty until someone chooses, and `area_quiet_by` and `area_sort` answer for the area, so
+  one that gains a source of truth starts going by its dates. The view sends the answers, and the editor sends back
+  only what was changed.
 - A record with no bot to read it was skipped without a word (`start_record_read` returned early). `record_reader`
   decides who reads, and `unread` on an area lets its page say when that's no one.
 - An area is one `NavigationStack`: projects push with a back button named for the area. A card's subject chip
@@ -1261,6 +1268,10 @@ leaves routine runs out on purpose.
   marked not useful came back a week later. Lessons only persuade, so `mute_sender` is the certain way: it takes the
   address from the Mac's own card, never the app, and `run_signals` rereads `muted` before saving, since a look at
   the mail is slow and would otherwise write over a mute made meanwhile.
+- **A run during a restart (bridge 0.75.22).** An update restarts every bot, and a run started meanwhile failed twice
+  within the restart, then blamed the model and blocked **Look again** for fifteen minutes. After a failure
+  `gateway_starting` is asked until Hermes is back (`TIDINGS_GATEWAY_SECONDS`), then the run is tried again. If it
+  never comes back, the run isn't counted as a look, and after any failure **Look again** works at once.
 - **Pictures and photos (prompt 8, bridge 0.70.0).** The writer may add `urgent`, one `visual` (timeline, date,
   change, choice, queue, place, people) and an `image` that only names what it's of (`link`, `place`,
   `person`). `tiding_visual` keeps listed keys only and drops a bad visual, never the card; the app decodes
@@ -1591,8 +1602,9 @@ mark without its background, as a template image.
   do not update it. Keep all-external-contributor approval enabled and only run trusted code on this Mac.
 - The two independent-request dictation deadline tests run off the main actor. CI returned the correct
   nil result but failed the two-second elapsed assertion after about 29 seconds alongside headless audio
-  initialization. Main-actor scheduling was included in the measurement; the fix preserves both strict
-  deadlines and the production-shaped independent task. The test runner now streams results live and
+  initialization. Main-actor scheduling was included in the measurement; the fix keeps the
+  production-shaped independent task. A hosted Mac later took 7.8 seconds off the main actor too, so the request now
+  lasts two minutes and the limit is one: not waiting is still told from waiting, on any machine. The test runner now streams results live and
   preserves full logs/result bundles, instead of hiding them until Xcode's shutdown finishes.
 - GitHub blocks `pull_request_target` on public repos unless an Actions policy allows it (Settings → Actions →
   Policies). Two repo policies are set: "CLA bot" lets only `.github/workflows/cla.yml` run on

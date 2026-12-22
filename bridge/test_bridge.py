@@ -1043,6 +1043,56 @@ class AreaTests(SubjectTests):
         bridge.change_area({"name": "Acme sales", "record_bot": "family"})
         self.assertFalse(unread())
 
+    def dated(self, *fields, state="active", days=40):
+        """Globex in Acme sales, with its row in Acme CRM as given and nothing new for `days`."""
+        bridge.change_area({"name": "Acme sales", "record": "Acme CRM"})
+        store = bridge.load_projects()
+        store["projects"]["globex"] = {"name": "Globex", "state": state, "area": "acme sales", "created": time.time() - days * 86400,
+                                       "sources": [{"url": "https://crm.example/1", "title": "Acme CRM", "primary": True, "at": 5.0,
+                                                    "fields": [{"label": k, "value": v} for k, v in fields]}]}
+        bridge.write_json(bridge.PROJECTS, store)
+        return bridge.projects_view()["projects"][0]
+
+    def test_a_projects_next_date_comes_from_its_row(self):
+        due = self.dated(("Status", "Demo Completed"), ("Last Contact", "2026-12-16"),
+                         ("Next Step", "[2026-12-16 Sales, checked] 2026-12-18 11:24 AM PT — Send the quote by 2026-12-30"),
+                         ("Next Touch", "2026-12-28"))["due"]
+        self.assertEqual(due, {"date": "2026-12-28", "text": "Send the quote by 2026-12-30", "checked": 5.0})
+        self.assertEqual(self.dated(("Stage", "Intro"), ("Next Step Due", "January 4, 2027"))["due"]["date"], "2027-01-04")
+        self.assertEqual(self.dated(("Follow-up Date", "2026-12-28T09:00:00Z"))["due"]["date"], "2026-12-28")
+        # Not a next date: none given, one that has gone by, one in a sentence, and a deal that's over.
+        for fields in ([("Next Touch", "(empty)")], [("Last Contact", "2026-12-16"), ("Close Target", "2027-06-30")],
+                       [("Next Step", "Call on 2026-12-28")], [("Status", "Closed Lost"), ("Next Touch", "2026-12-28")]):
+            self.assertIsNone(self.dated(*fields)["due"], fields)
+        # With no source of truth nothing is read as a date.
+        self.dated(("Next Touch", "2026-12-28"))
+        bridge.change_area({"name": "Acme sales", "record": ""})
+        self.assertIsNone(bridge.projects_view()["projects"][0]["due"])
+
+    def test_a_next_date_keeps_a_project_out_of_quiet(self):
+        def day(ahead):
+            return (datetime.date.today() + datetime.timedelta(days=ahead)).isoformat()
+        self.assertEqual(self.dated(("Status", "Demo"))["state"], "quiet")
+        self.assertEqual(self.dated(("Next Touch", day(7)))["state"], "active")
+        self.assertEqual(self.dated(("Next Touch", day(-5)))["state"], "active")  # just slipped, so still in sight
+        self.assertEqual(self.dated(("Next Touch", day(-30)))["state"], "quiet")
+        self.assertEqual(self.dated(("Next Touch", day(7)), state="quiet")["state"], "quiet")  # the owner's own word stands
+        self.dated(("Next Touch", day(7)))
+        bridge.change_area({"name": "Acme sales", "quiet_by": "cards"})
+        self.assertEqual(bridge.projects_view()["projects"][0]["state"], "quiet")
+
+    def test_an_area_goes_by_dates_once_it_has_a_source_of_truth(self):
+        def rules():
+            area = bridge.projects_view()["areas"][0]
+            return area["quiet_by"], area["sort"], area["next_up"]
+        self.assertEqual(rules(), ("cards", "stage", True))
+        bridge.change_area({"name": "Acme sales", "record": "Acme CRM"})
+        self.assertEqual(rules(), ("record", "next", True))
+        bridge.change_area({"name": "Acme sales", "sort": "recent", "next_up": False, "quiet_by": "sideways"})
+        self.assertEqual(rules(), ("record", "recent", False))
+        bridge.change_area({"name": "Acme sales", "sort": "next", "record": ""})
+        self.assertEqual(rules()[1], "stage")
+
     def test_with_areas_a_subject_is_offered_not_made(self):
         self.subject_card("Globex", "Intro")
         self.subject_card("Globex", "Demo went well")
@@ -5144,6 +5194,7 @@ class TidingsTests(unittest.TestCase):
         (self.home / "config.yaml").write_text("model:\n  default: m1\n  provider: p1\n")
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "SIGNALS_STATE", self.root / "state" / "signals.json"),
+                        mock.patch.object(bridge, "gateway_starting", return_value=False),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
@@ -5518,6 +5569,27 @@ class TidingsTests(unittest.TestCase):
             bridge.run_tidings(run=lambda command, **options: tries.append(1) or finished(code=1, stdout=""))
         self.assertEqual(len(tries), 2)
         self.assertIn("couldn't run", bridge.tidings_view()["problem"])
+
+    def test_a_run_during_a_restart_waits_for_hermes_and_isnt_counted_as_a_look(self):
+        bridge.change_tidings({"on": True, "allowed": ["family"]})
+        answers = [finished(code=1, stdout=""), finished(stdout='[{"key": "a", "title": "A"}]')]
+        with mock.patch.object(bridge, "TIDINGS_RETRY_SECONDS", 0), \
+                mock.patch.object(bridge, "gateway_starting", side_effect=[True, True, False]) as asked:
+            bridge.run_tidings(run=lambda command, **options: answers.pop(0))
+        self.assertEqual((asked.call_count, len(bridge.tidings_view()["cards"])), (3, 1))
+        looked = bridge.tidings_state()["ran"]
+        tries = []
+        with mock.patch.object(bridge, "TIDINGS_RETRY_SECONDS", 0), mock.patch.object(bridge, "TIDINGS_GATEWAY_SECONDS", 0), \
+                mock.patch.object(bridge, "gateway_starting", return_value=True):
+            bridge.run_tidings(run=lambda command, **options: tries.append(1) or finished(code=1, stdout=""))
+        self.assertEqual((len(tries), bridge.tidings_state()["ran"]), (1, looked))
+        self.assertIn("still starting", bridge.tidings_view()["problem"])
+
+    def test_after_a_failure_it_can_be_asked_again_at_once(self):
+        bridge.change_tidings({"on": True})
+        bridge.save_tidings(bridge.tidings_state() | {"ran": time.time(), "problem": "Tidings couldn't run."})
+        with mock.patch.object(bridge, "run_tidings"):
+            self.assertTrue(bridge.start_tidings(pressed=True))
 
     def test_refresh_by_hand_waits_out_the_gap(self):
         bridge.change_tidings({"on": True})
