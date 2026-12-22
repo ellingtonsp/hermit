@@ -2,6 +2,15 @@
 
 Last updated 2026-12-21. Update this when something is confirmed, breaks, or the plan changes.
 
+## Adding a suggestion shows its progress (2026-12-21, bridge 0.75.24)
+
+- A suggestion's card says "Adding…" in the buttons' place, then "Added", or what went wrong with the buttons back. New
+  project shows the same. Two can be answered at once.
+- One Add used to build the Projects page three times. It now builds it once, and the page builds in about 0.9 s where
+  it took 2.8 s, measured on real chats without changing them.
+- Bridge (898), plugin (124) and app (299) tests pass. In the simulator, against a made-up bridge with slow answers: two
+  at once, one refused, one added. Not on a phone yet.
+
 ## Projects found in your chats (2026-12-21, bridge 0.75.23)
 
 - Once a day, the chats someone chose are read together for projects that run across them, compared with every project
@@ -10,7 +19,7 @@ Last updated 2026-12-21. Update this when something is confirmed, breaks, or the
   one merge that was right, and talk added to 12 projects, with no second copy of a project already kept. Names vary a
   little from run to run. Whether the offers are worth taking is for daily use to show.
 - In the simulator, with made-up projects and a pretend look: the offer, choosing chats, a look running, the
-  suggestions, adding one and its page. App tests (296) pass. Not on a phone yet.
+  suggestions, adding one and its page. App tests (296) pass. On a phone with real chats, the suggestions were good.
 
 ## Next up, dates in Quiet, and Tidings after a restart (2026-12-21, bridge 0.75.22)
 

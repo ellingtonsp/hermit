@@ -26,4 +26,35 @@ struct FinderTests {
         #expect(found?.due.flatMap { ProjectList.Project.Due(date: $0).day } != nil)
         #expect(ProjectList.Project.Due(date: "soon").day == nil)
     }
+
+    @Test func aCardSaysWhatItsAnswerIsDoing() throws {
+        let found = try JSONDecoder().decode(Suggestion.self, from: Data(#"{"id": "a", "kind": "project", "name": "Shoulder rehab"}"#.utf8))
+        #expect(found.words(accept: true, rename: nil, area: "Health", into: nil) == ("Adding Shoulder rehab…", "Added to Health"))
+        #expect(found.words(accept: true, rename: "Left shoulder", area: nil, into: nil) == ("Adding Left shoulder…", "Added"))
+        #expect(found.words(accept: true, rename: nil, area: nil, into: "Fitness") == ("Merging into Fitness…", "Merged into Fitness"))
+        #expect(found.words(accept: false, rename: nil, area: nil, into: nil).done == nil)
+    }
+
+    @MainActor @Test func anAnsweredSuggestionStaysGoneAndAFailedOneComesBack() async throws {
+        let answers = SuggestionAnswers()
+        let one = try JSONDecoder().decode(Suggestion.self, from: Data(#"{"id": "a", "kind": "project", "name": "A"}"#.utf8))
+        await answers.send("a", working: "Adding", done: "Added", hold: .zero) {
+            #expect(answers.steps["a"] == .working("Adding"))
+            throw URLError(.timedOut)
+        } finished: { _ in Issue.record("finished") }
+        guard case .failed = answers.steps["a"] else { Issue.record("should say it failed"); return }
+        #expect(answers.left([one]).count == 1)
+        await answers.send("a", working: "Adding", done: "Added", hold: .zero) {} finished: { #expect($0 == false) }
+        #expect(answers.left([one]).isEmpty)
+        #expect(answers.steps["a"] == nil)
+    }
+
+    @MainActor @Test func twoAnswersAtOnceLoadThePageAgainOnce() async {
+        let answers = SuggestionAnswers()
+        var reloads = 0
+        await answers.send("a", working: "", done: nil) {
+            await answers.send("b", working: "", done: nil) {} finished: { if $0 { reloads += 1 } }
+        } finished: { if $0 { reloads += 1 } }
+        #expect(reloads == 1)
+    }
 }

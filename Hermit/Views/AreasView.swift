@@ -82,9 +82,67 @@ struct AreaRow: View {
     }
 }
 
+/// Where each answer to a suggestion has got to. The page keeps it, since a row scrolled away forgets.
+@MainActor @Observable
+final class SuggestionAnswers {
+    enum Step: Equatable { case working(String), done(String), failed(String) }
+    private(set) var steps: [String: Step] = [:]
+    /// Answered here, so a page loaded before the answer can't bring one back.
+    private(set) var gone: Set<String> = []
+    private var overlapped = false
+
+    func left(_ suggestions: [Suggestion]?) -> [Suggestion] { (suggestions ?? []).filter { !gone.contains($0.id) } }
+
+    private var busy: Bool { steps.values.contains { if case .working = $0 { true } else { false } } }
+
+    /// Sends one answer. `reload` is true when another was on its way at the same time: either page could have
+    /// been made without the other's change, so neither is right.
+    func send(_ id: String, working: String, done: String?, hold: Duration = .seconds(1),
+              _ answer: () async throws -> Void, finished: (_ reload: Bool) async -> Void) async {
+        if case .working = steps[id] { return }
+        if gone.contains(id) { return }
+        if busy { overlapped = true }
+        steps[id] = .working(working)
+        do {
+            try await answer()
+        } catch {
+            steps[id] = .failed(AppStore.friendly(error))
+            return
+        }
+        if let done {
+            steps[id] = .done(done)
+            Haptics.success()
+            try? await Task.sleep(for: hold)
+        }
+        withAnimation(.snappy) {
+            _ = gone.insert(id)
+            steps[id] = nil
+        }
+        let reload = overlapped && !busy
+        if reload { overlapped = false }
+        await finished(reload)
+    }
+}
+
+extension Suggestion {
+    /// What its card says while an answer is on its way, and once it's in. Turning one down says no more.
+    func words(accept: Bool, rename: String?, area: String?, into: String?) -> (working: String, done: String?) {
+        guard accept else { return ("Removing…", nil) }
+        if let target = into ?? (kind == "merge" ? self.into : nil) { return ("Merging into \(target)…", "Merged into \(target)") }
+        switch kind {
+        case "archive": return ("Archiving…", "Archived")
+        case "move": return (area.map { "Moving to \($0)…" } ?? "Moving…", area.map { "Moved to \($0)" } ?? "Moved")
+        default:
+            let what = rename ?? name
+            return ("Adding \(what)…", area.map { "Added to \($0)" } ?? "Added")
+        }
+    }
+}
+
 /// A suggestion: what a bot proposes, why, and what it found, with a yes and a no.
 struct SuggestionCard: View {
     let suggestion: Suggestion
+    var step: SuggestionAnswers.Step?
     let areas: [Area]
     let projects: [ProjectList.Project]
     let answer: (_ accept: Bool, _ rename: String?, _ area: String?, _ into: String?) -> Void
@@ -115,41 +173,24 @@ struct SuggestionCard: View {
                 Label("Due \(ProjectList.Project.Due(date: due).label())", systemImage: "calendar")
                     .font(.system(size: scaled(13), weight: .medium)).foregroundStyle(Theme.secondary)
             }
-            HStack(spacing: 8) {
-                button(primaryLabel, primary: true) {
-                    // With no area that fits, it's kept outside them rather than put in the first.
-                    answer(true, nil, suggestion.kind == "project" ? suggestion.area : nil, nil)
+            if case .failed(let problem) = step {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: scaled(13))).foregroundStyle(.orange)
+            }
+            switch step {
+            case .working(let words):
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(words).foregroundStyle(Theme.secondary)
                 }
-                if suggestion.kind == "project" || suggestion.kind == "area" {
-                    button("Rename", primary: false) {
-                        newName = suggestion.name
-                        renaming = true
-                    }
-                }
-                if suggestion.kind == "project" {
-                    Menu {
-                        if !areas.isEmpty {
-                            Section("Add to") {
-                                ForEach(areas) { area in
-                                    Button(area.name) { answer(true, nil, area.slug, nil) }
-                                }
-                            }
-                        }
-                        Section("Merge into") {
-                            ForEach(projects.filter { $0.state != "archived" }.prefix(20), id: \.slug) { project in
-                                Button(project.name) { answer(true, nil, nil, project.name) }
-                            }
-                        }
-                    } label: {
-                        pill("More", primary: false)
-                    }
-                }
-                Spacer(minLength: 0)
-                Button("Not this") { answer(false, nil, nil, nil) }
-                    .font(.system(size: scaled(14), weight: .medium))
-                    .foregroundStyle(Theme.secondary)
+                .modifier(StepLine())
+            case .done(let words):
+                Label(words, systemImage: "checkmark.circle.fill").foregroundStyle(.green).modifier(StepLine())
+            default:
+                choices
             }
         }
+        .animation(.snappy, value: step)
         .padding(14)
         .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.hairline))
@@ -160,6 +201,52 @@ struct SuggestionCard: View {
                 let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !name.isEmpty { answer(true, name, suggestion.area, nil) }
             }
+        }
+    }
+
+    /// How it's going, in the buttons' place and as tall as they are, so the card holds still.
+    private struct StepLine: ViewModifier {
+        func body(content: Content) -> some View {
+            content.font(.system(size: scaled(14), weight: .medium)).lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: scaledHeight(32), alignment: .leading)
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var choices: some View {
+        HStack(spacing: 8) {
+            button(primaryLabel, primary: true) {
+                // With no area that fits, it's kept outside them rather than put in the first.
+                answer(true, nil, suggestion.kind == "project" ? suggestion.area : nil, nil)
+            }
+            if suggestion.kind == "project" || suggestion.kind == "area" {
+                button("Rename", primary: false) {
+                    newName = suggestion.name
+                    renaming = true
+                }
+            }
+            if suggestion.kind == "project" {
+                Menu {
+                    if !areas.isEmpty {
+                        Section("Add to") {
+                            ForEach(areas) { area in
+                                Button(area.name) { answer(true, nil, area.slug, nil) }
+                            }
+                        }
+                    }
+                    Section("Merge into") {
+                        ForEach(projects.filter { $0.state != "archived" }.prefix(20), id: \.slug) { project in
+                            Button(project.name) { answer(true, nil, nil, project.name) }
+                        }
+                    }
+                } label: {
+                    pill("More", primary: false)
+                }
+            }
+            Spacer(minLength: 0)
+            Button("Not this") { answer(false, nil, nil, nil) }
+                .font(.system(size: scaled(14), weight: .medium))
+                .foregroundStyle(Theme.secondary)
         }
     }
 
@@ -219,6 +306,7 @@ struct AreaView: View {
     @State private var opened: String?
     @State private var editing = false
     @State private var nudging = false
+    @State private var answers = SuggestionAnswers()
 
     /// Starts from the page as last loaded, so it shows at once and then updates.
     init(name: String) {
@@ -306,9 +394,10 @@ struct AreaView: View {
                     if let session = card.session, session != bot.sessionId { store.pendingSession = session }
                     store.pendingChat = bot
                 }
-                if let suggestions = page?.suggestions, !suggestions.isEmpty {
+                let suggestions = answers.left(page?.suggestions)
+                if !suggestions.isEmpty {
                     ForEach(suggestions) { suggestion in
-                        SuggestionCard(suggestion: suggestion, areas: area.map { [$0] } ?? [], projects: projects) { accept, rename, area, into in
+                        SuggestionCard(suggestion: suggestion, step: answers.steps[suggestion.id], areas: area.map { [$0] } ?? [], projects: projects) { accept, rename, area, into in
                             answer(suggestion, accept: accept, rename: rename, area: area, into: into)
                         }
                     }
@@ -593,13 +682,11 @@ struct AreaView: View {
 
     private func answer(_ suggestion: Suggestion, accept: Bool, rename: String?, area: String?, into: String?) {
         guard let api = store.bridgeAPI else { return }
+        let words = suggestion.words(accept: accept, rename: rename, area: area == nil ? nil : self.area?.name, into: into)
         Task {
-            do {
+            await answers.send(suggestion.id, working: words.working, done: words.done) {
                 _ = try await api.answer(suggestion, accept: accept, rename: rename, area: area, into: into)
-                await load()
-            } catch {
-                problem = AppStore.friendly(error)
-            }
+            } finished: { _ in await load() }
         }
     }
 

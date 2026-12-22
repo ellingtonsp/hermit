@@ -472,6 +472,11 @@ Why things are built the way they are, and the traps already hit. Check here bef
   what lets the model see what was turned down, since `declined` holds only hashes.
 - It asks through `finder_worker`, not `voice_worker`, which answers one thing at a time: a 50-second look would have
   held up a call. Bot Chats are `hidden` in Hermes's sessions, so filtering hidden ones out reads nothing.
+- **Answering a suggestion (bridge 0.75.24).** Building the Projects page reads every bot's cards and takes seconds, so
+  a change goes through `shape_project`, which doesn't build it, and the request builds it once at the end. The page
+  reads the last two weeks' cards once for all areas, and a bot's config again only when it changes. In the app,
+  `SuggestionAnswers` keeps each card's progress on the page, since a row scrolled away loses its own state, and loads
+  the page again when two answers overlapped, because either reply may lack the other's change.
 - A card's own subject beats the sorted one, so a found project takes its cards' subjects as aliases, but only a
   subject whose cards are all about it.
 - **Next dates (bridge 0.75.22).** `project_due` copies the next date from the row: a field that is only a date, whose

@@ -1276,6 +1276,19 @@ class FinderTests(SubjectTests):
         self.assertEqual(sorted(i["title"] for i in page["items"]), ["Pain today", "Stretch plan"])
         self.assertEqual((page["outcome"], page["talk"][0]["text"]), ("Finish Shoulder rehab", "Shoulder rehab again"))
 
+    def test_answering_a_find_never_builds_the_page_itself(self):
+        # Each build takes seconds on a busy Mac, and one Add used to make three.
+        self.look(new=[self.found("Shoulder rehab"), self.found("Tax return")])
+        offers = self.offered()
+        with mock.patch.object(bridge, "projects_view", side_effect=AssertionError("built the page")):
+            bridge.answer_suggestion({"suggestion": offers["Shoulder rehab"]["id"], "answer": "accept", "area": "home"})
+            bridge.answer_suggestion({"suggestion": offers["Tax return"]["id"], "answer": "decline"})
+        view = bridge.projects_view()
+        self.assertEqual([p["name"] for p in view["projects"]], ["Shoulder rehab"])
+        self.assertEqual(view["suggestions"], [])
+        with self.assertRaisesRegex(bridge.VoiceError, "already been answered"):
+            bridge.answer_suggestion({"suggestion": offers["Tax return"]["id"], "answer": "accept"})
+
     def test_a_rename_keeps_what_was_found(self):
         self.look(new=[self.found("Shoulder rehab")])
         bridge.answer_suggestion({"suggestion": self.offered()["Shoulder rehab"]["id"], "answer": "accept", "rename": "Left shoulder"})

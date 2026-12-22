@@ -21,6 +21,9 @@ struct ProjectsView: View {
     @State private var showLate = false
     @State private var showSuggestions = false
     @State private var choosingChats = false
+    @State private var answers = SuggestionAnswers()
+    /// A new project on its way to being made.
+    @State private var creating: String?
 
     private var areas: [Area] { list?.areas ?? [] }
     /// Every area, with the ones that have nothing in them yet last, so a new one shows the moment it's made.
@@ -103,8 +106,16 @@ struct ProjectsView: View {
                 newName = ""
                 naming = .create
             } label: {
-                Label("New project", systemImage: "plus").foregroundStyle(Theme.secondary)
+                if let creating {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text("Adding \(creating)…").foregroundStyle(Theme.secondary)
+                    }
+                } else {
+                    Label("New project", systemImage: "plus").foregroundStyle(Theme.secondary)
+                }
             }
+            .disabled(creating != nil)
             .listRowBackground(Color.clear)
             Button {
                 Haptics.tap()
@@ -209,11 +220,12 @@ struct ProjectsView: View {
 
     /// What waits on your yes, a few at a time so they don't bury your areas.
     @ViewBuilder private var suggestionsSection: some View {
-        if let suggestions = list?.suggestions, !suggestions.isEmpty {
+        let suggestions = answers.left(list?.suggestions)
+        if !suggestions.isEmpty {
             let shown = showSuggestions || suggestions.count <= 4 ? suggestions : Array(suggestions.prefix(3))
             Section("Suggestions") {
                 ForEach(shown) { suggestion in
-                    SuggestionCard(suggestion: suggestion, areas: areas, projects: list?.projects ?? []) { accept, rename, area, into in
+                    SuggestionCard(suggestion: suggestion, step: answers.steps[suggestion.id], areas: areas, projects: list?.projects ?? []) { accept, rename, area, into in
                         answer(suggestion, accept: accept, rename: rename, area: area, into: into)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
@@ -281,12 +293,15 @@ struct ProjectsView: View {
     private func answer(_ suggestion: Suggestion, accept: Bool, rename: String?, area: String?, into: String?) {
         Haptics.step()
         guard let api = store.bridgeAPI else { return }
+        let place = area.flatMap { slug in areas.first { $0.slug == slug }?.name }
+        let words = suggestion.words(accept: accept, rename: rename, area: place, into: into)
         Task {
-            do {
-                let updated = try await api.answer(suggestion, accept: accept, rename: rename, area: area, into: into)
-                withAnimation(.snappy) { list = updated }
-            } catch {
-                problem = AppStore.friendly(error)
+            var updated: ProjectList?
+            await answers.send(suggestion.id, working: words.working, done: words.done) {
+                updated = try await api.answer(suggestion, accept: accept, rename: rename, area: area, into: into)
+            } finished: { reload in
+                if let updated { withAnimation(.snappy) { list = updated } }
+                if reload { await load() }
             }
         }
     }
@@ -472,7 +487,9 @@ struct ProjectsView: View {
         defer { naming = nil }
         guard !name.isEmpty, let naming else { return }
         switch naming {
-        case .create: change(name, .create)
+        case .create:
+            if store.bridgeAPI != nil { creating = name }
+            change(name, .create)
         case .rename(let project): change(project.name, .rename(name))
         case .merge(let project): change(project.name, .merge(into: name))
         }
@@ -488,6 +505,7 @@ struct ProjectsView: View {
         Haptics.step()
         guard let api = store.bridgeAPI else { return }
         Task {
+            defer { if creating == name { creating = nil } }
             do {
                 let updated = try await api.changeProject(name, change)
                 withAnimation(.snappy) { list = updated }
