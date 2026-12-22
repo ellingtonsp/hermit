@@ -62,14 +62,16 @@ page. Nothing is sent until you tap.
 **Changing one.** Hold a project row to move it to Quiet, archive it or take it out of the area. On its page,
 the menu at the top moves it to another area.
 
-**A project's page**, top to bottom:
+**A project's page**, top to bottom. **Update** at the top (or pulling down) reads its record, connectors and mail
+again right then, and says when that was last done:
 1. **Its record** (with a source of truth): the row's status in large type, its key fields, and when it was
-   last read. Tap it to open the row itself.
+   last read. Tap a field to change it, or **Open** to go to the row itself.
 2. **"<Source> is behind"**: what newer mail or cards show that the record doesn't, old value → new value.
+   **Update** makes the change, **Edit** lets you change the words first, and **Not this** drops it.
 3. **Waiting on you**: the real cards, to act on right there.
 4. **Where it stands**: one line and a few facts that are true now. Each one has chips showing what it rests on;
-   a mail chip opens Gmail, a card chip opens its chat. Hold any fact and choose **This is wrong** to remove it.
-5. **Actions**: what's open, yours first, then the other side's, then the bots'.
+   a mail chip opens Gmail, a card chip opens its chat. The dots beside a fact let you say **This is wrong**.
+5. **Actions**: what's open, yours first, then the other side's, then the bots'. The dots beside one mark it **Done**.
 6. **Sources**, **In your chats** and **Cards**: every link, file and card about it, and what was said about it lately.
 
 ## Sources of truth
@@ -77,7 +79,8 @@ the menu at the top moves it to another area.
 Some things should never be guessed, such as a deal's pipeline stage. With a source of truth set:
 
 - **Stage, dates and next step are copied from the record, never inferred.** The page shows the record's own
-  values and when they were read. You can't set a stage in Hermit; it changes in the record.
+  values and when they were read. Changing a field on the page changes the
+  record itself, through its bot, which then reads the row back.
 - **The bot named in Read by reads the rows**, out of sight, without posting in any chat. It does this every six
   hours during the day, and whenever you open an area or project page whose row is older than that. It's told
   to copy values as they are and change nothing.

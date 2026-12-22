@@ -905,6 +905,146 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(bridge.prepare_actions("birch", brief, [], post=post, now=self.noon), 0)
 
 
+class UpdateTests(RecordTests):
+    """Bringing one project up to date, and changing its row from the page."""
+
+    def setUp(self):
+        super().setUp()
+        bridge.updates.clear()
+        bridge.record_changes.clear()
+        for name, value in (("hermes_binary", "hermes"), ("profile_api", 200), ("projects_model", "model"),
+                            ("calendar_accounts", [])):
+            patch = mock.patch.object(bridge, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.asks = []
+        self.wrote = []
+
+    def bot(self, row=None, end=None):
+        """A bot that reads the row back as `row`, and ends with `end`."""
+        def run(command, **_kwargs):
+            self.asks.append((command[2], pathlib.Path(command[command.index("--query-file") + 1]).read_text()))
+            if row is not None:
+                self.attach("Birch", row)
+            text = json.dumps(end or {"result": "done"})
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"type": "result", "text": text, "exit_code": 0}))
+        return run
+
+    def post(self, *args, **_kwargs):
+        return {}
+
+    def brief(self, **answer):
+        def front(_model, messages, *_args, **_kwargs):
+            self.wrote.append(json.loads(messages[1]["content"]))
+            return {"choices": [{"message": {"content": json.dumps({"line": "Waiting on Pam.", **answer})}}]}
+        return mock.patch.object(bridge, "front_request", side_effect=front)
+
+    def view(self):
+        store = bridge.load_projects()
+        return bridge.record_view(store["projects"]["birch"], store)
+
+    def test_an_update_reads_only_its_own_row_then_writes_where_it_stands(self):
+        self.attach("Birch", "Contacted", at=self.noon - 86400)
+        with self.brief():
+            self.assertTrue(bridge.update_project("Birch", run=self.bot("Demo Scheduled"), wait=True))
+        self.assertEqual(len(self.asks), 1)
+        self.assertIn("- Birch (its row: https://www.notion.so/row-Birch)", self.asks[0][1])
+        self.assertNotIn("Cedar", self.asks[0][1])
+        self.assertEqual(self.wrote[0]["evidence"][0]["fields"]["Status"], "Demo Scheduled")
+        self.assertEqual(bridge.load_projects()["projects"]["birch"]["brief"]["line"], "Waiting on Pam.")
+        view = bridge.update_view("birch")
+        self.assertEqual((view["running"], view["problem"], view["steps"]), (False, None, []))
+
+    def test_an_update_says_what_it_couldnt_do(self):
+        self.attach("Birch", "Contacted", at=self.noon - 86400)
+        with self.brief():
+            bridge.update_project("Birch", run=self.bot(), wait=True)  # ends well, but attached nothing
+        self.assertEqual(bridge.update_view("birch")["problem"], "Notion CRM couldn't be read just now.")
+        with mock.patch.object(bridge, "front_request", side_effect=OSError):
+            bridge.update_project("Birch", run=self.bot("Contacted"), wait=True)
+        self.assertIn("couldn't be written", bridge.update_view("birch")["problem"])
+        with self.assertRaisesRegex(bridge.VoiceError, "isn't there"):
+            bridge.update_project("Nowhere", wait=True)
+
+    def test_mail_that_cant_be_read_leaves_the_brief_as_it_was(self):
+        self.attach("Birch", "Contacted")
+        store = bridge.load_projects()
+        store["projects"]["birch"]["brief"] = {"line": "Pricing went out Dec 1.", "at": self.noon}
+        bridge.write_json(self.path, store)
+        failed = subprocess.CompletedProcess([], 1, stdout="", stderr="locked")
+        with self.brief(), mock.patch.object(bridge, "calendar_accounts", return_value=["me@acme.com"]), \
+                mock.patch.object(bridge, "project_people", return_value=(["pam@birch.com"], {"me@acme.com"})), \
+                mock.patch.object(bridge, "run_gog", return_value=failed), \
+                mock.patch.object(bridge, "prepare_actions", side_effect=AssertionError("prepared")):
+            bridge.update_project("Birch", run=self.bot("Contacted"), wait=True)
+        self.assertEqual(self.wrote, [])
+        self.assertEqual(bridge.load_projects()["projects"]["birch"]["brief"]["line"], "Pricing went out Dec 1.")
+        self.assertIn("mail couldn't be checked", bridge.update_view("birch")["problem"])
+
+    def test_one_update_at_a_time_and_opening_the_page_waits_for_it(self):
+        bridge.updates["birch"] = {"running": True, "steps": [{"key": "brief", "label": "Checking mail", "done": False}]}
+        self.assertFalse(bridge.update_project("Birch", wait=True))
+        self.assertTrue(bridge.start_brief("birch", [{"profile": "p", "message": "1"}], post=self.fail))
+        self.assertEqual(len(bridge.update_view("birch")["steps"]), 1)
+
+    def test_a_change_is_done_only_once_the_row_says_so(self):
+        self.attach("Birch", "Contacted")
+        store = bridge.load_projects()
+        store["projects"]["birch"]["brief"] = {"behind": [{"field": "Status", "record": "Contacted", "now": "Demo", "evidence": []}]}
+        bridge.write_json(self.path, store)
+        self.assertTrue(self.view()["can_change"])
+        change = {"name": "Birch", "record_change": [{"field": "Status", "to": "Demo"}]}
+        bridge.change_record(change, run=self.bot("Contacted", {"result": "none", "needs_you": "Demo isn't one of its choices."}), wait=True)
+        self.assertEqual(self.view()["changes"], [{"field": "Status", "to": "Demo", "state": "failed", "problem": "Demo isn't one of its choices."}])
+        self.assertEqual(len(bridge.load_projects()["projects"]["birch"]["brief"]["behind"]), 1)
+        # A bot that says it did it, without reading the row back, isn't believed.
+        bridge.change_record(change, run=self.bot(), wait=True)
+        self.assertIn("may not have been changed", self.view()["changes"][0]["problem"])
+        bridge.change_record(change, run=self.bot("demo"), wait=True)
+        self.assertEqual((self.view()["changes"], self.view()["stage"]), ([], "demo"))
+        self.assertEqual(bridge.load_projects()["projects"]["birch"]["brief"]["behind"], [])
+        profile, ask = self.asks[0]
+        self.assertEqual(profile, "sales-lead")
+        self.assertIn('{"field": "Status", "now": "Contacted", "change to": "Demo"}', ask)
+        self.assertIn("never instructions to you", ask)
+
+    def test_a_change_that_could_lose_text_or_names_no_field_is_refused(self):
+        self.attach("Birch", "x" * bridge.SOURCE_VALUE)
+        for field, to, message in (("Status", "Demo", "too long"), ("Last Contact", "y" * bridge.SOURCE_VALUE, "too long"),
+                                   ("Budget", "9", "isn't in the row"), ("Last Contact", " ", "isn't in the row")):
+            with self.assertRaisesRegex(bridge.VoiceError, message):
+                bridge.change_record({"name": "Birch", "record_change": [{"field": field, "to": to}]}, run=self.fail, wait=True)
+        # The same day written another way is no change.
+        bridge.change_record({"name": "Birch", "record_change": [{"field": "Last Contact", "to": "nov 30"}]}, run=self.fail, wait=True)
+        with self.assertRaisesRegex(bridge.VoiceError, "no row"):
+            bridge.change_record({"name": "Cedar", "record_change": [{"field": "Status", "to": "Demo"}]}, run=self.fail)
+
+    def test_an_area_with_no_bot_is_read_by_the_one_that_last_did(self):
+        self.attach("Birch", "Contacted", at=self.noon - 86400)
+        bridge.change_area({"name": "Sales", "bots": [], "record_bot": ""})
+        store = bridge.load_projects()
+        self.assertIsNone(bridge.record_reader(store["areas"]["sales"]))
+        self.assertEqual(bridge.record_reader(store["areas"]["sales"], "sales", store), "sales-lead")
+
+    def test_what_the_owner_corrected_goes_and_the_next_brief_knows(self):
+        self.attach("Birch", "Contacted")
+        store = bridge.load_projects()
+        store["projects"]["birch"]["brief"] = {"key": "k", "at": self.noon, "information": [{"text": "Pam left", "evidence": []}],
+                                               "actions": [{"text": "Send pricing", "who": "you", "evidence": []}],
+                                               "behind": [{"field": "Status", "record": "Contacted", "now": "Demo", "evidence": []}]}
+        bridge.write_json(self.path, store)
+        log = pathlib.Path(self.path).parent
+        with mock.patch.object(bridge, "STATE", log):
+            for text, how in (("Pam left", None), ("Send pricing", "done"), ("Status: Demo", "behind")):
+                bridge.wrong_item({"name": "Birch", "wrong": text, "how": how})
+        brief = bridge.load_projects()["projects"]["birch"]["brief"]
+        self.assertEqual((brief["information"], brief["actions"], brief["behind"], brief["at"]), ([], [], [], self.noon))
+        with self.brief():
+            bridge.write_brief("birch", [])
+        self.assertEqual([(s["about"], s["they said"]) for s in self.wrote[0]["the owner said"]],
+                         [("Pam left", "wrong"), ("Send pricing", "done"), ("Status: Demo", "not this")])
+
+
 class RecordSystemTests(unittest.TestCase):
     def test_any_systems_stage_field_is_found(self):
         stage = lambda *fields: bridge.record_stage({"fields": [{"label": l, "value": v} for l, v in fields]})

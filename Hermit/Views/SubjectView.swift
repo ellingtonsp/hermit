@@ -26,6 +26,9 @@ struct SubjectView: View {
     @State private var namingType = false
     @State private var newType = ""
     @State private var nudging = false
+    @State private var editing: Editing?
+    /// Why something asked for here didn't happen, beside the page rather than instead of it.
+    @State private var note: String?
     @Environment(\.openURL) private var openURL
 
     private var items: [SubjectPage.Item] { page?.items ?? [] }
@@ -71,22 +74,39 @@ struct SubjectView: View {
                     if page != nil {
                         GlassCircleButton(systemName: "bubble.left.and.text.bubble.right", label: "Ask a bot") { nudging = true }
                     }
-                    if let page, let areas = page.areas, !areas.isEmpty { areaMenu(page, areas) } else if page != nil { typeMenu }
+                    if let page, page.areas?.isEmpty != false { typeMenu }
+                }
+                // Its own line, so a project's name has room beside its buttons.
+                if let page, let areas = page.areas, !areas.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        areaMenu(page, areas)
+                        if let update = page.update {
+                            UpdateLine(update: update, checked: page.checked) { Task { await self.update() } }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.top, -8)
+                }
+                if let note {
+                    Label(note, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        .font(.system(size: scaled(14))).fixedSize(horizontal: false, vertical: true)
                 }
                 if page == nil, problem == nil {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                 } else if let problem {
                     Text(problem).foregroundStyle(Theme.secondary).padding(.top, 40)
-                } else if items.isEmpty, page?.talk?.isEmpty != false {
+                } else if items.isEmpty, page?.talk?.isEmpty != false, page?.record?.url == nil, page?.brief?.line?.isEmpty != false {
                     Text("Nothing else is about \(name) yet.").foregroundStyle(Theme.secondary)
                         .frame(maxWidth: .infinity).padding(.top, 60)
                 }
                 if let outcome = page?.outcome, !outcome.isEmpty {
                     Text(outcome).font(.system(size: scaled(16))).padding(.horizontal, 4)
                 }
-                if let record = page?.record { recordView(record) }
+                if let record = page?.record {
+                    RecordCard(record: record, tint: accent, elsewhere: Set((page?.brief?.behind ?? []).map(\.field))) { editing = Editing(field: $0) }
+                }
                 if let page, let brief = page.brief {
-                    if let record = page.record { behindView(brief.behind ?? [], record) }
+                    if let record = page.record, let behind = brief.behind, !behind.isEmpty { behindView(behind, record) }
                     // Information, Decisions, Actions: what the page is for. Cards are the record below.
                     // What waits on you, as the real cards to act on, swiped through.
                     DecisionDeck(title: "Waiting on you", tint: accent, cards: waiting.compactMap { item in
@@ -119,6 +139,17 @@ struct SubjectView: View {
         .background(Theme.surface)
         .presentationCornerRadius(40)
         .task { await load() }
+        .refreshable { if page?.update != nil { await update() } else { await load() } }
+        .task(id: busy) {
+            while !Task.isCancelled, busy {
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { return }
+                await load()
+            }
+        }
+        .sheet(item: $editing) { editing in
+            if let record = page?.record { editor(editing, record) }
+        }
         // A summary being written arrives a few seconds later.
         .task(id: page?.summarizing == true) {
             guard page?.summarizing == true else { return }
@@ -157,101 +188,64 @@ struct SubjectView: View {
 
     // MARK: Record
 
-    /// The project's row in its source of truth, as a bot last read it: its stage, then its other fields. Never
-    /// written by Hermit, only copied, and tapping opens the row itself.
-    private func recordView(_ record: SubjectPage.Record) -> some View {
-        let app = record.url.map { $0.contains("notion") ? "Notion" : $0.contains("linear") ? "Linear" : record.source } ?? record.source
-        return Button {
-            if let link = record.link { Haptics.tap(); openURL(link) }
-        } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    AppTile(app: app, url: record.url, size: 20)
-                    Text(record.source.uppercased()).font(.system(size: scaled(12), weight: .bold)).tracking(0.6)
-                        .foregroundStyle(accent)
-                    Spacer()
-                    if record.link != nil {
-                        Image(systemName: "arrow.up.right").font(.system(size: scaled(11), weight: .bold)).foregroundStyle(Theme.tertiary)
-                    }
-                }
-                if record.url != nil {
-                    Text(record.stage ?? "No status in the row")
-                        .font(.system(size: scaled(22), weight: .semibold))
-                        .foregroundStyle(record.stage == nil ? Theme.secondary : Theme.primary)
-                    if !record.details.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(record.details, id: \.self) { field in
-                                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                    Text(field.label).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
-                                        .frame(width: 104, alignment: .leading)
-                                    Text(field.value).font(.system(size: scaled(14))).lineLimit(4)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
-                    }
-                }
-                HStack(spacing: 6) {
-                    if record.reading == true { ProgressView().controlSize(.mini) }
-                    Text(recordNote(record)).font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary)
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(accent.opacity(0.35)))
-            .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(record.link == nil)
-        .overlay(alignment: .topTrailing) {
-            HelpButton(topic: Help.record).padding(.top, 13).padding(.trailing, 42)
-        }
-        .accessibilityLabel("\(record.source): \(record.stage ?? "no status"). \(recordNote(record))")
+    /// A field being changed, and the value to begin from when it isn't the row's own.
+    private struct Editing: Identifiable {
+        let field: SubjectPage.Source.Field
+        var start: String?
+        var id: String { field.label }
     }
 
-    private func recordNote(_ record: SubjectPage.Record) -> String {
-        if let checked = record.checked {
-            let when = Date(timeIntervalSince1970: checked).formatted(.relative(presentation: .named))
-            return record.reading == true ? "Read \(when), reading again" : "Read from the row \(when)"
+    private func editor(_ editing: Editing, _ record: SubjectPage.Record) -> some View {
+        let isStage = editing.field.label == record.stageLabel
+        let stages = page?.areas?.first { $0.slug == page?.area }?.stages ?? []
+        return RecordFieldEditor(field: editing.field, start: editing.start, source: record.source, link: record.link,
+                                 choices: isStage ? stages : []) { value in
+            changeRecord([(editing.field.label, value)])
         }
-        if record.missing != nil { return "No row in \(record.source) for this project" }
-        return record.reading == true ? "Reading its row in \(record.source)" : "Not read from \(record.source) yet"
     }
 
-    /// Where newer mail or cards show the row is out of date: each a change for you to approve.
-    @ViewBuilder private func behindView(_ behind: [SubjectPage.Brief.Behind], _ record: SubjectPage.Record) -> some View {
-        if !behind.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "\(record.source) is behind", tint: accent, symbol: "arrow.triangle.2.circlepath", help: Help.behind)
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(behind, id: \.self) { item in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(item.field).font(.system(size: scaled(12), weight: .semibold)).foregroundStyle(Theme.tertiary)
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                if !item.record.isEmpty {
-                                    Text(item.record).strikethrough().foregroundStyle(Theme.secondary)
-                                    Image(systemName: "arrow.right").font(.system(size: scaled(11), weight: .bold)).foregroundStyle(accent)
-                                }
-                                Text(item.now).fontWeight(.semibold)
-                            }
-                            .font(.system(size: scaled(15)))
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) { ForEach(item.evidence, id: \.self) { evidenceChip($0) } }
-                            }
-                        }
-                    }
-                    Text(areaPrepares ? "Its bot prepares each change as a card to approve. Nothing changes in \(record.source) until you do."
-                                      : "Turn on Prepare drafts and updates for this area to get each change as a card to approve.")
-                        .font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary)
-                }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(accent.opacity(0.3)))
+    private func behindView(_ behind: [SubjectPage.Brief.Behind], _ record: SubjectPage.Record) -> some View {
+        BehindCard(behind: behind, record: record, tint: accent, prepares: areaPrepares) { items in
+            changeRecord(items.map { ($0.field, $0.now) })
+        } edit: { item in
+            guard let field = record.fields?.first(where: { $0.label == item.field }) else { return }
+            editing = Editing(field: field, start: item.now)
+        } drop: { item in
+            correct("\(item.field): \(item.now)", "behind")
+        } evidence: { item in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) { ForEach(item.evidence, id: \.self) { evidenceChip($0) } }
             }
         }
+    }
+
+    private func changeRecord(_ changes: [(field: String, to: String)]) {
+        guard let api = store.bridgeAPI else { return }
+        note = nil
+        Task {
+            do {
+                page = try await api.changeRecord(page?.subject ?? name, changes)
+            } catch {
+                note = AppStore.friendly(error)
+            }
+        }
+    }
+
+    // MARK: Update
+
+    private func update() async {
+        guard let api = store.bridgeAPI else { return }
+        note = nil
+        do {
+            page = try await api.updateProject(page?.subject ?? name)
+        } catch {
+            note = AppStore.friendly(error)
+        }
+    }
+
+    /// Something on its way on the Mac, so the page looks again until it lands.
+    private var busy: Bool {
+        page?.update?.running == true || page?.record?.changes?.contains { $0.state == "working" } == true
     }
 
     private var areaPrepares: Bool {
@@ -328,10 +322,21 @@ struct SubjectView: View {
                     }
                 }
             }
+            // The same choices as holding it, where they can be seen.
+            Menu { corrections(item, isAction: label != nil) } label: {
+                Image(systemName: "ellipsis").font(.system(size: scaled(13), weight: .semibold)).foregroundStyle(Theme.tertiary)
+                    .frame(width: 28, height: 24).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Correct this")
         }
         .contextMenu {
-            Button("This is wrong", systemImage: "exclamationmark.bubble") { wrong(item) }
+            corrections(item, isAction: label != nil)
         }
+    }
+
+    @ViewBuilder private func corrections(_ item: SubjectPage.Brief.Item, isAction: Bool) -> some View {
+        if isAction, page?.update != nil { Button("Done", systemImage: "checkmark.circle") { correct(item.text, "done") } }
+        Button("This is wrong", systemImage: "exclamationmark.bubble") { correct(item.text, "wrong") }
     }
 
     private func evidenceChip(_ evidence: SubjectPage.Brief.Evidence) -> some View {
@@ -380,11 +385,15 @@ struct SubjectView: View {
         store.pendingChat = bot
     }
 
-    private func wrong(_ item: SubjectPage.Brief.Item) {
+    private func correct(_ text: String, _ how: String) {
         Haptics.step()
         guard let api = store.bridgeAPI else { return }
         Task {
-            try? await api.wrongBriefItem(project: page?.subject ?? name, text: item.text)
+            do {
+                try await api.wrongBriefItem(project: page?.subject ?? name, text: text, how: how)
+            } catch {
+                note = AppStore.friendly(error)
+            }
             await load()
         }
     }

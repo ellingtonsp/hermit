@@ -295,10 +295,11 @@ the draft has a [gap] for you to fill. With prepared work on, the waiting ones a
 
 **Source of truth:** an area can name where its projects' truth is kept, such as **Notion CRM**, and the bot that
 reads it (**Read by**, in the area editor). Then a project's stage, dates and next step are copied from its row
-there and never guessed: the page leads with the row (tap to open it), with when it was read. The bot reads the
-rows out of sight every six hours by day, and when you open a page whose row is older. Stage can't be set in the
-app there; it changes in the row. When newer mail or cards show the row is out of date (a demo booked, a reply
-in), the page shows **Notion CRM is behind** with the old and new values, and with prepared work on, the bot that
+there and never guessed: the page leads with the row (**Open** goes to it), with when it was read. The bot reads the
+rows out of sight every six hours by day, and when you open a page whose row is older. **Update**, or pulling the
+page down, reads the row, the area's connectors and the mail again right then. Tap a field to change it: the bot
+changes the row and reads it back, and only then does the page show it. When newer mail or cards show the row is out of date (a demo booked, a reply
+in), the page shows **Notion CRM is behind** with the old and new values and **Update**, **Edit** or **Not this**, and with prepared work on, the bot that
 keeps the record prepares each change as a card to approve; after you approve, it reads the row again.
 
 An area opens as one drawer: a project inside it opens in place with **‹ Area** to go back, never another drawer
@@ -308,8 +309,8 @@ A project's page leads with what it's for: **Information** (facts), **Decisions*
 **Actions** (yours, theirs and the bots'), each with chips for the mail or card it rests on. The Mac writes it
 from the project's cards and its people's recent mail, with mail as the record of what happened, so a video
 a card asked for doesn't stay "owed" once you've sent it. An item that can't be tied to evidence isn't shown.
-Mail you're only copied on never waits, and a notice gives way to newer mail in its thread. Hold an item and
-choose **This is wrong** to remove it; the Mac keeps count. Separately, every few minutes the
+Mail you're only copied on never waits, and a notice gives way to newer mail in its thread. The dots
+beside an item mark it **Done** or **This is wrong**; the next brief knows, and the Mac keeps count. Separately, every few minutes the
 Mac checks waiting cards against Gmail: a "wrote back" card you've replied to, or a draft you've sent, stops
 waiting everywhere.
 

@@ -35,6 +35,34 @@ struct SubjectPage: Decodable, Sendable {
     }
     /// What the page leads with once there are areas: facts and open actions, each resting on mail or cards.
     var brief: Brief?
+    /// Bringing the page up to date. Nil from an older bridge, or for a subject that isn't a project.
+    var update: Update?
+
+    struct Update: Decodable, Sendable, Hashable {
+        let running: Bool
+        /// Why the last one couldn't do it all.
+        var problem: String?
+        var ended: Double?
+        var steps: [Step]?
+
+        struct Step: Decodable, Sendable, Hashable {
+            let label: String
+            let done: Bool
+        }
+
+        /// What's still going: "Reading Notion CRM, searching Wispr Flow, checking mail and cards".
+        var words: String {
+            let left = (steps ?? []).filter { !$0.done }.map(\.label)
+            guard let first = left.first else { return "Updating" }
+            return ([first] + left.dropFirst().map { $0.prefix(1).lowercased() + $0.dropFirst() }).joined(separator: ", ")
+        }
+    }
+
+    /// When the page was last checked: the older of its row and its brief.
+    var checked: Date? {
+        [record?.checked, brief?.at].compactMap(\.self).filter { $0 > 0 }.min().map { Date(timeIntervalSince1970: $0) }
+    }
+
     /// Its row in the area's source of truth, such as a Notion CRM, as a bot last read it. Its stage comes from here.
     var record: Record?
 
@@ -50,6 +78,21 @@ struct SubjectPage: Decodable, Sendable {
         var missing: Double?
         /// A bot is reading the rows right now.
         var reading: Bool?
+        /// Its fields can be changed from here. Nil from an older bridge.
+        var can_change: Bool?
+        /// Changes on their way, or that didn't go through.
+        var changes: [Change]?
+
+        struct Change: Decodable, Sendable, Hashable {
+            let field: String
+            let to: String
+            /// "working" or "failed".
+            let state: String
+            var problem: String?
+        }
+
+        func change(_ field: String) -> Change? { changes?.first { $0.field == field } }
+        var stageField: Source.Field? { fields?.first { $0.label == stageLabel } }
 
         var link: URL? { url.flatMap(URL.init(string:)) }
         /// The row's fields other than its status, which shows as the stage.
@@ -139,6 +182,21 @@ struct SubjectPage: Decodable, Sendable {
         struct Field: Decodable, Sendable, Hashable {
             let label: String
             let value: String
+
+            /// The bridge keeps a value up to this long, so one that reaches it may be cut short.
+            static let limit = 1200
+            var mayBeCut: Bool { value.count >= Self.limit }
+            /// The day, for a field that holds one as YYYY-MM-DD and nothing else.
+            var day: Date? {
+                value.wholeMatch(of: /\d{4}-\d{2}-\d{2}/) == nil ? nil : ProjectList.Project.Due(date: value).day
+            }
+            /// A date as people read it, anything else as it is.
+            var shown: String { day?.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()) ?? value }
+
+            static func written(_ day: Date, calendar: Calendar = .current) -> String {
+                let parts = calendar.dateComponents([.year, .month, .day], from: day)
+                return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+            }
         }
 
         var identity: String { url ?? "\(kind)/\(title ?? "")" }
@@ -567,9 +625,29 @@ extension HermesAPI {
         return try JSONDecoder().decode(Asked.self, from: data).bot
     }
 
-    /// Says a brief item is wrong. It goes, the brief is written again, and the Mac keeps count.
-    func wrongBriefItem(project: String, text: String) async throws {
-        _ = try await projectsPost(["name": project, "wrong": text])
+    /// Says a brief item is wrong, done, or (for a change to the record) not to be made. It goes, and the next brief
+    /// knows.
+    func wrongBriefItem(project: String, text: String, how: String = "wrong") async throws {
+        _ = try await projectsPost(["name": project, "wrong": text, "how": how])
+    }
+
+    /// Brings a project's page up to date on the Mac. Returns the page as it stands, with the update under way.
+    func updateProject(_ name: String) async throws -> SubjectPage {
+        try await subjectPost(["name": name, "update": true], name: name)
+    }
+
+    /// Changes fields of a project's row in its source of truth, through the bot that reads it.
+    func changeRecord(_ name: String, _ changes: [(field: String, to: String)]) async throws -> SubjectPage {
+        let list: [any Sendable] = changes.map { ["field": $0.field, "to": $0.to] as [String: any Sendable] }
+        return try await subjectPost(["name": name, "record_change": list], name: name)
+    }
+
+    private func subjectPost(_ fields: [String: any Sendable], name: String) async throws -> SubjectPage {
+        var request = try bridgeRequest("/projects")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: fields)
+        return try await cached(request, key: PageCache.subject(name))
     }
 
     func changeProject(_ name: String, _ change: ProjectChange) async throws -> ProjectList {
