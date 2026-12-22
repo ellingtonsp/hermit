@@ -477,6 +477,15 @@ Why things are built the way they are, and the traps already hit. Check here bef
   bot saying so. `record_reader` falls back to the bot that last read a row in the area: one with no bots of its own had
   gone unread for two weeks. A failed mail search raises `MailUnread` and leaves the old brief, since "no mail found"
   made finished work look open, and an area that prepares would have drafted it again.
+- **Building a project (bridge 0.75.26).** `new_project` asks a model once for a name, an area, a stated date and whether
+  it's one they have, then `kept_project` checks again. A model that fails costs only the tidy name. `build_project` marks
+  it `built` and runs `update_project(build=True)`: chats first, since they show which bot knows it (`lead_bot`), then the
+  record and that bot's look at the same time, then the brief. Two builds run at once, so accepting five suggestions
+  doesn't start five bots. Chats are read only when finding projects is on. A `built` project gets a brief without areas or
+  cards, from what the owner wrote and answered (`o1`, `o2`) and what was said (`t1`), and nothing is written when there's
+  no evidence at all. One from before this is built on its first Update, unless it has a record.
+- Tests must never reach Hermes: accepting a suggestion in a test once started two real bots. `test_bridge.py` points
+  `hermes_binary` at `/usr/bin/false`, and `SubjectTests` stands in for `build_project`.
 - **Changing a record (bridge 0.75.25).** `change_record` gives the record's bot the field, the value the owner saw and
   the new one, and counts it done only when the row read back holds the new value. The bot leaves a field alone if it no
   longer holds what the owner saw. Values that may have been cut (`SOURCE_VALUE`) are refused, because writing one back

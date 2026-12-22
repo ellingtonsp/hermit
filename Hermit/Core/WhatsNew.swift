@@ -236,6 +236,8 @@ enum WhatsNew {
                  text: "Projects opens with what's late, due today and coming up, from your area's source of truth."),
             Item(symbol: "text.magnifyingglass", tint: .teal, title: "Projects, found for you",
                  text: "Choose the chats Hermit may read, and it suggests projects from what keeps coming up across your bots."),
+            Item(symbol: "wand.and.stars", tint: .pink, title: "Projects that set themselves up",
+                 text: "Write a few words or a whole brief, and a bot fills the page from your chats, mail, calendar and files."),
             Item(symbol: "arrow.clockwise", tint: .blue, title: "Projects, brought up to date",
                  text: "Update reads a project's record and mail again, and you can change the record's fields right on the page."),
         ]),

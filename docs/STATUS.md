@@ -2,6 +2,17 @@
 
 Last updated 2026-12-21. Update this when something is confirmed, breaks, or the plan changes.
 
+## Projects that set themselves up (2026-12-21, bridge 0.75.26)
+
+- A new project takes a few words or a whole brief, offers one you already have first, then fills its page from chats, a
+  bot's look through mail, calendar, files and connectors, and asks up to three questions. Accepting a suggestion does the
+  same. A project without a record can have its own due date, which shows in Next up.
+- Bridge (957), plugin (124) and app (307) tests pass. Run for real against copies of the project files: three descriptions
+  of projects already kept were matched, three new ones weren't, at about 3 s each; one full build took 141 s and found
+  the right due date, the plan, two open actions and two fair questions. In the simulator with made-up data: a match, a
+  new one from the New menu, the page filling in, and answering a question. The Mac and iPad layouts
+  weren't checked. Not on a phone yet.
+
 ## Bringing a project up to date (2026-12-21, bridge 0.75.25)
 
 - A project's page has Update, with each step shown, and pulling down does the same. Fields of its record can be changed

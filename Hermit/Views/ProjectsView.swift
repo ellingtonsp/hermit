@@ -24,7 +24,11 @@ struct ProjectsView: View {
     @State private var answers = SuggestionAnswers()
     /// A new project on its way to being made.
     @State private var creating: String?
+    @State private var describing = false
+    /// A project to open once the sheet it was made in has closed.
+    @State private var madeProject: String?
 
+    private var building: Bool { list?.projects.contains { $0.building == true } == true }
     private var areas: [Area] { list?.areas ?? [] }
     /// Every area, with the ones that have nothing in them yet last, so a new one shows the moment it's made.
     private var shownAreas: [Area] { areas.filter { !$0.isEmpty } + areas.filter(\.isEmpty) }
@@ -80,6 +84,24 @@ struct ProjectsView: View {
                 .font(.system(size: scaled(14)))
                 .listRowBackground(Color.clear)
             }
+            // One being set up would otherwise be out of sight inside its area.
+            ForEach((list?.projects ?? []).filter { $0.building == true }, id: \.slug) { project in
+                Button {
+                    Haptics.tap()
+                    if let openPage { openPage(.project(project.name)) } else { opened = project.name }
+                } label: {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text("Setting up \(project.name)").foregroundStyle(Theme.secondary)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.system(size: scaled(12), weight: .semibold)).foregroundStyle(Theme.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: scaled(14)))
+                .listRowBackground(Color.clear)
+            }
             if let finder = list?.finder, finder.on == nil {
                 FinderOffer { choosingChats = true } decline: { changeFinder(on: false) }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
@@ -102,10 +124,7 @@ struct ProjectsView: View {
                     .foregroundStyle(Theme.secondary)
             }
             .listRowBackground(Color.clear)
-            Button {
-                newName = ""
-                naming = .create
-            } label: {
+            Button(action: startProject) {
                 if let creating {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
@@ -139,6 +158,14 @@ struct ProjectsView: View {
         .scrollContentBackground(.hidden)
         .refreshable { await load() }
         .task { await load() }
+        // From the New menu. The bridge has to say what it can do first.
+        .task(id: store.startsProject) {
+            guard store.startsProject else { return }
+            if list == nil { await load() }
+            guard !Task.isCancelled else { return }
+            store.startsProject = false
+            startProject()
+        }
         // While the Mac sorts cards, the list fills in as it goes.
         .task(id: list?.sorting == true) {
             guard list?.sorting == true else { return }
@@ -163,6 +190,21 @@ struct ProjectsView: View {
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { choosingChats = false } } }
             }
             .environment(store)
+        }
+        // One being set up says so until its page is filled.
+        .task(id: building) {
+            while !Task.isCancelled, building {
+                try? await Task.sleep(for: .seconds(8))
+                await load()
+            }
+        }
+        .sheet(isPresented: $describing, onDismiss: {
+            Task { await load() }
+            guard let made = madeProject else { return }
+            madeProject = nil
+            if let openPage { openPage(.project(made)) } else { opened = made }
+        }) {
+            NewProjectSheet(areas: areas) { madeProject = $0 }.environment(store)
         }
         .sheet(isPresented: $newArea, onDismiss: {
             if let made = madeArea {
@@ -346,7 +388,12 @@ struct ProjectsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(project.name).font(.system(size: scaled(16), weight: .medium))
                     // What's happening: what waits on you, else the latest card.
-                    if let next = project.next {
+                    if project.building == true {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text("Setting it up").font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                        }
+                    } else if let next = project.next {
                         Text(Self.trimmed(next.title, of: project.name)).font(.system(size: scaled(14))).foregroundStyle(Theme.primary).lineLimit(2)
                     } else if let latest = project.latest {
                         Text(Self.trimmed(latest.title, of: project.name)).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary).lineLimit(2)
@@ -492,6 +539,17 @@ struct ProjectsView: View {
             change(name, .create)
         case .rename(let project): change(project.name, .rename(name))
         case .merge(let project): change(project.name, .merge(into: name))
+        }
+    }
+
+    /// Asks what the project is. An older bridge can only take a name.
+    private func startProject() {
+        Haptics.tap()
+        if list?.builds == true {
+            describing = true
+        } else {
+            newName = ""
+            naming = .create
         }
     }
 

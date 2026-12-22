@@ -24,6 +24,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import hermes_app_bridge as bridge
 import hermit_setup
 
+# No test may start a real bot. One that needs Hermes puts its own stand-in here.
+bridge.hermes_binary = lambda: "/usr/bin/false"
+BUILD_PROJECT = bridge.build_project
+
 ACCOUNTS = [{"email": "me@example.com", "account": "me@example.com", "default": True},
             {"email": "alias@example.com", "account": "me@example.com", "default": False}]
 
@@ -401,6 +405,10 @@ class SubjectTests(InboxTests):
     """Everything about one subject, across a bot's chats and Tidings, when Subjects is on."""
 
     def setUp(self):
+        # Taking a project looks into it with a bot and a model, which only BuildTests stands in for.
+        patch = mock.patch.object(bridge, "build_project", return_value=True)
+        patch.start()
+        self.addCleanup(patch.stop)
         super().setUp()
         for patcher in (mock.patch.object(bridge, "integration_on", side_effect=lambda name: name == "subjects"),
                         mock.patch.object(bridge, "PROJECTS", self.home / "projects.json"),
@@ -1530,6 +1538,157 @@ class FinderTests(SubjectTests):
         with mock.patch.object(bridge, "projects_model", return_value="model"), self.assertRaisesRegex(bridge.VoiceError, "couldn't be read"):
             bridge.find_projects(pressed=True, ask=lambda *a: "Sorry")
         self.assertIsNone(bridge.finder_state()["read"])
+
+
+class BuildTests(FinderTests):
+    """A project made from a few words or a brief: never a copy, and its page filled from what can be found."""
+
+    def setUp(self):
+        super().setUp()
+        bridge.updates.clear()
+        self.addCleanup(bridge.updates.clear)
+        for name, value in (("projects_model", "model"), ("calendar_accounts", []), ("profile_api", 200)):
+            patch = mock.patch.object(bridge, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.asked, self.looked, self.wrote, self.built = [], [], [], []
+
+    def answer(self, **found):
+        def ask(_model, messages):
+            self.asked.append(messages)
+            return json.dumps(found)
+        return ask
+
+    def make(self, text, ask=None, **fields):
+        return bridge.new_project({"text": text, **fields}, ask=ask or self.answer(), build=self.built.append)
+
+    def bot(self, *attach, ok=True):
+        def run(command, **_kwargs):
+            self.looked.append((command[2], pathlib.Path(command[command.index("--query-file") + 1]).read_text()))
+            store = bridge.load_projects()
+            for request in attach:
+                bridge.apply_source(store, request, command[2])
+            bridge.write_json(bridge.PROJECTS, store)
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"type": "result", "text": "{}", "exit_code": 0 if ok else 1}))
+        return run
+
+    def brief(self, **answer):
+        def front(_model, messages, *_args, **_kwargs):
+            self.wrote.append((messages[0]["content"], json.loads(messages[1]["content"])))
+            return {"choices": [{"message": {"content": json.dumps({"line": "Under way.", **answer})}}]}
+        return mock.patch.object(bridge, "front_request", side_effect=front)
+
+    def kept(self, name):
+        store = bridge.load_projects()
+        return store["projects"].get(bridge.project_slug(bridge.subject_slug(name), store))
+
+    def test_a_brief_becomes_a_project_with_what_it_says(self):
+        text = "Sort out our 2026 taxes. Two forms missing, accountant needs them by April 1."
+        made = self.make(text, self.answer(name="Taxes 2026", outcome="The 2026 return is filed.", area="Home", due="2027-04-01"))
+        self.assertEqual((made, self.built), ({"made": "Taxes 2026"}, ["Taxes 2026"]))
+        project = self.kept("Taxes 2026")
+        self.assertEqual((project["outcome"], project["area"], project["about"]), ("The 2026 return is filed.", "home", text))
+        page = bridge.subject_view("Taxes 2026")
+        self.assertEqual((page["due"]["date"], page["own_due"]), ("2027-04-01", True))
+        bridge.change_project({"name": "Taxes 2026", "due": ""})
+        self.assertIsNone(bridge.subject_view("Taxes 2026")["due"])
+
+    def test_two_words_are_enough_even_with_no_model(self):
+        def fail(*_args):
+            raise OSError
+        self.assertEqual(self.make("Garden shed", fail), {"made": "Garden shed"})
+        self.assertNotIn("about", self.kept("Garden shed"))
+        with self.assertRaisesRegex(bridge.VoiceError, "couple of words"):
+            self.make(" ! ")
+
+    def test_one_they_have_is_offered_first_in_any_area_or_state(self):
+        bridge.change_project({"name": "Birch deal", "area": "Acme sales", "state": "archived"})
+        # The same name needs no model to see it.
+        self.assertEqual(self.make("the birch project", lambda *_a: self.fail("asked")),
+                         {"match": {"name": "Birch deal", "state": "archived", "area": "Acme sales"}})
+        same = self.answer(name="Selling to Pam", same_as="Birch deal")
+        self.assertEqual(self.make("That thing with Pam about the annual plan", same)["match"]["name"], "Birch deal")
+        self.assertEqual(self.built, [])
+        self.assertEqual(self.make("That thing with Pam about the annual plan", same, anyway=True), {"made": "Selling to Pam"})
+        self.assertEqual(self.make("Birch deal", self.answer(name="Birch deal"), anyway=True), {"made": "Birch deal 2"})
+        # A project it names that isn't there is no match.
+        self.assertIn("made", self.make("Roof repair", self.answer(name="Roof repair", same_as="Nothing")))
+
+    def test_one_already_suggested_is_taken_with_what_was_found(self):
+        self.look(new=[self.found("Shoulder rehab")])
+        ask = self.answer(name="Fix shoulder", same_as="Shoulder rehab")
+        self.assertEqual(self.make("get my shoulder right so I can lift", ask), {"made": "Shoulder rehab"})
+        self.assertNotIn("Shoulder rehab", self.offered())
+        self.assertTrue(self.kept("Shoulder rehab")["talk"])
+
+    def test_its_page_is_filled_from_chats_a_bot_and_what_was_written(self):
+        self.make("Fix my shoulder. Back to lifting by spring.", self.answer(name="Shoulder rehab"))
+        self.add("user", "Shoulder is at 2 of 10 today")
+        self.subject_card("", "Stretch plan")
+        chats = self.answer(evidence=[{"bot": "family", "date": "2026-12-10", "text": "Pain is 2 of 10"}], cards=["c1"],
+                            outcome="Full training again.", due="2027-03-01")
+        note = {"project": "Shoulder rehab", "url": "https://calendar.google.com/e1", "title": "Physio, Jan 4",
+                "fields": [{"label": "Said", "value": "Next visit Jan 4."}]}
+        with self.brief(information=[{"text": "Pain is 2 of 10.", "evidence": ["t1"]}, {"text": "Aim is lifting by spring.", "evidence": ["o1"]}],
+                        questions=["Which physio plan are you on?", "x" * 200, 7]):
+            self.assertTrue(BUILD_PROJECT("Shoulder rehab", run=self.bot(note), wait=True, ask=chats))
+        self.assertEqual(self.looked[0][0], "family")
+        self.assertIn("Read only", self.looked[0][1])
+        self.assertIn("Back to lifting by spring.", self.looked[0][1])
+        instructions, sent = self.wrote[0]
+        self.assertIn('add "questions"', instructions)
+        self.assertEqual({e["id"][0] for e in sent["evidence"]}, {"o", "t", "c", "n"})
+        page = bridge.subject_view("Shoulder rehab")
+        self.assertEqual([i["title"] for i in page["items"]], ["Stretch plan"])
+        self.assertEqual((page["outcome"], page["due"]["date"]), ("Full training again.", "2027-03-01"))
+        self.assertEqual([i["evidence"][0]["kind"] for i in page["brief"]["information"]], ["talk", "you"])
+        self.assertEqual(page["brief"]["questions"], ["Which physio plan are you on?"])
+        self.assertIsNone(page["update"]["problem"])
+
+    def test_chats_are_read_only_when_the_owner_chose_them(self):
+        bridge.change_finder({"on": False})
+        self.make("Shoulder rehab")
+        with self.brief():
+            BUILD_PROJECT("Shoulder rehab", run=lambda *_a, **_k: self.fail("looked"), wait=True, ask=lambda *_a: self.fail("read"))
+        self.assertEqual(self.wrote, [])  # nothing known: nothing made up
+        self.assertIsNone(bridge.update_view("shoulder rehab")["problem"])
+
+    def test_what_fails_is_said_and_the_rest_still_happens(self):
+        self.make("Fix my shoulder. Back to lifting by spring.", self.answer(name="Shoulder rehab"))
+        self.add("user", "Shoulder is fine")
+        with self.brief():
+            BUILD_PROJECT("Shoulder rehab", run=self.bot(ok=False), wait=True, ask=lambda *_a: "nonsense")
+        problem = bridge.update_view("shoulder rehab")["problem"]
+        self.assertIn("chats couldn't be read", problem)
+        self.assertIn("couldn't look through", problem)
+        self.assertEqual(bridge.subject_view("Shoulder rehab")["brief"]["line"], "Under way.")
+
+    def test_an_answer_reaches_the_next_brief_and_isnt_asked_again(self):
+        self.make("Plan the spring trip somewhere warm", self.answer(name="Spring trip"))
+        asks = ["What's the budget?", "Who's coming?"]
+        with self.brief(questions=asks):
+            BUILD_PROJECT("Spring trip", run=self.bot(), wait=True, ask=self.answer())
+            bridge.answer_question({"name": "Spring trip", "question": asks[0], "text": "About 3,000"})
+            bridge.wrong_item({"name": "Spring trip", "wrong": asks[1], "how": "skip"})
+            self.assertEqual(self.kept("Spring trip")["brief"]["questions"], [])
+            self.assertNotEqual(self.kept("Spring trip")["brief"]["key"], bridge.brief_key([], self.kept("Spring trip")))
+            bridge.write_brief("spring trip", [])
+        sent = self.wrote[-1][1]
+        self.assertIn("About 3,000", [e.get("the owner answered") for e in sent["evidence"]])
+        self.assertEqual(sent["the owner said"][0]["they said"], "this doesn't matter")
+        self.assertEqual(self.kept("Spring trip")["brief"]["questions"], [])
+
+    def test_a_taken_suggestion_is_built_and_an_older_one_on_its_first_update(self):
+        self.look(new=[self.found("Shoulder rehab", due="2027-01-05")])
+        with mock.patch.object(bridge, "update_project", return_value=True) as update, \
+                mock.patch.object(bridge, "build_project", BUILD_PROJECT):
+            bridge.answer_suggestion({"suggestion": self.offered()["Shoulder rehab"]["id"], "answer": "accept"})
+            update.assert_called_once_with("Shoulder rehab", build=True)
+            self.assertEqual(self.kept("Shoulder rehab")["due"], {"date": "2027-01-05"})
+            bridge.change_project({"name": "Old thing"})
+            bridge.refresh_project("Old thing")
+            bridge.refresh_project("Old thing")
+        self.assertEqual([c.kwargs for c in update.call_args_list[1:]], [{"build": True}, {}])
 
 
 class BackfillTests(SubjectTests):

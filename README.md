@@ -320,7 +320,11 @@ Turn on **Settings → Features → Projects** and Home gets a **Chats | Project
 every project: Focus first in your order, then Active, with Quiet and Archived folded away. Each row shows
 the bots involved, its cards and Kanban tasks, and a red count for what waits on you. Swipe right to focus,
 left to quiet or archive, and long-press to rename, merge into another, move within Focus or forget one
-(its cards stay in their chats). **New project** starts one yourself. Projects come from the subjects bots
+(its cards stay in their chats). **New project**, there or under **+**, starts one yourself: write
+two words or a whole brief. If you already have it, you're offered that one first. Otherwise its page opens and fills in:
+the chats you chose for finding projects are read, then a bot looks through the mail, calendar, files and connectors it
+can reach, attaching what it finds and changing nothing. **Only you know** then asks at most three things it couldn't
+find. Accepting a suggestion sets its page up the same way. A project without a record can have a due date of its own. Projects come from the subjects bots
 put on cards, and each project you shape is mirrored into the Hermes Projects of the bots working on it, so
 it shows in Hermes Desktop and a Kanban board can be bound to it. Hermit never moves a chat into a project.
 Kanban tasks whose tenant is the project's name show on its page.
@@ -1187,7 +1191,7 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /tidings/refresh` | Any key | Look now |
 | `POST /tidings/context` | Any key | A device's Calendar and Reminders lines, for sources that are on |
 | `POST /tidings/rate`, `/tidings/close` | Any key | A thumb with an optional note, and marking a card done or dismissed |
-| `GET /projects`, `POST /projects` | Any key | Every project with its counts; shape one by name: `state` (focus, active, quiet, archived), `order`, `rename`, `merge_into`, `forget`. `finder` (`on`, `bots`, `look`) sets whose chats are read to find projects. Empty or refused while Projects is off |
+| `GET /projects`, `POST /projects` | Any key | Every project with its counts; shape one by name: `state` (focus, active, quiet, archived), `order`, `rename`, `merge_into`, `forget`. `finder` (`on`, `bots`, `look`) sets whose chats are read to find projects. `new_project` (`text`, `area`, `anyway`) makes one from a brief and answers `made`, or `match` for one that exists. Empty or refused while Projects is off |
 | `GET /subject?name=` | Any key | Everything about one subject: cards naming it in any bot's chats, whether each still waits, and Tidings cards. Empty while Subjects is off |
 | `POST /presence` | Any key | Say a chat is on screen, so its pushes are skipped |
 | `POST /integrations` | Any key | Save which Mac integrations bots may use |
