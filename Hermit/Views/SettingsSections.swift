@@ -88,7 +88,7 @@ struct FeaturesSettingsCard: View {
                       isOn: $projects)
             if projects {
                 CardDivider()
-                ToggleRow(title: "Prepared work", subtitle: "In areas that ask for it, bots get drafts, record changes and invites ready to approve. Nothing is sent until you tap.",
+                ToggleRow(title: "Prepared work", subtitle: "Replies, calendar time and record changes, ready to approve in your projects. Nothing is sent until you tap.",
                           isOn: $prepareWork)
                 CardDivider()
                 NavigationLink { FinderSettingsView() } label: {

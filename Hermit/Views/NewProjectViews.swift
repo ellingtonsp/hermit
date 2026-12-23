@@ -166,55 +166,6 @@ struct BuildCard: View {
     }
 }
 
-/// What only you can answer about a project. An answer goes into its next brief.
-struct QuestionsCard: View {
-    let questions: [String]
-    let tint: Color
-    let answer: (_ question: String, _ text: String) -> Void
-    let skip: (String) -> Void
-    @State private var asking: String?
-    @State private var text = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(text: "Only you know", tint: tint, symbol: "questionmark.bubble", help: Help.questions)
-            VStack(alignment: .leading, spacing: 16) {
-                ForEach(questions, id: \.self) { question in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(question).font(.system(size: scaled(16), weight: .medium)).fixedSize(horizontal: false, vertical: true)
-                        HStack {
-                            Button {
-                                Haptics.tap()
-                                text = ""
-                                asking = question
-                            } label: {
-                                Text("Answer").font(.system(size: scaled(14), weight: .semibold)).foregroundStyle(Theme.pillText)
-                                    .padding(.horizontal, 14).frame(height: scaledHeight(32)).background(Theme.pill, in: Capsule())
-                            }
-                            Spacer(minLength: 0)
-                            Button("Doesn't matter") { skip(question) }
-                                .font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(tint.opacity(0.3)))
-        }
-        .alert(asking ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
-            TextField("Your answer", text: $text)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { [asking] in
-                let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let asking, !words.isEmpty { answer(asking, words) }
-            }
-        }
-    }
-}
-
 /// The day a project is due, for one whose dates aren't kept in a record.
 struct DueEditor: View {
     let due: ProjectList.Project.Due?

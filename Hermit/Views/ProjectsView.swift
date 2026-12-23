@@ -406,13 +406,13 @@ struct ProjectsView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if project.waiting > 0 {
-                    Text("\(project.waiting)")
+                if project.forYou > 0 {
+                    Text("\(project.forYou)")
                         .font(.system(size: scaled(13), weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Theme.danger, in: Capsule())
-                        .accessibilityLabel("\(project.waiting) waiting on you")
+                        .accessibilityLabel("\(project.forYou) waiting on you")
                 }
             }
             .contentShape(Rectangle())

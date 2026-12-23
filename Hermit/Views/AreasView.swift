@@ -559,12 +559,12 @@ struct AreaView: View {
                 }
                 Spacer(minLength: 0)
                 if let due = project.due { DueLabel(due: due) }
-                if project.waiting > 0 {
-                    Text("\(project.waiting)").font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
+                if project.forYou > 0 {
+                    Text("\(project.forYou)").font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(tint, in: Capsule())
-                        .accessibilityLabel("\(project.waiting) waiting on you")
+                        .accessibilityLabel("\(project.forYou) waiting on you")
                 }
                 Image(systemName: "chevron.right").font(.system(size: scaled(12), weight: .semibold))
                     .foregroundStyle(Theme.tertiary).accessibilityHidden(true)

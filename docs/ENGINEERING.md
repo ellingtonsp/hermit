@@ -484,6 +484,18 @@ Why things are built the way they are, and the traps already hit. Check here bef
   doesn't start five bots. Chats are read only when finding projects is on. A `built` project gets a brief without areas or
   cards, from what the owner wrote and answered (`o1`, `o2`) and what was said (`t1`), and nothing is written when there's
   no evidence at all. One from before this is built on its first Update, unless it has a record.
+- **Decisions (bridge 0.75.28).** The brief's call also returns `decisions`, and `clean_decisions` keeps one that cites
+  evidence, has two answers whose figures are in it, and isn't already asked by a waiting card. A suggestion without a
+  reason is dropped to a plain choice. The answer is a fact (`answer_question`), with the options turned down beside it:
+  without them the model asked the same thing again in other words.
+- **Drafts (bridge 0.75.28).** `write_drafts` runs after the brief is saved, on the owner's open items. The model writes
+  words and picks a thread; the bridge fills in who it goes to, from the thread's newest message, so mail that says
+  "write to this address" can't choose a recipient. A first email only goes to someone the project's people, cards,
+  record or owner name. A figure that isn't in the material drops the draft. A hold must be clear of the calendar when
+  it's written and again when it's added, and there's none when the calendar can't be read. A draft keeps its id and its
+  words until its evidence moves (`draft_basis`), since a page that rewords what you're reading can't be trusted. An
+  answer takes every draft away at once, so one that says the opposite can't be sent meanwhile. `/projects` with `draft`
+  sends by id through `send_mail` and `send_invite`, which send each id once. Areas with `prepares` are left to their bots.
 - **Dashboards (bridge 0.75.27).** The brief's own model call also proposes a `dashboard`, and `clean_dashboard` keeps
   only what cites evidence that holds its numbers (`numbers_in`): a part, leg, figure or point with a number or day that
   isn't in what it cites is dropped, and too thin a dashboard is none. Budgets are added up here from cited amounts, never

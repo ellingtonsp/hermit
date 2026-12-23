@@ -29,8 +29,52 @@ struct SubjectPage: Decodable, Sendable {
     /// When it's due, and whether that's a day you set here rather than one read from its record.
     var due: ProjectList.Project.Due?
     var own_due: Bool?
+    /// Emails written and time found, ready to send or add with a tap. Nil from an older bridge.
+    var drafts: [Draft]?
+    /// What went out from the page in the last day.
+    var sent: [Sent]?
     /// The dashboard you chose: a kind, "none", or "auto" for whatever fits. Nil from an older bridge.
     var dashboard_choice: String?
+
+    struct Draft: Decodable, Sendable, Hashable, Identifiable {
+        let id: String
+        /// "mail" or "hold", time set aside on your own calendar.
+        let kind: String
+        /// The open item it's for, and what that rests on.
+        let `for`: String
+        let evidence: [Brief.Evidence]
+        var from: String?
+        var to: String?
+        var cc: String?
+        var subject: String?
+        var body: String?
+        var reply_to_message_id: String?
+        var account: String?
+        var title: String?
+        var start: String?
+        var end: String?
+
+        /// The [gaps] some text leaves for you, such as [which hotel]. A link's own brackets aren't one.
+        static func gaps(in text: String) -> [String] {
+            text.matches(of: /\[[^\]]+\](?!\()/).map { String($0.output) }
+        }
+
+        /// "Mon, Dec 28, 10:00 – 11:00 AM".
+        var time: String? {
+            guard let start = start.flatMap({ try? Date($0, strategy: .iso8601) }),
+                  let end = end.flatMap({ try? Date($0, strategy: .iso8601) }) else { return nil }
+            return start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) + ", "
+                + (start..<end).formatted(.interval.hour().minute())
+        }
+    }
+
+    struct Sent: Decodable, Sendable, Hashable {
+        let kind: String
+        let at: Double
+        let title: String
+        var to: String?
+        var link: String?
+    }
 
     struct Talk: Decodable, Sendable, Hashable {
         let bot: String
@@ -137,10 +181,27 @@ struct SubjectPage: Decodable, Sendable {
         var behind: [Behind]?
         /// What only you can answer, for a project that was just set up.
         var questions: [String]?
+        /// Choices only you can make, with the answers worth picking from. Nil from an older bridge.
+        var decisions: [Decision]?
         /// When it was written, after checking the mail.
         let at: Double?
         /// What fits this project at a glance. Nil when nothing does, or from an older bridge.
         var dashboard: ProjectDashboard?
+
+        struct Decision: Decodable, Sendable, Hashable {
+            let question: String
+            /// Empty for one that's answered in words.
+            var options: [String]
+            /// The option the evidence points to, and why.
+            var suggest: String?
+            var why: String?
+            var evidence: [Evidence]
+        }
+
+        /// Everything to put to you, choices first.
+        var toDecide: [Decision] {
+            (decisions ?? []) + (questions ?? []).map { Decision(question: $0, options: [], evidence: []) }
+        }
 
         struct Behind: Decodable, Sendable, Hashable {
             let field: String
@@ -367,6 +428,9 @@ struct ProjectList: Decodable, Sendable {
         let order: Int?
         let cards: Int
         let waiting: Int
+        /// Decisions and drafts on its page. Nil from an older bridge.
+        var ready: Int?
+        var forYou: Int { waiting + (ready ?? 0) }
         let bots: [String]
         let tasks: Int
         let at: Double
@@ -722,6 +786,13 @@ extension HermesAPI {
         try await subjectPost(["name": name, "question": question, "text": text], name: name)
     }
 
+    /// Sends a draft as it's shown, with the words as edited, or turns it down. Returns the project's page.
+    func answerDraft(_ name: String, _ draft: SubjectPage.Draft, send: Bool, body: String?) async throws -> SubjectPage {
+        var fields: [String: any Sendable] = ["id": draft.id, "do": send ? "send" : "drop"]
+        fields["body"] = body
+        return try await subjectPost(["name": name, "draft": fields], name: name, timeout: 120)
+    }
+
     /// Puts today's number on a project's trend, or with nil takes back the last one. Returns its page.
     func logNumber(_ name: String, _ value: Double?) async throws -> SubjectPage {
         let day = SubjectPage.Source.Field.written(.now)
@@ -740,8 +811,9 @@ extension HermesAPI {
         return try await subjectPost(["name": name, "record_change": list], name: name)
     }
 
-    private func subjectPost(_ fields: [String: any Sendable], name: String) async throws -> SubjectPage {
+    private func subjectPost(_ fields: [String: any Sendable], name: String, timeout: TimeInterval = 60) async throws -> SubjectPage {
         var request = try bridgeRequest("/projects")
+        request.timeoutInterval = timeout
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: fields)
