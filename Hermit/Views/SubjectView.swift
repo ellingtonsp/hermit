@@ -70,7 +70,13 @@ struct SubjectView: View {
                         if !inColumn { GlassCircleButton(systemName: "xmark", label: "Close") { dismiss() } }
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(page?.subject ?? name).font(.system(size: scaled(22), weight: .bold))
+                        HStack(spacing: 7) {
+                            Text(page?.subject ?? name).font(.system(size: scaled(22), weight: .bold))
+                            if page?.private == true {
+                                Image(systemName: "lock.fill").font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                                    .accessibilityLabel("Kept off the Lock Screen")
+                            }
+                        }
                         if let page, page.brief?.line?.isEmpty != false {
                             Text(summary(page)).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
                         }
@@ -442,6 +448,10 @@ struct SubjectView: View {
                 Button(page.due == nil ? "Add a date" : "Change the date", systemImage: "calendar") { dating = true }
             }
             Button("Add a link", systemImage: "link") { newLink = ""; addingLink = true }
+            if let isPrivate = page.private {
+                Divider()
+                Toggle("Keep off the Lock Screen", systemImage: "lock", isOn: Binding(get: { isPrivate }, set: { change(.keepPrivate($0)) }))
+            }
         } label: {
             Image(systemName: "ellipsis").font(.system(size: scaled(18), weight: .medium)).foregroundStyle(Theme.primary)
                 .frame(width: 46, height: 46).contentShape(Circle()).glass(Circle())

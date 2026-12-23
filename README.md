@@ -327,6 +327,12 @@ written in your voice and time found on your own calendar for what's still open.
 writes the drafts again. Areas with **Prepare drafts and updates** on get their bots' cards instead, and
 **Settings → Features → Prepared work** turns both off.
 
+Pages of projects in Focus and Active are read again each morning, and by day within a few hours of a new card or
+answer, so they're ready before you open them. With nothing new, no model is asked. **Settings → Features → Refresh
+project pages** turns it off. A project about your own health, money or family starts **private**, with a lock by its
+name: notifications and widgets say only that something private came in. **•••** → **Keep off the Lock Screen**
+changes that for any project.
+
 Without areas, Projects works as before:
 
 Turn on **Settings → Features → Projects** and Home gets a **Chats | Projects** switch. Projects lists

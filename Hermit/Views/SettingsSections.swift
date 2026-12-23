@@ -75,6 +75,7 @@ struct CardsSettingsCard: View {
 struct FeaturesSettingsCard: View {
     @AppStorage(Integrations.subjects) private var projects = false
     @AppStorage(Integrations.prepareWork) private var prepareWork = true
+    @AppStorage(Integrations.pageRefresh) private var pageRefresh = true
     @AppStorage(Recap.afterKey) private var recapAfter = 0
     @AppStorage(MessageMedia.key) private var images = true
     @Environment(AppStore.self) private var store
@@ -90,6 +91,9 @@ struct FeaturesSettingsCard: View {
                 CardDivider()
                 ToggleRow(title: "Prepared work", subtitle: "Replies, calendar time and record changes, ready to approve in your projects. Nothing is sent until you tap.",
                           isOn: $prepareWork)
+                CardDivider()
+                ToggleRow(title: "Refresh project pages", subtitle: "Each morning, and during the day after something new comes in. Covers projects in Focus and Active.",
+                          isOn: $pageRefresh)
                 CardDivider()
                 NavigationLink { FinderSettingsView() } label: {
                     SettingsRow(title: "Find projects", subtitle: "Suggests projects from the chats you choose", value: nil)
@@ -120,6 +124,7 @@ struct FeaturesSettingsCard: View {
         }
         .onChange(of: projects) { store.syncIntegrations(changed: ["subjects"]) }
         .onChange(of: prepareWork) { store.syncIntegrations(changed: ["prepareWork"]) }
+        .onChange(of: pageRefresh) { store.syncIntegrations(changed: ["pageRefresh"]) }
     }
 }
 

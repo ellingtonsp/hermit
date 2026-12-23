@@ -596,7 +596,7 @@ final class AppStore {
     func closeNeed(session: String, card: String) {
         guard var state = inbox[session] else { return }
         state = InboxState(session: state.session, unread: state.unread, working: state.working,
-                           needs: state.needs.filter { $0.card != card })
+                           needs: state.needs.filter { $0.card != card }, private: state.private)
         inbox[session] = state
     }
 
@@ -664,7 +664,8 @@ final class AppStore {
             let summary = summaries[bot.id]
             return InboxEntry(item: .bot(bot), pinned: bot.pinned == true, hidden: bot.hidden == true,
                               date: summary?.date, unread: state?.unread ?? (summary?.isUnread == true ? 1 : 0),
-                              working: state?.working == true, needs: state?.needs ?? [], tool: state?.tool)
+                              working: state?.working == true, needs: state?.needs ?? [], tool: state?.tool,
+                              isPrivate: state?.private == true)
         }
         let groupEntries = groups.map { room in
             let prefs = groupPrefs[room.id] ?? GroupPrefs()

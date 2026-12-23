@@ -2,6 +2,15 @@
 
 Last updated 2026-12-23. Update this when something is confirmed, breaks, or the plan changes.
 
+## Pages ready each morning, and private projects (2026-12-23, bridge 0.75.29)
+
+- Focus and Active projects are read again each morning and after something new. Private ones keep their details off the
+  Lock Screen, in notifications, live activities, call reasons and widgets.
+- Tested: bridge, plugin and app tests. The real model on six made-up projects called knee rehab, taxes and a mortgage
+  private, and a clinic customer, a company grant and a holiday not. On real data, read-only, finding what's due took
+  half a second for 60 projects. The lock and its menu in the iPhone simulator. Not checked: a full morning pass on real
+  projects, and a real private notification or widget on a phone's Lock Screen.
+
 ## Decisions and drafts on a project's page (2026-12-23, bridge 0.75.28)
 
 - **Decide** asks what only the owner can settle, with a suggested answer. **Ready for your OK** holds emails and calendar

@@ -244,6 +244,8 @@ enum WhatsNew {
                  text: "A project opens on what suits it: a countdown and checklist, a trend toward a goal, a trip in order, or the figures that matter."),
             Item(symbol: "checkmark.seal.fill", tint: .orange, title: "Decide, then tap",
                  text: "A project asks what only you can settle, with a suggested answer, and has replies and calendar time ready. Nothing goes out until you tap."),
+            Item(symbol: "sunrise.fill", tint: .yellow, title: "Ready each morning",
+                 text: "Project pages are read again before you open them. Ones about your health or money keep their details off the Lock Screen."),
         ]),
     ]
 
