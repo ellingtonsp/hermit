@@ -428,6 +428,14 @@ Why things are built the way they are, and the traps already hit. Check here bef
   chat as one `[Note from Hermit]` turn, a prefix the app hides, so the chat shows the bot's cards and not the
   instruction. Keyed by the evidence an item rests on, not its words, so a reworded brief doesn't prepare it
   twice. 7:00 to 21:00 only, 10 a day per area. Enforced with Settings → Features → Prepared work (`prepareWork`).
+- An item with a day waits for it (`item_due`). The brief gives each action a `due`, kept only when the evidence it
+  cites names that day or month (`due_said`), so a made-up date can't hide work. The row's next date stands in only
+  for an item resting on the row and bots' cards about it, with no day in its words: a row's date is often for
+  another step, and an overdue item once sat under a date in February. New mail is never held by it. A held item gets
+  no mark, and a mark from before an item's day doesn't count once the day comes, which also brings back one whose
+  date moved later. `write_brief` prepares even when the brief stays as it is, and `pages_due` wakes a project that
+  went quiet by itself when something in it comes due; without those, nothing would notice the day. Changing what
+  briefs are asked for means raising `BRIEF_ASKS`, or kept ones go on without it for three days.
 - `readable_mail`: the full email cut at the quoted thread (an "On … wrote:" line, often wrapped onto two lines,
   or an Outlook header) and its ~72-character wrapped lines joined into paragraphs; applied when served, so kept
   notes are fixed too. A helper whose run fails because Hermes is restarting (`SOLO_RESTARTING`, as during a

@@ -822,6 +822,86 @@ class PrepareTests(unittest.TestCase):
         cards = [{"profile": "sales-lead", "message": "9", "waiting": True}]
         self.assertEqual(bridge.prepare_actions("birch", brief, cards, post=self.post, now=self.noon), 0)
 
+    # Items with a day to them.
+
+    def row(self, date, **project):
+        """Gives Birch a row in the area's source of truth, with its next date."""
+        store = json.loads(self.path.read_text())
+        store["areas"]["sales"]["record"] = "CRM"
+        store["projects"]["birch"] |= {"sources": [{"title": "CRM", "primary": True, "url": "row", "at": self.noon, "fields": [
+            {"label": "Status", "value": "Contacted"}, {"label": "Next Step Due", "value": date}]}], **project}
+        bridge.write_json(self.path, store)
+
+    def ask(self, brief, day):
+        """What's asked for at noon on a day in December."""
+        before = len(self.posts)
+        at = datetime.datetime(2026, 12, day, 12).timestamp()
+        bridge.prepare_actions("birch", brief, [], post=self.post, now=at)
+        return "".join(p[3]["input"] for p in self.posts[before:])
+
+    def dated(self, due, kind="mail", text="Check in with Pam"):
+        return {"actions": [{"text": text, "who": "you", **({"due": due} if due else {}),
+                             "evidence": [{"kind": kind, "url": "e1", "title": "Call", "at": self.noon}]}]}
+
+    def test_an_item_waits_for_its_day_and_isnt_marked_meanwhile(self):
+        brief = self.dated("2026-12-09")
+        self.assertEqual(self.ask(brief, 8), "")
+        self.assertEqual(json.loads(self.path.read_text())["projects"]["birch"].get("prepared"), None)
+        self.assertIn("Check in with Pam", self.ask(brief, 9))
+        self.assertEqual(self.ask(brief, 10), "")
+
+    def test_an_overdue_item_is_prepared_once(self):
+        brief = self.dated("2026-11-20")
+        self.assertIn("Check in with Pam", self.ask(brief, 2))
+        self.assertEqual(self.ask(brief, 3), "")
+
+    def test_a_mark_from_before_its_day_doesnt_keep_it_from_coming_back(self):
+        self.assertIn("Pam", self.ask(self.dated(None), 2))  # prepared early, before items had days
+        self.assertEqual(self.ask(self.dated("2026-12-09"), 8), "")
+        self.assertIn("Pam", self.ask(self.dated("2026-12-09"), 9))
+        # Moved later once it was prepared: it waits again, then comes back.
+        self.assertEqual(self.ask(self.dated("2026-12-20"), 19), "")
+        self.assertIn("Pam", self.ask(self.dated("2026-12-20"), 20))
+
+    def test_the_rows_date_stands_in_only_for_its_own_step(self):
+        self.row("2026-12-09")
+        self.assertEqual(self.ask(self.dated(None, "record"), 8), "")
+        # With a day in its own words, the row's date says nothing about it.
+        self.assertIn("Pam", self.ask(self.dated(None, "record", "Send Pam the list that was due Dec 1"), 8))
+
+    def test_a_bots_card_about_the_row_doesnt_undo_its_date(self):
+        self.row("2026-12-09")
+        brief = self.dated(None, "record")
+        brief["actions"][0]["evidence"].append({"kind": "card", "profile": "sales-lead", "message": "4", "title": "Who?", "at": 1})
+        self.assertEqual(self.ask(brief, 8), "")
+        self.assertIn("Pam", self.ask(brief, 9))
+        # A card alone isn't about the row.
+        self.assertIn("Pam", self.ask(self.dated(None, "card"), 8))
+
+    def test_new_mail_isnt_held_by_the_rows_date(self):
+        self.row("2026-12-20")
+        self.assertIn("Reply to Pam", self.ask(self.dated(None, "mail", "Reply to Pam"), 2))
+
+    def test_a_change_to_the_row_is_never_held(self):
+        self.row("2026-12-20")
+        brief = {"behind": [{"field": "Status", "record": "Contacted", "now": "Demo", "evidence": [
+            {"kind": "mail", "url": "m9", "title": "Demo", "at": self.noon}]}]}
+        self.assertIn('to "Demo"', self.ask(brief, 2))
+
+    def test_dates_are_read_the_ways_people_write_them(self):
+        day = datetime.date(2026, 12, 23)
+        for text in ("check 1/4/2027", "check 1/4", "Jan 4", "January 4th, 2027", "4 Jan 2027", "2027-01-04T09:00", "1/4/27"):
+            self.assertEqual(bridge.dates_in(text, day), {"2027-01-04"}, text)
+        for text in ("in the new year", "24/7 support", "13/45", "maybe 3 of them", "Feb 30", "CASE-1047"):
+            self.assertEqual(bridge.dates_in(text, day), set(), text)
+        for value, text, due in (("2027-01", "save it for January", "2027-01-01"), ("2027-01", "in the new year", "2027-01-01"),
+                                 ("2027-02", "early Feb 2027", "2027-02-01"),
+                                 ("2027-01", "check in after end of December on it", "2027-01-01"),
+                                 ("2027-02", "after the end of December", None), ("2028-01", "in January", None),
+                                 ("2027-02", "in January", None), ("2027-01", "maybe later", None), ("2027-13", "x", None),
+                                 ("2027-01-04", "check Jan 4", "2027-01-04"), ("2027-01-04", "in January", None)):
+            self.assertEqual(bridge.due_said(value, ["no date", text], day), due, (value, text))
+
 
 class RecordTests(unittest.TestCase):
     """Where an area keeps records, a project's stage is its row's, read by a bot, never inferred or set apart."""
@@ -1933,6 +2013,39 @@ class MorningTests(DecisionTests):
         for state, there in (("quiet", []), ("archived", []), ("focus", ["acme seats"])):
             self.keep(name, state=state)
             self.assertEqual(self.due(), there)
+
+    def prepares(self, name, **fields):
+        store = bridge.load_projects()
+        store["areas"]["sales"] = {"name": "Sales", "bots": ["sales-lead"], "prepares": True, "quiet_days": 14}
+        bridge.write_json(bridge.PROJECTS, store)
+        self.keep(name, area="sales", **fields)
+
+    def test_one_that_went_quiet_is_read_when_something_comes_due(self):
+        name = self.project()
+        day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+        brief = lambda due, who="you": {"key": "k", "at": self.noon - 20 * 86400, "actions": [
+            {"text": "Check in", "who": who, "due": due, "evidence": [{"kind": "mail", "url": "m", "title": "m", "at": 1}]}]}
+        self.prepares(name, created=self.noon - 40 * 86400)
+        with mock.patch.object(bridge, "effective_state", return_value="quiet"):
+            for there, due, who in (([], day(1), "you"), (["acme seats"], day(0), "you"), (["acme seats"], day(-3), "you"),
+                                    ([], day(0), "them"), ([], day(-30), "you")):
+                self.keep(name, brief=brief(due, who))
+                self.assertEqual(self.due(), there, (due, who))
+            self.keep(name, state="quiet", brief=brief(day(0)))
+            self.assertEqual(self.due(), [])  # set aside by the owner
+
+    def test_a_brief_keeps_only_a_day_its_evidence_gives(self):
+        name = self.project("Check in with Dana on Jan 4, 2027 about the seats")
+        for due, kept in (("2027-01-04", "2027-01-04"), ("2027-01-05", None), ("soon", None), (None, None)):
+            self.write(name, actions=[{"text": "Check in with Dana", "who": "you", "evidence": ["o1"], "due": due}])
+            self.assertEqual(self.kept(name)["brief"]["actions"][0].get("due"), kept, due)
+
+    def test_with_nothing_new_what_came_due_is_still_prepared(self):
+        name = self.project()
+        self.write(name)
+        with mock.patch.object(bridge, "prepare_actions") as prepare:
+            self.assertEqual(self.again(name), 0)
+        self.assertEqual(prepare.call_args.args[1]["line"], self.kept(name)["brief"]["line"])
 
     def test_nothing_is_read_at_night_or_when_off(self):
         self.keep(self.project())
