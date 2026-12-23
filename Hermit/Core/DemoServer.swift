@@ -569,8 +569,15 @@ enum DemoServer {
                                   "needs": state.needs.map { need -> [String: Any] in
                                       var entry: [String: Any] = ["kind": need.kind, "title": need.title]
                                       entry["card"] = need.card
+                                      entry["due"] = need.due
                                       return entry
                                   }]
+        row["upcoming"] = (state.upcoming ?? []).map { need -> [String: Any] in
+            var entry: [String: Any] = ["kind": need.kind, "title": need.title]
+            entry["card"] = need.card
+            entry["due"] = need.due
+            return entry
+        }
         row["tool"] = state.tool
         row["detail"] = state.detail
         return row

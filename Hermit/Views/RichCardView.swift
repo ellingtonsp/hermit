@@ -108,6 +108,9 @@ struct RichCardView: View {
             if let subtitle = card.subtitle, !subtitle.isEmpty {
                 Text(subtitle).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
             }
+            if resolvedAnswer == nil, solo == nil, let mail, let mailCard {
+                CardDayLine(session: mailSession ?? mail.bot.sessionId, card: mailCard)
+            }
             // Not on that project's own page: it would open the page you're on, in another drawer.
             if let subject = Subjects.shown(card), subject.lowercased() != shownProject?.lowercased() {
                 SubjectChip(name: subject)

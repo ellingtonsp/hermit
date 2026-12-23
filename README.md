@@ -192,6 +192,11 @@ is answered right there and the bot carries on in its own chat, tapping a card o
 and **×** clears one after confirmation (unless disabled in Settings), including a card too far back for the view to show. Home, the tray and this view use
 the same rule, and the Mac keeps the answered and dismissed cards, so every device agrees.
 
+A card can be for a later day. The bot says which when it sends one, such as a follow-up agreed for January 4, and the
+clock on a card puts any card off to a day you pick. Until 7:00 that morning it sits under **Upcoming**, at the end of
+the page, with no count. Then it joins the rest, and one notification says what came due. The clock on an upcoming card
+changes its day or shows it now. A card past its day says how long it's been overdue. Cards without a day ask at once.
+
 ### Clearing cards fast
 
 A tap on a card never waits for a busy bot. While it works, a card from its current turn steers that turn, a

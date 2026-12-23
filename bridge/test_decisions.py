@@ -1,4 +1,5 @@
 """Durable decisions: all storage is confined to temporary bot homes."""
+import datetime
 import pathlib
 import tempfile
 import unittest
@@ -20,6 +21,71 @@ class DecisionStoreTests(unittest.TestCase):
         again = DecisionStore(self.home).publish('s', self.card)
         self.assertEqual(first, again)
         self.assertEqual(len(self.store.list('s')), 1)
+
+    def at(self, days, hour=12):
+        day = datetime.date.today() + datetime.timedelta(days=days)
+        return datetime.datetime.combine(day, datetime.time(hour)).timestamp()
+
+    def day(self, days):
+        return (datetime.date.today() + datetime.timedelta(days=days)).isoformat()
+
+    def held(self, now, ident='server'):
+        with self.store.db() as db:
+            row = db.execute('SELECT * FROM decisions WHERE id=?', (ident,)).fetchone()
+            return self.store._record(db, row, now)['held']
+
+    def test_a_card_waits_for_the_morning_of_its_day(self):
+        self.store.publish('s', {**self.card, 'due': self.day(3)})
+        self.assertTrue(self.store.list('s', 'open')[0]['held'])
+        self.assertTrue(self.held(self.at(3, 6)))
+        self.assertFalse(self.held(self.at(3, 7)))
+        for number, due in enumerate((self.day(0), self.day(-2), 'soon', '2027-13-01', None)):
+            self.store.publish('s', {**self.card, 'id': f'c{number}', 'due': due})
+            self.assertFalse(self.held(self.at(0, 1), f'c{number}'), due)
+
+    def test_the_owners_move_wins_until_the_bot_gives_another_day(self):
+        token = self.store.publish('s', {**self.card, 'due': self.day(3)})['decision']['token']
+        self.store.move('s', token, None)
+        self.assertFalse(self.store.get('s', token)['held'])
+        # Sent again with new words and the same day: still here.
+        token = self.store.publish('s', {**self.card, 'title': 'Which one?', 'due': self.day(3)})['decision']['token']
+        self.assertFalse(self.store.get('s', token)['held'])
+        token = self.store.publish('s', {**self.card, 'due': self.day(9)})['decision']['token']
+        self.assertEqual((self.store.get('s', token)['due'], self.store.get('s', token)['held']), (self.day(9), True))
+        self.store.move('s', token, self.day(5))
+        self.assertEqual(self.store.get('s', token)['due'], self.day(5))
+
+    def test_a_move_leaves_the_card_as_sent(self):
+        card = self.store.publish('s', self.card)
+        self.store.move('s', card['decision']['token'], self.day(2))
+        self.assertEqual(self.store.publish('s', self.card), card)
+        self.assertEqual(self.store.action('s', card['decision']['token'], 'A')[1]['message'], 'Use A')
+
+    def test_only_an_open_card_moves_and_an_older_one_not_past_its_week(self):
+        card = self.store.publish('s', self.card)
+        with self.assertRaises(ValueError):
+            self.store.move('s', card['decision']['token'], 'tomorrow')
+        self.store.close('s', card['decision']['token'], 'dismissed', 'Not needed')
+        with self.assertRaisesRegex(ValueError, 'no longer'):
+            self.store.move('s', card['decision']['token'], self.day(2))
+        self.store.ingest('s', '7', {**self.card, 'id': 'old'}, self.at(0))
+        self.store.move('s', '7', self.day(6))
+        with self.assertRaisesRegex(ValueError, 'only wait until'):
+            self.store.move('s', '7', self.day(7))
+
+    def test_a_card_that_came_due_is_told_once(self):
+        self.store.publish('s', {**self.card, 'due': self.day(3)})
+        self.store.publish('s', {**self.card, 'id': 'now'})
+        self.store.publish('s', {**self.card, 'id': 'late', 'due': self.day(-1)})
+        told = lambda now: [r['id'] for r in self.store.came_due(now)]
+        self.assertEqual(told(self.at(3, 6)), [])
+        self.assertEqual(told(self.at(3, 8)), ['server'])
+        self.assertEqual(told(self.at(3, 9)), [])
+        self.store.move('s', 'server', self.day(5), now=self.at(3, 10))
+        self.assertEqual(told(self.at(4)), [])
+        self.assertEqual(told(self.at(5)), ['server'])
+        self.store.move('s', 'server', None, now=self.at(5, 13))
+        self.assertEqual(told(self.at(6)), [])
 
     def test_anonymous_exact_duplicates_are_deduplicated(self):
         card = {k: v for k, v in self.card.items() if k != 'id'}

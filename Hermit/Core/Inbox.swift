@@ -11,15 +11,18 @@ struct InboxState: Decodable, Equatable, Sendable {
         /// The card itself, from the Mac: shown when the chat can't, because compacting hid its row or it's
         /// further back than the chat loads. Nil from an older Mac, for a very large card, or one that won't read.
         var full: RichCard? = nil
+        /// The day it's for, as YYYY-MM-DD, when it has one. See `CardDay`.
+        var due: String? = nil
 
-        init(kind: String, title: String, card: String? = nil, full: RichCard? = nil) {
+        init(kind: String, title: String, card: String? = nil, full: RichCard? = nil, due: String? = nil) {
             self.kind = kind
             self.title = title
             self.card = card
             self.full = full
+            self.due = due
         }
 
-        private enum CodingKeys: String, CodingKey { case kind, title, card, full }
+        private enum CodingKeys: String, CodingKey { case kind, title, card, full, due }
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -28,10 +31,11 @@ struct InboxState: Decodable, Equatable, Sendable {
             card = try values.decodeIfPresent(String.self, forKey: .card)
             // A card this build can't read still waits, by its title.
             full = try? values.decodeIfPresent(RichCard.self, forKey: .full)
+            due = try? values.decodeIfPresent(String.self, forKey: .due)
         }
 
         static func == (lhs: Need, rhs: Need) -> Bool {
-            lhs.kind == rhs.kind && lhs.title == rhs.title && lhs.card == rhs.card && lhs.full == rhs.full
+            lhs.kind == rhs.kind && lhs.title == rhs.title && lhs.card == rhs.card && lhs.full == rhs.full && lhs.due == rhs.due
         }
 
         func hash(into hasher: inout Hasher) {
@@ -54,12 +58,28 @@ struct InboxState: Decodable, Equatable, Sendable {
     let session: String
     var unread: Int
     let working: Bool
-    let needs: [Need]
+    var needs: [Need]
+    /// Cards put off until their day, soonest first: not waiting, not counted. Nil from a Mac that doesn't know
+    /// about days, where cards can't be moved.
+    var upcoming: [Need]? = nil
     /// The step a working bot is on, and what it was given.
     var tool: String? = nil
     var detail: String? = nil
     /// What waits or was just said is about a private project, so the widgets leave it out.
     var `private`: Bool? = nil
+}
+
+extension InboxState {
+    /// The card put off until `day`, or back among those waiting when it's nil.
+    func moving(card: String, to day: String?) -> InboxState {
+        guard var need = (needs + (upcoming ?? [])).first(where: { $0.card == card }) else { return self }
+        need.due = day
+        var next = self
+        next.needs = needs.filter { $0.card != card } + (day == nil ? [need] : [])
+        next.upcoming = ((upcoming ?? []).filter { $0.card != card } + (day == nil ? [] : [need]))
+            .sorted { ($0.due ?? "") < ($1.due ?? "") }
+        return next
+    }
 }
 
 struct InboxStates: Decodable, Sendable { let items: [InboxState] }

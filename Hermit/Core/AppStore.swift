@@ -592,12 +592,38 @@ final class AppStore {
 
     func markRead(_ bot: Bot) { setUnread(false, bot: bot) }
 
+    /// Why the last card didn't move, until one does.
+    private(set) var moveProblem: String?
+
     /// Takes a card off Needs You right away, before the Mac's next report.
     func closeNeed(session: String, card: String) {
         guard var state = inbox[session] else { return }
         state = InboxState(session: state.session, unread: state.unread, working: state.working,
-                           needs: state.needs.filter { $0.card != card }, private: state.private)
+                           needs: state.needs.filter { $0.card != card },
+                           upcoming: state.upcoming?.filter { $0.card != card }, private: state.private)
         inbox[session] = state
+    }
+
+    /// Whether the Mac knows about a card's day. An older one doesn't, so moving a card isn't offered.
+    var canMoveCards: Bool { inbox.values.contains { $0.upcoming != nil } }
+
+    /// Puts a card off until a day, or brings it back now with nil. Shown at once, and put back if the Mac
+    /// didn't save it.
+    func moveCard(_ card: String, session: String, profile: String, to day: String?) {
+        let before = inbox[session]
+        inbox[session] = before?.moving(card: card, to: day)
+        publishSnapshot()
+        guard let api = api(for: profile) else { return }
+        Task {
+            do {
+                try await api.moveCard(session: session, card: card, day: day)
+                moveProblem = nil
+            } catch {
+                inbox[session] = before
+                publishSnapshot()
+                moveProblem = Self.friendly(error)
+            }
+        }
     }
 
     func setUnread(_ unread: Bool, bot: Bot) {
