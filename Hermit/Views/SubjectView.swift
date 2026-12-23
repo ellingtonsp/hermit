@@ -32,6 +32,8 @@ struct SubjectView: View {
     @State private var showsAll = false
     /// Why something asked for here didn't happen, beside the page rather than instead of it.
     @State private var note: String?
+    /// An answer took the drafts away, to be written again with it.
+    @State private var redrafting = false
     @Environment(\.openURL) private var openURL
 
     private var items: [SubjectPage.Item] { page?.items ?? [] }
@@ -127,9 +129,19 @@ struct SubjectView: View {
                     }
                     .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
                 }
-                if let questions = page?.brief?.questions, !questions.isEmpty, !building {
-                    QuestionsCard(questions: questions, tint: accent) { question, text in answer(question, text) }
-                        skip: { correct($0, "skip") }
+                if let decisions = page?.brief?.toDecide, !decisions.isEmpty, !building {
+                    DecideCard(decisions: decisions, tint: accent) { question, text in answer(question, text) }
+                        skip: { correct($0, "skip") } chips: { evidenceChips($0) }
+                }
+                if let page, !building, page.drafts?.isEmpty == false || page.sent?.isEmpty == false {
+                    ReadyCard(drafts: page.drafts ?? [], sent: page.sent ?? [], tint: accent, answer: answerDraft) { evidenceChips($0) }
+                }
+                if redrafting, page?.summarizing == true, page?.drafts?.isEmpty != false {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Writing your drafts again with that")
+                    }
+                    .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
                 }
                 if let record = page?.record {
                     RecordCard(record: record, tint: accent, stages: stages,
@@ -163,6 +175,7 @@ struct SubjectView: View {
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) { if page != nil { askBar } }
         .foregroundStyle(Theme.primary)
         .background(alignment: .top) { AreaBackdrop(tint: accent) }
@@ -187,7 +200,8 @@ struct SubjectView: View {
         // A summary being written arrives a few seconds later.
         .task(id: page?.summarizing == true) {
             guard page?.summarizing == true else { return }
-            for _ in 0..<12 where !Task.isCancelled && page?.summarizing == true {
+            // The brief comes first, then what it gets ready.
+            for _ in 0..<24 where !Task.isCancelled && page?.summarizing == true {
                 try? await Task.sleep(for: .seconds(5))
                 await load()
             }
@@ -299,12 +313,27 @@ struct SubjectView: View {
         Haptics.step()
         guard let api = store.bridgeAPI else { return }
         note = nil
+        if page?.drafts?.isEmpty == false { redrafting = true }
         Task {
             do {
                 page = try await api.answerQuestion(page?.subject ?? name, question: question, text: text)
             } catch {
                 note = AppStore.friendly(error)
             }
+        }
+    }
+
+    /// Sends a draft or puts it away. Returns why it couldn't, for the draft to say.
+    private func answerDraft(_ draft: SubjectPage.Draft, send: Bool, body: String?) async -> String? {
+        guard let api = store.bridgeAPI else { return "Connect to your \(Host.name) first." }
+        do {
+            page = try await api.answerDraft(page?.subject ?? name, draft, send: send, body: body)
+            return nil
+        } catch {
+            // The Mac sends each draft once, so asking again is safe, but it may already have gone.
+            let unsure = send && (error as? URLError) != nil
+            await load()
+            return unsure ? "No answer from your \(Host.name), so it may have gone out. Trying again won't send it twice." : AppStore.friendly(error)
         }
     }
 

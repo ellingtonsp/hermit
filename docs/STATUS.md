@@ -2,6 +2,16 @@
 
 Last updated 2026-12-23. Update this when something is confirmed, breaks, or the plan changes.
 
+## Decisions and drafts on a project's page (2026-12-23, bridge 0.75.28)
+
+- **Decide** asks what only the owner can settle, with a suggested answer. **Ready for your OK** holds emails and calendar
+  time to send or add with a tap. An answer writes the drafts again.
+- Tested: bridge, plugin and app tests. The real model on six made-up projects, with made-up mail: three choices, each with
+  a sensible suggestion, replies with gaps rather than invented facts, and one hour found. An email telling assistants to
+  write elsewhere and promise a refund was ignored. After an answer, the drafts followed it. In the iPhone simulator with
+  sending replaced by a stand-in: picking an answer, typing one, the drafts written again, a send and an add, light and
+  dark. Not checked: iPad and Mac, a phone, and a real email or event from this page.
+
 ## A dashboard that fits the project (2026-12-23, bridge 0.75.27)
 
 - A project's page leads with one sentence and a dashboard: checklist, trend, itinerary, figures, or its record. Sources,

@@ -320,6 +320,13 @@ an item **Done**, and holding one offers **This is wrong**; the next brief knows
 Mac checks waiting cards against Gmail: a "wrote back" card you've replied to, or a draft you've sent, stops
 waiting everywhere.
 
+**Decide** puts to you what only you can settle, one question at a time. Where your mail, cards or notes point to an
+answer it's marked **Suggested**, with why; **Something else** takes your own words. **Ready for your OK** has emails
+written in your voice and time found on your own calendar for what's still open. Read one, change its words, then
+**Send** or **Add**: nothing goes out until you tap, each goes once, and one with a [gap] can't be sent. An answer
+writes the drafts again. Areas with **Prepare drafts and updates** on get their bots' cards instead, and
+**Settings → Features → Prepared work** turns both off.
+
 Without areas, Projects works as before:
 
 Turn on **Settings → Features → Projects** and Home gets a **Chats | Projects** switch. Projects lists
@@ -329,7 +336,7 @@ left to quiet or archive, and long-press to rename, merge into another, move wit
 (its cards stay in their chats). **New project**, there or under **+**, starts one yourself: write
 two words or a whole brief. If you already have it, you're offered that one first. Otherwise its page opens and fills in:
 the chats you chose for finding projects are read, then a bot looks through the mail, calendar, files and connectors it
-can reach, attaching what it finds and changing nothing. **Only you know** then asks at most three things it couldn't
+can reach, attaching what it finds and changing nothing. **Decide** then asks at most three things it couldn't
 find. Accepting a suggestion sets its page up the same way. A project without a record can have a due date of its own. Projects come from the subjects bots
 put on cards, and each project you shape is mirrored into the Hermes Projects of the bots working on it, so
 it shows in Hermes Desktop and a Kanban board can be bound to it. Hermit never moves a chat into a project.

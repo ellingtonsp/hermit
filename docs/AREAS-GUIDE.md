@@ -48,7 +48,7 @@ Projects → **New area**, or the **⚙︎** on an area's page to change one.
 **Making one.** Any of these:
 - Write it yourself. **New project**, on Projects or under **+**, takes two words or a whole brief. If it's one you
   have, in any area or archived, that one is offered first. Then its page fills in: your chosen chats are read, and a
-  bot looks through the mail, calendar, files and connectors it can reach. It only reads. **Only you know** asks up to
+  bot looks through the mail, calendar, files and connectors it can reach. It only reads. **Decide** asks up to
   three things it couldn't find: **Answer**, or **Doesn't matter** to drop one for good.
 - Let Hermit find them. **Find projects in your chats**, on Projects, asks which bots' chats it may read. Once a day
   it looks for what keeps coming up, across bots and areas, and suggests it with where it was said. It compares every
@@ -73,14 +73,18 @@ again right then, and says when that was last done. Under the name, one sentence
    it came from. Every number is one its mail, cards, chats or your own words hold. **•••** → **Dashboard** picks another
    kind or none. With a source of truth, **its record** is here: what it's worth, its status and how far along that is,
    its key fields, and when it was last read. Tap a field to change it, or **Open** to go to the row itself.
-2. **"<Source> is behind"**: what newer mail or cards show that the record doesn't, old value → new value.
+2. **Decide**: what only you can settle, one at a time, with a suggested answer when something points to one. Your answer
+   stands: it goes into where the project stands and into the drafts, and what you turned down isn't asked again.
+3. **Ready for your OK**: emails and calendar time prepared for what's open on your side. Nothing goes out until you tap.
+   In an area that prepares drafts and updates, its bots do this and theirs arrive as cards.
+4. **"<Source> is behind"**: what newer mail or cards show that the record doesn't, old value → new value.
    **Update** makes the change, **Edit** lets you change the words first, and **Not this** drops it.
-3. **Waiting on you**: the real cards, to act on right there.
-4. **Still open**: yours first with a solid ring, then what you're waiting on, dashed. Tap a ring when it's done, or
+5. **Waiting on you**: the real cards, to act on right there.
+6. **Still open**: yours first with a solid ring, then what you're waiting on, dashed. Tap a ring when it's done, or
    hold one to say **This is wrong**.
-5. **Where it stands**: a few facts that are true now, when there's no dashboard to show. Chips show what each rests
+7. **Where it stands**: a few facts that are true now, when there's no dashboard to show. Chips show what each rests
    on; a mail chip opens Gmail, a card chip opens its chat.
-6. **Everything behind this**: one row that unfolds to the facts, **Sources**, **In your chats** and **Cards**.
+8. **Everything behind this**: one row that unfolds to the facts, **Sources**, **In your chats** and **Cards**.
 
 ## Sources of truth
 
@@ -153,7 +157,8 @@ them.
 
 - **Settings → Features → Projects** turns the whole feature on or off.
 - **Settings → Features → Find projects** chooses whose chats are read to find projects, or turns that off.
-- **Settings → Features → Prepared work** stops all prepared drafts and record changes, whatever each area says.
+- **Settings → Features → Prepared work** stops all prepared drafts and record changes, whatever each area says, and the
+  drafts on project pages.
 - **Settings → Cards → Card helpers** stops taps running apart; they go to the bot's chat instead.
 
 ## Limits today

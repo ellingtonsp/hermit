@@ -61,10 +61,14 @@ enum Help {
         title: "When the record is behind",
         text: "Mail or cards newer than the record show something it doesn't have yet. Update makes the change, Edit lets you change the words first, and Not this drops it. The record's bot makes the change and reads the record back, and nothing changes there until you tap.",
         example: "Stage: Contacted → Demo Scheduled, from the calendar invite sent Dec 4.")
-    static let questions = HelpTopic(
-        title: "Only you know",
-        text: "What Hermit couldn't find in your chats, mail, calendar or files, and where your answer changes what happens next. An answer goes into where the project stands. Doesn't matter drops the question for good.",
-        example: "What's the budget for the trip?")
+    static let decide = HelpTopic(
+        title: "Decide",
+        text: "What only you can settle, one at a time. Where your mail, cards or notes point to an answer, it's marked Suggested, with why. Something else takes your own words. Your answer goes into where the project stands, and drafts that depend on it are written again. Doesn't matter drops the question for good.",
+        example: "Which quote do you want to go with? Harbor Print, suggested: it's $200 less and ready a week sooner.")
+    static let ready = HelpTopic(
+        title: "Ready for your OK",
+        text: "Emails written in your voice and time found on your calendar for what's still open. Read it, change any words, then Send or Add. Nothing goes out or onto your calendar until you tap, and Not now puts a draft away. In an area whose bots prepare work, theirs arrive as cards instead.",
+        example: "To Dana, Re: Terms. \"60 days works for us.\" Send.")
     static let standing = HelpTopic(
         title: "Where it stands",
         text: "What's true now, in a line and a few facts. Each fact shows what it rests on: a mail chip opens Gmail, a card chip opens its chat. The dots beside a fact let you say it's wrong, and the next brief won't repeat it. Update reads everything again.",

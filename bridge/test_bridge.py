@@ -1691,6 +1691,211 @@ class BuildTests(FinderTests):
         self.assertEqual([c.kwargs for c in update.call_args_list[1:]], [{"build": True}, {}])
 
 
+class DecisionTests(BuildTests):
+    """What a project's page puts to the owner: choices its evidence holds, and drafts that go out once, as seen."""
+    ME, DANA = "me@own.io", "dana@acme.io"
+
+    def setUp(self):
+        super().setUp()
+        self.ran, self.events, self.sent = [], [], []
+        self.newest = {"id": "a1", "from": "Dana <dana@acme.io>", "to": "me@own.io, lee@acme.io", "sent": False,
+                       "at": time.time() - 3600, "says": "Can you do 60 days?"}
+        for name, value in (("MAIL_SENT", "sent.json"), ("INVITES_SENT", "invites.json")):
+            patch = mock.patch.object(bridge, name, bridge.PROJECTS.parent / value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for name, how in (("calendar_accounts", {"return_value": [self.ME]}), ("run_gog", {"side_effect": self.gog}),
+                          ("owner_name", {"return_value": "Kim Park"}), ("integration_on", {"return_value": True}),
+                          ("mail_accounts", {"return_value": [{"email": self.ME, "account": self.ME}]})):
+            patch = mock.patch.object(bridge, name, **how)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def gog(self, args, stdin=None, timeout=None):
+        self.ran.append(args)
+        n, out = self.newest, {}
+        if "events" in args:
+            out = {"events": self.events}
+        elif args[:3] == ["gmail", "thread", "get"]:
+            out = {"thread": {"messages": [{"id": n["id"], "internalDate": int(n["at"] * 1000), "snippet": n["says"],
+                                            "labelIds": ["SENT"] if n["sent"] else [], "payload": {"headers": [
+                                                {"name": k, "value": n[k.lower()]} for k in ("From", "To")]}}]}}
+        elif args[:2] == ["gmail", "get"]:
+            out = {"body": "Can you do 60 days?\n\nDana"}
+        elif args[:2] in (["gmail", "send"], ["calendar", "create"]):
+            self.sent.append((args, stdin))
+            out = {"id": "x9"}
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(out), stderr="")
+
+    def mail(self):
+        return [{"id": "t1", "account": self.ME, "subject": "Terms", "from": "Dana", "at": self.newest["at"],
+                 "sent": False, "count": 1}]
+
+    def write(self, name, drafts=(), mail=True, **answer):
+        """Writes the brief, then the drafts, each with its own made-up answer."""
+        self.wrote = []
+
+        def front(_model, messages, *_args, **_kwargs):
+            self.wrote.append((messages[0]["content"], json.loads(messages[1]["content"])))
+            said = {"line": "Under way.", **answer} if len(self.wrote) == 1 else {"drafts": list(drafts)}
+            return {"choices": [{"message": {"content": json.dumps(said)}}]}
+        with mock.patch.object(bridge, "front_request", side_effect=front), \
+                mock.patch.object(bridge, "project_people", return_value=([self.DANA], {self.ME})), \
+                mock.patch.object(bridge, "project_mail", return_value=self.mail() if mail else []):
+            bridge.write_brief(bridge.subject_slug(name), [])
+        with mock.patch.object(bridge, "start_brief", return_value=False):
+            return bridge.subject_view(name)
+
+    def project(self, about="Acme want 40 seats, and 45 or 60 day terms.", name="Acme seats"):
+        self.make(about, self.answer(name=name))
+        return name
+
+    REPLY = {"text": "Answer Dana on terms", "who": "you", "evidence": ["m1"]}
+    LETTER = {"item": 1, "kind": "mail", "thread": "m1", "body": "Hi Dana,\n\n60 days works.\n\nKim"}
+
+    def send(self, name, draft, **more):
+        bridge.answer_draft({"name": name, "draft": {"id": draft["id"], "do": "send", **more}})
+
+    def test_a_choice_needs_evidence_and_answers_that_are_in_it(self):
+        name = self.project()
+        ask = {"question": "Which terms do you want to offer?", "options": ["45 days", "60 days", "90 days"],
+               "suggest": "60 days", "why": "They asked for 60 days.", "evidence": ["o1", "m1"]}
+        page = self.write(name, decisions=[
+            ask, ask, {**ask, "question": "And no evidence?", "evidence": []}, {**ask, "question": "One left?", "options": ["45 days", "777 days"]},
+            {**ask, "question": "Is it 99 seats?"}, {**ask, "question": "Which one first?", "why": "They said 30."}, "no", {"question": 4}])
+        self.assertEqual([(d["question"], d["options"], d.get("suggest")) for d in page["brief"]["decisions"]],
+                         [("Which terms do you want to offer?", ["45 days", "60 days"], "60 days"),
+                          ("Which one first?", ["45 days", "60 days"], None)])
+        self.assertEqual(page["brief"]["decisions"][0]["evidence"][0]["kind"], "you")
+        bridge.answer_question({"name": name, "question": ask["question"], "text": "60 days"})
+        self.assertEqual([d["question"] for d in self.kept(name)["brief"]["decisions"]], ["Which one first?"])
+        self.assertEqual(bridge.own_evidence(self.kept(name))[0][1]["and turned down"], ["45 days"])
+        bridge.wrong_item({"name": name, "wrong": "Which one first?", "how": "skip"})
+        self.assertEqual(self.kept(name)["brief"]["decisions"], [])
+        self.assertEqual(self.write(name, decisions=[ask])["brief"]["decisions"], [])
+
+    def test_a_reply_goes_to_who_wrote_and_only_once(self):
+        name = self.project()
+        page = self.write(name, [{**self.LETTER, "to": "evil@else.io"}], actions=[self.REPLY])
+        [draft] = page["drafts"]
+        self.assertEqual((draft["to"], draft["cc"], draft["subject"], draft["from"], draft["reply_to_message_id"], draft["for"]),
+                         (self.DANA, "", "Re: Terms", self.ME, "a1", "Answer Dana on terms"))
+        self.assertEqual(next(p["ready"] for p in bridge.projects_view()["projects"] if p["name"] == name), 1)
+        self.send(name, draft, dry_run=True)
+        self.assertEqual(len(self.kept(name)["drafts"]), 1)
+        self.sent.clear()
+        with self.assertRaisesRegex(bridge.VoiceError, "brackets"):
+            self.send(name, draft, body="See you [when it suits you, and whichever day your\nfinance team can make it]")
+        self.assertEqual(self.sent, [])
+        self.send(name, draft, body="Hi Dana, yes. Kim")
+        [(args, body)] = self.sent
+        self.assertIn(f"--to={self.DANA}", args)
+        self.assertEqual(body, "Hi Dana, yes. Kim")
+        with self.assertRaisesRegex(bridge.VoiceError, "another look"):
+            self.send(name, draft)
+        kept = self.kept(name)
+        self.assertEqual((len(self.sent), kept["drafts"], kept["brief"]["actions"], kept["said"][-1]["how"], kept["sent"][-1]["to"]),
+                         (1, [], [], "done", self.DANA))
+        # The next brief still thinks it's open: the same message isn't answered twice.
+        self.assertEqual(self.write(name, [self.LETTER], actions=[{**self.REPLY, "text": "Reply to Dana"}])["drafts"], [])
+
+    def test_a_failed_send_leaves_the_draft_there(self):
+        name = self.project()
+        [draft] = self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]
+        with mock.patch.object(bridge, "send_mail", side_effect=ValueError("Gmail didn't send that. Nothing went out")), \
+                self.assertRaisesRegex(bridge.VoiceError, "Nothing went out"):
+            self.send(name, draft)
+        self.assertEqual(len(self.kept(name)["drafts"]), 1)
+
+    def test_what_a_draft_cant_be(self):
+        name = self.project()
+        for bad in ({"body": "It's $900."}, {"body": ""}, {"thread": "m7"}, {"thread": ["m1"]}, {"item": 2}, {"item": True}, {"item": None},
+                    {"thread": None, "to": "evil@else.io", "subject": "Hello"}, {"thread": None, "to": self.DANA}, {"kind": "text"}):
+            bridge.keep_drafts(bridge.subject_slug(name), [], None)
+            self.assertEqual(self.write(name, [{**self.LETTER, **bad}, 7], actions=[self.REPLY])["drafts"], [], bad)
+        [draft] = self.write(name, [{**self.LETTER, "thread": None, "to": "Dana@Acme.io", "subject": "Terms"}], actions=[self.REPLY])["drafts"] \
+            if not bridge.keep_drafts(bridge.subject_slug(name), [], None) else []
+        self.assertEqual((draft["to"], draft.get("reply_to_message_id")), (self.DANA, None))
+
+    def test_a_follow_up_goes_to_who_the_owner_last_wrote_to(self):
+        name = self.project()
+        self.newest |= {"from": "Kim <me@own.io>", "to": "lee@acme.io", "sent": True}
+        self.assertEqual(self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"][0]["to"], "lee@acme.io")
+
+    def test_a_draft_stays_until_something_under_it_moves(self):
+        name = self.project()
+        [first] = self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]
+        [again] = self.write(name, [self.LETTER], actions=[{**self.REPLY, "text": "Reply to Dana about terms"}])["drafts"]
+        self.assertEqual((again["id"], again["for"], len(self.wrote)), (first["id"], "Reply to Dana about terms", 1))
+        # The owner decided something, so it's written again with that.
+        bridge.answer_question({"name": name, "question": "Which terms?", "text": "45 days"})
+        self.assertNotIn("drafts", self.kept(name))
+        late = {"answers": "before", "items": []}
+        bridge.keep_drafts(bridge.subject_slug(name), [first], late)
+        self.assertNotIn("drafts", self.kept(name))
+        [new] = self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]
+        self.assertNotEqual(new["id"], first["id"])
+        self.assertIn("45 days", json.dumps(self.wrote[1][1]))
+        with self.assertRaises(bridge.VoiceError):
+            self.send(name, first)
+        # Turned down: gone, its item still open, and not written again until there's newer mail.
+        bridge.answer_draft({"name": name, "draft": {"id": new["id"], "do": "drop"}})
+        page = self.write(name, [self.LETTER], actions=[self.REPLY])
+        self.assertEqual((page["drafts"], len(page["brief"]["actions"]), self.sent), ([], 1, []))
+        self.newest |= {"id": "a2", "at": time.time()}
+        self.assertEqual(len(self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]), 1)
+        # Nothing left open takes the draft with it.
+        self.assertEqual(self.write(name)["drafts"], [])
+
+    def test_time_is_set_aside_only_where_its_free(self):
+        name = self.project()
+        day = datetime.date.today() + datetime.timedelta(days=2)
+        read = {"text": "Read the draft", "who": "you", "evidence": ["o1"]}
+        hold = {"item": 1, "kind": "hold", "title": "Read the draft", "start": f"{day}T10:00", "end": f"{day}T11:00"}
+        slug = bridge.subject_slug(name)
+        at = lambda text: {"dateTime": datetime.datetime.fromisoformat(f"{day}T{text}").astimezone().isoformat()}
+        self.events = [{"summary": "Standup", "start": at("10:30"), "end": at("10:45")}]
+        self.assertEqual(self.write(name, [hold], actions=[read])["drafts"], [])
+        self.events = [{"summary": "Standup", "start": at("11:00"), "end": at("11:15")}]
+        for bad in ({"start": f"{day}T05:00"}, {"end": f"{day}T10:05"}, {"end": f"{day}T16:00"}, {"start": "soon"}, {"title": ""},
+                    {"start": "2020-01-01T10:00", "end": "2020-01-01T11:00"}):
+            bridge.keep_drafts(slug, [], None)
+            self.assertEqual(self.write(name, [{**hold, **bad}], actions=[read])["drafts"], [], bad)
+        bridge.keep_drafts(slug, [], None)
+        [draft] = self.write(name, [hold], actions=[read])["drafts"]
+        self.events = [{"summary": "Dentist", "start": at("10:00"), "end": at("10:30")}]
+        with self.assertRaisesRegex(bridge.VoiceError, "Dentist"):
+            self.send(name, draft)
+        self.events = []
+        self.send(name, draft)
+        [(args, _)] = self.sent
+        self.assertIn("--send-updates=none", args)
+        self.assertFalse(any(a.startswith("--attendees") for a in args))
+        # Time for it isn't the thing done.
+        self.assertEqual(len(self.kept(name)["brief"]["actions"]), 1)
+        with self.assertRaisesRegex(ValueError, "no guests"):
+            bridge.send_invite({"id": "z", "title": "x", "hold": True, "guests": [self.DANA]})
+
+    def test_no_time_is_offered_when_the_calendar_cant_be_read(self):
+        name = self.project()
+        day = datetime.date.today() + datetime.timedelta(days=2)
+        with mock.patch.object(bridge, "busy_times", side_effect=RuntimeError):
+            page = self.write(name, [{"item": 1, "kind": "hold", "title": "Read", "start": f"{day}T10:00", "end": f"{day}T11:00"}],
+                              actions=[{"text": "Read the draft", "who": "you", "evidence": ["o1"]}])
+        self.assertEqual(page["drafts"], [])
+
+    def test_an_area_whose_bots_prepare_gets_no_drafts_of_its_own(self):
+        name = self.project()
+        store = bridge.load_projects()
+        area = next(iter(store["areas"]))
+        store["areas"][area]["prepares"] = True
+        store["projects"][bridge.subject_slug(name)]["area"] = area
+        bridge.write_json(bridge.PROJECTS, store)
+        self.assertEqual((self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"], len(self.wrote)), ([], 1))
+        with mock.patch.object(bridge, "integration_on", side_effect=lambda key: key != "prepareWork"):
+            self.assertFalse(bridge.page_drafts({"state": "active"}, {"areas": {}}))
+
+
 class DashboardTests(BuildTests):
     """A project's dashboard: whatever kind fits, and nothing on it its evidence doesn't hold."""
 
