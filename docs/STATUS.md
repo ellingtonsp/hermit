@@ -1,6 +1,17 @@
 # Status
 
-Last updated 2026-12-21. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-23. Update this when something is confirmed, breaks, or the plan changes.
+
+## A dashboard that fits the project (2026-12-23, bridge 0.75.27)
+
+- A project's page leads with one sentence and a dashboard: checklist, trend, itinerary, figures, or its record. Sources,
+  chats and cards fold into one row, and a bar at the bottom asks a bot.
+- Bridge (1,010), plugin (124) and app (313) tests pass. Run with the real model on made-up briefs: a grant got a
+  checklist, rehab a trend with its week, a trip an itinerary with its two gaps, a deal its figures, and "learn to sail
+  some day" nothing. Copies of five real projects got none, as they should: four have a record and one had too little. In
+  the simulator with made-up data, light and dark: all five pages, ticking a part, logging a number and taking it back,
+  changing the kind, and unfolding what's behind; one page on iPad. The Mac wasn't checked. Not on a phone yet. Nothing yet refreshes a page before you open it, and decisions and
+  prepared actions are the next piece.
 
 ## Projects that set themselves up (2026-12-21, bridge 0.75.26)
 

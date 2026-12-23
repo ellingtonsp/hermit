@@ -74,6 +74,8 @@ struct RecordChangeLine: View {
 struct RecordCard: View {
     let record: SubjectPage.Record
     let tint: Color
+    /// The area's stages, to show how far along it is.
+    var stages: [String] = []
     /// Fields whose change shows below, where it was asked for, rather than here too.
     var elsewhere: Set<String> = []
     let edit: (SubjectPage.Source.Field) -> Void
@@ -104,12 +106,32 @@ struct RecordCard: View {
                 let stage = Text(record.stage ?? "No status in the row")
                     .font(.system(size: scaled(22), weight: .semibold))
                     .foregroundStyle(record.stage == nil ? Theme.secondary : Theme.primary)
-                if let field = record.stageField {
-                    row(field) { stage }
-                } else {
-                    stage
+                if let amount = record.amount {
+                    row(amount) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(amount.value).font(.system(size: scaled(36), weight: .bold)).tracking(-0.6)
+                                .lineLimit(1).minimumScaleFactor(0.5)
+                            Text(amount.label).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                        }
+                    }
                 }
-                ForEach(record.details, id: \.self) { field in
+                VStack(alignment: .leading, spacing: 8) {
+                    if let field = record.stageField {
+                        row(field) { stage }
+                    } else {
+                        stage
+                    }
+                    if let reached = record.reached(in: stages) {
+                        HStack(spacing: 4) {
+                            ForEach(0..<stages.count, id: \.self) { index in
+                                Capsule().fill(index <= reached ? tint : Theme.fill).frame(height: 6)
+                            }
+                        }
+                        .accessibilityElement()
+                        .accessibilityLabel("Stage \(reached + 1) of \(stages.count)")
+                    }
+                }
+                ForEach(record.details.filter { $0 != record.amount }, id: \.self) { field in
                     row(field) {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(field.label).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)

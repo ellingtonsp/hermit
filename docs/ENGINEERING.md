@@ -484,6 +484,13 @@ Why things are built the way they are, and the traps already hit. Check here bef
   doesn't start five bots. Chats are read only when finding projects is on. A `built` project gets a brief without areas or
   cards, from what the owner wrote and answered (`o1`, `o2`) and what was said (`t1`), and nothing is written when there's
   no evidence at all. One from before this is built on its first Update, unless it has a record.
+- **Dashboards (bridge 0.75.27).** The brief's own model call also proposes a `dashboard`, and `clean_dashboard` keeps
+  only what cites evidence that holds its numbers (`numbers_in`): a part, leg, figure or point with a number or day that
+  isn't in what it cites is dropped, and too thin a dashboard is none. Budgets are added up here from cited amounts, never
+  by the model. Last time's parts come back as evidence (`p1`…), since the mail that showed one done may be too old to be
+  read again, but only the dashboard may cite them. A trend keeps its earlier points, and one the owner logs to
+  (`log_number`) stays whatever the model says. What the owner says about a part, done or not, outranks the model. The app
+  works out the countdown itself, so it's right on a page written days ago.
 - Tests must never reach Hermes: accepting a suggestion in a test once started two real bots. `test_bridge.py` points
   `hermes_binary` at `/usr/bin/false`, and `SubjectTests` stands in for `build_project`.
 - **Changing a record (bridge 0.75.25).** `change_record` gives the record's bot the field, the value the owner saw and

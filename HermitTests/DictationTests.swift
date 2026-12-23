@@ -371,20 +371,20 @@ struct StagedTidyTests {
         #expect(tidied == "Book the room for Tuesday.")
     }
 
-    @Test func aSlowTidyIsLeftBehind() async {
+    @Test nonisolated func aSlowTidyIsLeftBehind() async {
         let clock = ContinuousClock.now
         let tidied = await ChatModel.tidied({
-            try? await Task.sleep(for: .seconds(60))
+            try? await Task.sleep(for: .seconds(120))
             return "Too late."
         }, wait: .milliseconds(200))
         #expect(tidied == nil)
-        #expect(ContinuousClock.now - clock < .seconds(30))
+        #expect(ContinuousClock.now - clock < .seconds(60))
     }
 
-    @Test func noTidyMeansTheWordsAsSaid() async {
+    @Test nonisolated func noTidyMeansTheWordsAsSaid() async {
         let clock = ContinuousClock.now
-        #expect(await ChatModel.tidied({ nil }, wait: .seconds(60)) == nil)
-        #expect(ContinuousClock.now - clock < .seconds(30))
+        #expect(await ChatModel.tidied({ nil }, wait: .seconds(120)) == nil)
+        #expect(ContinuousClock.now - clock < .seconds(60))
     }
 
     // Measure on the generic executor: unrelated voice suites can block the main actor while the
