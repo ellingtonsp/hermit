@@ -275,8 +275,9 @@ its subject, so they come back to the page.
 
 **Prepared work:** in an area with **Prepare drafts and updates** on (area editor), what's open on your side
 of each project is made ready by its bot in its main chat: a mail draft with Send, a CRM change showing the old
-and new values with Approve, an invite, or a question. Each open item is prepared once, nothing at night, ten a
-day per area at most, and nothing is sent until you tap. **Settings → Features → Prepared work** turns it off
+and new values with Approve, an invite, or a question. An item with a date waits until the morning of that day ("in
+January" is January 1), and is prepared again if its date moves later; one without a date is prepared when it comes up. Each open item is otherwise
+prepared once, nothing at night, ten a day per area at most, and nothing is sent until you tap. **Settings → Features → Prepared work** turns it off
 everywhere.
 
 **Working through a deck:** taps on project and area pages never wait. A card from a loaded chat goes the way
