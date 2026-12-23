@@ -58,7 +58,7 @@ Projects → **New area**, or the **⚙︎** on an area's page to change one.
 - Hold a pulse item on an area's page and choose **Make a project**.
 - Ask a bot. Bots can propose areas and projects; each proposal waits for your yes.
 
-**Asking a bot.** The speech-bubble button on a project or area page asks a bot about it: pick the bot, type what
+**Asking a bot.** The bar at the bottom of a project's page, or the speech-bubble button on an area's, asks a bot about it: pick the bot, type what
 you want ("What did they say about pricing?", "Draft my next step") or tap a suggestion. The bot answers in its
 chat, told which page you asked from and where that work lives, and any card it makes for you comes back to the
 page. Nothing is sent until you tap.
@@ -67,16 +67,20 @@ page. Nothing is sent until you tap.
 the menu at the top moves it to another area.
 
 **A project's page**, top to bottom. **Update** at the top (or pulling down) reads its record, connectors and mail
-again right then, and says when that was last done:
-1. **Its record** (with a source of truth): the row's status in large type, its key fields, and when it was
-   last read. Tap a field to change it, or **Open** to go to the row itself.
+again right then, and says when that was last done. Under the name, one sentence says where it stands. Then:
+1. **Its dashboard**, whichever fits: a checklist with days to go, a trend toward a goal, a trip's itinerary and budget,
+   or a few figures. Tap a ring when a part is done, **Log today** to add today's number, or a part's words to see what
+   it came from. Every number is one its mail, cards, chats or your own words hold. **•••** → **Dashboard** picks another
+   kind or none. With a source of truth, **its record** is here: what it's worth, its status and how far along that is,
+   its key fields, and when it was last read. Tap a field to change it, or **Open** to go to the row itself.
 2. **"<Source> is behind"**: what newer mail or cards show that the record doesn't, old value → new value.
    **Update** makes the change, **Edit** lets you change the words first, and **Not this** drops it.
 3. **Waiting on you**: the real cards, to act on right there.
-4. **Where it stands**: one line and a few facts that are true now. Each one has chips showing what it rests on;
-   a mail chip opens Gmail, a card chip opens its chat. The dots beside a fact let you say **This is wrong**.
-5. **Actions**: what's open, yours first, then the other side's, then the bots'. The dots beside one mark it **Done**.
-6. **Sources**, **In your chats** and **Cards**: every link, file and card about it, and what was said about it lately.
+4. **Still open**: yours first with a solid ring, then what you're waiting on, dashed. Tap a ring when it's done, or
+   hold one to say **This is wrong**.
+5. **Where it stands**: a few facts that are true now, when there's no dashboard to show. Chips show what each rests
+   on; a mail chip opens Gmail, a card chip opens its chat.
+6. **Everything behind this**: one row that unfolds to the facts, **Sources**, **In your chats** and **Cards**.
 
 ## Sources of truth
 

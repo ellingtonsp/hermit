@@ -70,9 +70,9 @@ enum Help {
         text: "What's true now, in a line and a few facts. Each fact shows what it rests on: a mail chip opens Gmail, a card chip opens its chat. The dots beside a fact let you say it's wrong, and the next brief won't repeat it. Update reads everything again.",
         example: "\"Pricing is with Dana's finance team; she expects an answer by Friday.\" Mail: Re: pricing, Dec 2.")
     static let actions = HelpTopic(
-        title: "Actions",
-        text: "What's still open: yours first, then what you're waiting on from the other side, then what a bot is doing. The dots beside one let you mark it done.",
-        example: "You: reply to Dana's note. Waiting on them: the signed order form.")
+        title: "Still open",
+        text: "What's left to do: yours first, with a solid ring, then what you're waiting on from someone else, dashed. Tap a ring when it's done. Tap the words to see what they came from, and hold one to say it's wrong.",
+        example: "Reply to Dana's note. Waiting on them: the signed order form.")
     static let sources = HelpTopic(
         title: "Sources",
         text: "Every link about this project, by app, the area's key apps first: records, threads, files, events. Links on its cards gather here by themselves; Add a link for anything else.",

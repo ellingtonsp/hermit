@@ -29,6 +29,8 @@ struct SubjectPage: Decodable, Sendable {
     /// When it's due, and whether that's a day you set here rather than one read from its record.
     var due: ProjectList.Project.Due?
     var own_due: Bool?
+    /// The dashboard you chose: a kind, "none", or "auto" for whatever fits. Nil from an older bridge.
+    var dashboard_choice: String?
 
     struct Talk: Decodable, Sendable, Hashable {
         let bot: String
@@ -104,6 +106,23 @@ struct SubjectPage: Decodable, Sendable {
         var details: [Source.Field] {
             (fields ?? []).filter { $0.label != stageLabel }
         }
+        /// What it's worth, when the row says so in a figure: shown large, over its stage.
+        var amount: Source.Field? {
+            details.first {
+                $0.label.range(of: #"\b(amount|value|arr|mrr|deal size|price|budget)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+                    && $0.value.count <= 16 && $0.value.contains(where: \.isNumber) && $0.day == nil
+            }
+        }
+
+        /// How far along the area's stages it is. Nil for a stage that isn't one of them, or that ended it without
+        /// getting there: a bar filled up to Lost would read as nearly won.
+        func reached(in stages: [String]) -> Int? {
+            guard stages.count > 1, let stage,
+                  stage.range(of: #"\b(lost|dead|declined|rejected|cancell?ed|inactive|abandoned|on hold)\b"#,
+                              options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+            return stages.firstIndex { $0.caseInsensitiveCompare(stage) == .orderedSame }
+        }
+
         /// Which field the stage came from, so it isn't shown twice.
         var stageLabel: String? {
             (fields ?? []).first { $0.value.split(separator: " ").joined(separator: " ").prefix(24) == (stage ?? "\u{0}") }?.label
@@ -120,6 +139,8 @@ struct SubjectPage: Decodable, Sendable {
         var questions: [String]?
         /// When it was written, after checking the mail.
         let at: Double?
+        /// What fits this project at a glance. Nil when nothing does, or from an older bridge.
+        var dashboard: ProjectDashboard?
 
         struct Behind: Decodable, Sendable, Hashable {
             let field: String
@@ -575,6 +596,8 @@ enum ProjectChange {
     case type(String), key([String]?), typeKey([String])
     /// A day as YYYY-MM-DD, or nil for none.
     case due(String?)
+    /// A kind of dashboard, "none", or "auto".
+    case dashboard(String)
 
     var fields: [String: any Sendable] {
         switch self {
@@ -596,6 +619,7 @@ enum ProjectChange {
         case .key(let apps): ["key": apps.map { $0 as any Sendable } ?? NSNull()]
         case .typeKey(let apps): ["type_key": apps]
         case .due(let day): ["due": day ?? ""]
+        case .dashboard(let kind): ["dashboard": kind]
         }
     }
 }
@@ -696,6 +720,13 @@ extension HermesAPI {
     /// Answers one of a project's questions. Returns its page.
     func answerQuestion(_ name: String, question: String, text: String) async throws -> SubjectPage {
         try await subjectPost(["name": name, "question": question, "text": text], name: name)
+    }
+
+    /// Puts today's number on a project's trend, or with nil takes back the last one. Returns its page.
+    func logNumber(_ name: String, _ value: Double?) async throws -> SubjectPage {
+        let day = SubjectPage.Source.Field.written(.now)
+        let log: [String: any Sendable] = value.map { ["value": $0, "date": day] } ?? ["undo": true]
+        return try await subjectPost(["name": name, "log": log], name: name)
     }
 
     /// Brings a project's page up to date on the Mac. Returns the page as it stands, with the update under way.

@@ -1691,6 +1691,127 @@ class BuildTests(FinderTests):
         self.assertEqual([c.kwargs for c in update.call_args_list[1:]], [{"build": True}, {}])
 
 
+class DashboardTests(BuildTests):
+    """A project's dashboard: whatever kind fits, and nothing on it its evidence doesn't hold."""
+
+    def project(self, about, name="Spring trip"):
+        self.make(about, self.answer(name=name))
+        return name
+
+    def board(self, name, **raw):
+        with self.brief(dashboard=raw or None):
+            bridge.write_brief(bridge.subject_slug(name), [])
+        return bridge.subject_view(name)["brief"]["dashboard"]
+
+    def test_numbers_are_read_however_theyre_written(self):
+        self.assertEqual(bridge.numbers_in("$3k of 12,500 on 2027-04-01, two of 3 in, 1.5 kg"),
+                         {3000, 12500, 2027, 4, 1, 2, 3, 1.5})
+        self.assertEqual(bridge.numbers_in("rows 2,3"), {2, 3})
+
+    def test_a_part_needs_its_evidence_and_only_its_numbers(self):
+        name = self.project("File the 2026 taxes. Two of 3 letters in, budget draft by Jan 8.", "Taxes 2026")
+        board = self.board(name, kind="checklist", parts=[
+            {"text": "Letters", "state": "you", "note": "2 of 3 in", "evidence": ["o1"]},
+            {"text": "Budget", "state": "odd", "note": "Due Jan 19", "evidence": ["o1"]},
+            {"text": "Budget", "state": "done", "evidence": ["o1"]},
+            {"text": "Form 1099", "state": "done", "evidence": ["o1"]},
+            {"text": "Receipts", "state": "done", "evidence": ["m9"]}, "no", {"text": "Signature", "state": "done"}])
+        self.assertEqual([(p["text"], p["state"], p.get("note")) for p in board["parts"]],
+                         [("Letters", "you", "2 of 3 in"), ("Budget", "open", None)])
+        self.assertEqual(board["parts"][0]["evidence"][0]["kind"], "you")
+        self.assertIn('Also add "dashboard"', self.wrote[-1][0])
+        # Too thin to be worth showing.
+        self.assertIsNone(self.board(name, kind="checklist", parts=[{"text": "Letters", "state": "open", "evidence": ["o1"]}]))
+        for junk in ({"kind": "pie"}, {"kind": "trend"}, {"kind": "figures", "figures": 7}, {"kind": "itinerary", "legs": [{}]}):
+            self.assertIsNone(self.board(name, **junk))
+
+    def test_last_times_parts_can_be_cited_and_the_owners_word_on_one_holds(self):
+        name = self.project("File the taxes: letters, budget, receipts.", "Taxes 2026")
+        parts = [{"text": t, "state": "open", "evidence": ["o1"]} for t in ("Letters", "Budget", "Receipts")]
+        self.board(name, kind="checklist", parts=parts)
+        bridge.wrong_item({"name": name, "wrong": "Budget", "how": "done"})
+        bridge.wrong_item({"name": name, "wrong": "Receipts", "how": "wrong"})
+        # At once, before anything is written again.
+        kept = self.kept(name)["brief"]["dashboard"]["parts"]
+        self.assertEqual([(p["text"], p["state"]) for p in kept], [("Letters", "open"), ("Budget", "done")])
+        again = self.board(name, kind="checklist", parts=[p | {"evidence": [f"p{i}"]} for i, p in enumerate(parts, 1) if i < 3]
+                           + [parts[2]])
+        self.assertEqual([(p["text"], p["state"]) for p in again["parts"]], [("Letters", "open"), ("Budget", "done")])
+        self.assertEqual(again["parts"][0]["evidence"][0]["title"], "What you wrote")
+        self.assertEqual(self.wrote[-1][1]["evidence"][-1], {"id": "p2", "the dashboard had": {"text": "Budget", "state": "done"}})
+        # An item of the brief can't rest on last time's dashboard.
+        with self.brief(information=[{"text": "Letters are in.", "evidence": ["p1"]}]):
+            bridge.write_brief("taxes 2026", [])
+        self.assertEqual(self.kept(name)["brief"]["information"], [])
+        bridge.wrong_item({"name": name, "wrong": "Budget", "how": "open"})
+        again = self.board(name, kind="checklist", parts=[p | {"state": "done"} for p in parts[:2]])
+        self.assertEqual([p["state"] for p in again["parts"]], ["done", "open"])
+
+    def test_a_trip_is_in_order_and_its_budget_is_added_up_here(self):
+        name = self.project("Trip: fly Apr 10, hotel Apr 11 to 14, fly home Apr 18. Flights 2,600 and hotel 540 of a $6k budget.")
+        legs = [{"when": "2027-04-18", "type": "flight", "text": "Fly home", "state": "booked", "evidence": ["o1"]},
+                {"when": "2027-04-11", "until": "2027-04-14", "type": "stay", "text": "Hotel", "state": "held", "evidence": ["o1"]},
+                {"when": "2027-04-10", "type": "boat", "text": "Fly out", "state": "?", "evidence": ["o1"]},
+                {"when": "2027-04-21", "text": "Dinner", "evidence": ["o1"]}, {"when": "soon", "text": "Beach", "evidence": ["o1"]}]
+        spent = {"label": "booked", "unit": "$", "amounts": [2600, 540], "of": 6000, "evidence": ["o1"]}
+        board = self.board(name, kind="itinerary", legs=legs, budget=spent)
+        self.assertEqual([(g["text"], g["when"][-2:], g.get("until"), g["type"], g["state"]) for g in board["legs"]],
+                         [("Fly out", "10", None, "event", "open"), ("Hotel", "11", "2027-04-14", "stay", "held"),
+                          ("Fly home", "18", None, "flight", "booked")])
+        self.assertEqual((board["budget"]["amount"], board["budget"]["of"]), (3140, 6000))
+        # A total nobody wrote down isn't one.
+        for wrong in ({"amounts": [3140]}, {"of": 7000}, {"amounts": "x"}, {"evidence": []}, {"amounts": [True]}):
+            self.assertNotIn("budget", self.board(name, kind="itinerary", legs=legs, budget=spent | wrong))
+
+    def test_a_trend_keeps_its_points_and_what_the_owner_logs(self):
+        name = self.project("Reach was 118 on 2026-10-28 and 127 on 2026-11-11. Goal 170. Three sessions a week, one on 2026-11-09.", "Shoulder rehab")
+        point = lambda d, v: {"date": d, "value": v, "evidence": ["o1"]}
+        raw = {"kind": "trend", "label": "Overhead reach", "unit": "°", "goal": 170,
+               "points": [point("2026-11-11", 127), point("2026-10-28", 118), point("2026-10-28", 140), point("2026-10-30", 118)],
+               "week": {"label": "sessions", "target": 3, "done": ["2026-11-09"], "planned": ["2026-11-13"], "evidence": ["o1"]}}
+        board = self.board(name, **raw)
+        self.assertEqual([(p["date"], p["value"]) for p in board["points"]], [("2026-10-28", 118), ("2026-11-11", 127)])
+        self.assertEqual((board["goal"], board["week"]["target"], board["week"]["done"], board["week"]["planned"]),
+                         (170, 3, ["2026-11-09"], []))
+        today = datetime.date.today().isoformat()
+        bridge.log_number({"name": name, "log": {"value": 131.5}})
+        bridge.log_number({"name": name, "log": {"value": 133}})
+        latest = lambda: [(p["date"], p["value"]) for p in self.kept(name)["brief"]["dashboard"]["points"]][-1]
+        self.assertEqual(latest(), (today, 133))
+        # A model that sees less, or something else, takes nothing away.
+        self.assertEqual(len(self.board(name, **raw | {"points": []})["points"]), 3)
+        self.assertEqual(self.board(name, **raw | {"label": "Pain"})["label"], "Overhead reach")
+        self.assertEqual(self.board(name)["points"][-1]["value"], 133)
+        self.assertIn(133, [e.get("value") for e in self.wrote[-1][1]["evidence"]])
+        self.assertIsNone(self.board(name, **raw | {"goal": 200, "points": []})["goal"])
+        bridge.log_number({"name": name, "log": {"undo": True}})
+        self.assertEqual(latest(), ("2026-11-11", 127))
+        for bad in ({"undo": True}, {"value": "12"}, {"value": True}, {"value": float("nan")}, {"value": 1, "date": "2090-01-01"}):
+            with self.assertRaises(bridge.VoiceError):
+                bridge.log_number({"name": name, "log": bad})
+        with self.assertRaisesRegex(bridge.VoiceError, "no trend"):
+            bridge.log_number({"name": "Nothing", "log": {"value": 1}})
+
+    def test_the_owner_chooses_the_kind_or_none(self):
+        name = self.project("Acme wants 40 seats at $48,000 a year.", "Acme")
+        figures = [{"label": "A year", "value": "$48,000", "evidence": ["o1"]}, {"label": "Seats", "value": "40", "evidence": ["o1"]},
+                   {"label": "Discount", "value": "15%", "evidence": ["o1"]}]
+        self.assertEqual([f["value"] for f in self.board(name, kind="figures", figures=figures)["figures"]], ["$48,000", "40"])
+        before = bridge.brief_key([], self.kept(name))
+        bridge.change_project({"name": name, "dashboard": "checklist"})
+        self.assertNotEqual(bridge.brief_key([], self.kept(name)), before)
+        page = bridge.subject_view(name)
+        self.assertEqual((page["dashboard_choice"], page["brief"]["dashboard"]), ("checklist", None))
+        self.assertIsNone(self.board(name, kind="figures", figures=figures))
+        self.assertEqual(self.wrote[-1][1]["the owner chose"], "checklist")
+        bridge.change_project({"name": name, "dashboard": "none"})
+        self.assertIsNone(self.board(name, kind="figures", figures=figures))
+        self.assertNotIn('Also add "dashboard"', self.wrote[-1][0])
+        bridge.change_project({"name": name, "dashboard": "auto"})
+        self.assertEqual(bridge.subject_view(name)["dashboard_choice"], "auto")
+        self.assertIsNotNone(self.board(name, kind="figures", figures=figures))
+
+
 class BackfillTests(SubjectTests):
     """Older cards, and cards sent without a subject, sorted into projects by the model calls use."""
 

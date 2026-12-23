@@ -240,6 +240,8 @@ enum WhatsNew {
                  text: "Write a few words or a whole brief, and a bot fills the page from your chats, mail, calendar and files."),
             Item(symbol: "arrow.clockwise", tint: .blue, title: "Projects, brought up to date",
                  text: "Update reads a project's record and mail again, and you can change the record's fields right on the page."),
+            Item(symbol: "chart.line.uptrend.xyaxis", tint: .green, title: "A dashboard that fits",
+                 text: "A project opens on what suits it: a countdown and checklist, a trend toward a goal, a trip in order, or the figures that matter."),
         ]),
     ]
 

@@ -305,12 +305,18 @@ keeps the record prepares each change as a card to approve; after you approve, i
 An area opens as one drawer: a project inside it opens in place with **‹ Area** to go back, never another drawer
 on top. Chips say where they lead (↗ to Gmail, › to a chat).
 
-A project's page leads with what it's for: **Information** (facts), **Decisions** (cards waiting on you) and
-**Actions** (yours, theirs and the bots'), each with chips for the mail or card it rests on. The Mac writes it
+A project's page opens with one sentence on where it stands, then a **dashboard** that fits the project: a countdown
+with a **checklist** of its parts, a **trend** toward a goal with this week's sessions, an **itinerary** with its gaps
+and budget, or a few **figures**. A project with a record shows the record there, with how far along its stages it is.
+Hermit picks the kind, and **•••** → **Dashboard** changes or hides it. Tap a part's ring to say it's done, or **Log
+today** to add to a trend. Tap a part or a leg to see the mail, chat or card it came from: a number or date that isn't
+there is left out, and with too little to go on there's no dashboard. Then come the cards waiting on you, what's **Still
+open** (yours with a solid ring, what you're waiting on dashed), and one row, **Everything behind this**, that unfolds to the
+facts, sources, chats and cards. The bar at the bottom asks a bot about the project. The Mac writes the page
 from the project's cards and its people's recent mail, with mail as the record of what happened, so a video
 a card asked for doesn't stay "owed" once you've sent it. An item that can't be tied to evidence isn't shown.
-Mail you're only copied on never waits, and a notice gives way to newer mail in its thread. The dots
-beside an item mark it **Done** or **This is wrong**; the next brief knows, and the Mac keeps count. Separately, every few minutes the
+Mail you're only copied on never waits, and a notice gives way to newer mail in its thread. Tapping a ring marks
+an item **Done**, and holding one offers **This is wrong**; the next brief knows, and the Mac keeps count. Separately, every few minutes the
 Mac checks waiting cards against Gmail: a "wrote back" card you've replied to, or a draft you've sent, stops
 waiting everywhere.
 
