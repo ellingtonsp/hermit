@@ -484,6 +484,17 @@ Why things are built the way they are, and the traps already hit. Check here bef
   doesn't start five bots. Chats are read only when finding projects is on. A `built` project gets a brief without areas or
   cards, from what the owner wrote and answered (`o1`, `o2`) and what was said (`t1`), and nothing is written when there's
   no evidence at all. One from before this is built on its first Update, unless it has a record.
+- **Pages refresh by themselves (bridge 0.75.29).** `start_page_refresh` runs from the settle loop, one pass and one
+  project at a time. `pages_due` reads the cards once for every project. `write_brief(unless_same=True)` still searches
+  mail, then compares `brief_basis`, which leaves out when things were read, and asks no model when it matches. A brief
+  that says "tomorrow" or "in 3 days" (`PASSING`) is written again anyway, and any brief after three days. A project that
+  failed waits an hour. Enforced with `pageRefresh`.
+- **Private projects (bridge 0.75.29).** The brief's call also says whether a project is `private`, kept once as
+  `seems_private`; the owner's `private` wins. A keyword list was no good: a clinic can be a customer. A push isn't tied
+  to a project, so `about_private` matches what it would show against the project's names, then the chat's cards from the
+  last half hour, only when every one that names a project names a private one. A private push loses its title, routine,
+  choices and Allow button, since nobody should approve what they can't read. Live activities, call reasons and the
+  widgets' snapshot follow the same rule. A message with neither the name nor a card isn't recognized.
 - **Decisions (bridge 0.75.28).** The brief's call also returns `decisions`, and `clean_decisions` keeps one that cites
   evidence, has two answers whose figures are in it, and isn't already asked by a waiting card. A suggestion without a
   reason is dropped to a plain choice. The answer is a fact (`answer_question`), with the options turned down beside it:

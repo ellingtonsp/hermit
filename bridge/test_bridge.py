@@ -1896,6 +1896,146 @@ class DecisionTests(BuildTests):
             self.assertFalse(bridge.page_drafts({"state": "active"}, {"areas": {}}))
 
 
+class MorningTests(DecisionTests):
+    """Pages read again by themselves, and private projects kept off the lock screen."""
+
+    def setUp(self):
+        super().setUp()
+        bridge.page_tried.clear()
+        bridge.private_titles_cache.update(at=0.0, titles=set())
+        self.noon = datetime.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+
+    def keep(self, name, **fields):
+        store = bridge.load_projects()
+        project = store["projects"][bridge.subject_slug(name)]
+        project.update(built=time.time(), **fields)
+        bridge.write_json(bridge.PROJECTS, store)
+
+    def due(self, now=None):
+        return [slug for slug, _ in bridge.pages_due(now or self.noon)]
+
+    def test_a_page_is_read_each_morning_and_after_news(self):
+        name = self.project()
+        self.keep(name)
+        self.assertEqual(self.due(), ["acme seats"])
+        key = bridge.brief_key([], self.kept(name))
+        self.keep(name, brief={"key": key, "at": self.noon - 3600})
+        self.assertEqual(self.due(), [])
+        self.keep(name, brief={"key": "old", "at": self.noon - 3600})
+        self.assertEqual(self.due(), [])  # new, but read an hour ago
+        self.keep(name, brief={"key": "old", "at": self.noon - 3 * 3600})
+        self.assertEqual(self.due(), ["acme seats"])
+        self.keep(name, brief={"key": key, "at": self.noon - 86400})
+        self.assertEqual(self.due(), ["acme seats"])
+
+    def test_quiet_and_archived_projects_rest(self):
+        name = self.project()
+        for state, there in (("quiet", []), ("archived", []), ("focus", ["acme seats"])):
+            self.keep(name, state=state)
+            self.assertEqual(self.due(), there)
+
+    def test_nothing_is_read_at_night_or_when_off(self):
+        self.keep(self.project())
+        with mock.patch.object(bridge, "write_brief") as write:
+            self.assertEqual(bridge.refresh_pages(self.noon - 9 * 3600), 0)
+            with mock.patch.object(bridge, "integration_on", side_effect=lambda key: key != "pageRefresh"):
+                self.assertEqual(bridge.refresh_pages(self.noon), 0)
+            write.assert_not_called()
+            self.assertEqual(bridge.refresh_pages(self.noon), 1)
+            self.assertEqual(write.call_args.kwargs["unless_same"], True)
+            self.assertEqual(bridge.refresh_pages(self.noon + 600), 0)  # one that failed waits an hour
+
+    def again(self, name, **answer):
+        """A refresh nobody asked for. Returns how many times a model was."""
+        calls = []
+
+        def front(*_args, **_kwargs):
+            calls.append(1)
+            return {"choices": [{"message": {"content": json.dumps({"line": "Under way.", **answer})}}]}
+        with mock.patch.object(bridge, "front_request", side_effect=front), \
+                mock.patch.object(bridge, "project_people", return_value=([self.DANA], {self.ME})), \
+                mock.patch.object(bridge, "project_mail", return_value=self.mail()):
+            bridge.write_brief(bridge.subject_slug(name), [], unless_same=True)
+        return len(calls)
+
+    def test_no_model_is_asked_when_nothing_is_new(self):
+        name = self.project()
+        self.write(name)
+        before = self.kept(name)["brief"]
+        self.assertEqual(self.again(name), 0)
+        after = self.kept(name)["brief"]
+        self.assertEqual((after["line"], after["written"]), (before["line"], before["written"]))
+        self.assertGreater(after["at"], before["at"])
+        self.newest |= {"at": time.time() - 60, "says": "Any news?"}
+        self.assertEqual(self.again(name), 1)
+
+    def test_words_that_go_stale_are_written_again(self):
+        name = self.project()
+        self.write(name, line="The quote is due tomorrow.")
+        self.assertEqual(self.again(name), 1)
+        self.assertTrue(bridge.PASSING.search("It's 3 days late") and bridge.PASSING.search("In 4 days"))
+        self.assertFalse(bridge.PASSING.search("Dana asked for 60 days net"))
+
+    def test_an_answer_changes_what_a_page_rests_on(self):
+        name = self.project()
+        self.write(name)
+        store = bridge.load_projects()
+        store["projects"][bridge.subject_slug(name)]["facts"] = [{"q": "Terms?", "a": "45 days", "at": time.time()}]
+        bridge.write_json(bridge.PROJECTS, store)
+        self.assertEqual(self.again(name), 1)
+
+    def test_private_is_worked_out_once_and_the_owner_decides(self):
+        name = self.project("My knee surgery and the exercises after it", "Knee rehab 2026")
+        self.write(name, private=True)
+        self.assertTrue(bridge.subject_view(name)["private"])
+        self.write(name, private=False)
+        self.assertTrue(bridge.is_private(self.kept(name)))
+        bridge.change_project({"name": name, "private": False})
+        self.assertFalse(bridge.is_private(self.kept(name)))
+
+    def test_a_private_project_is_known_by_its_names_and_cards(self):
+        name = self.project("My knee", "Knee rehab 2026")
+        self.assertFalse(bridge.about_private("Knee rehab is Friday"))
+        bridge.change_project({"name": name, "private": True})
+        self.assertTrue(bridge.about_private("**Knee rehab** is Friday"))
+        self.assertTrue(bridge.about_private("Moved knee-rehab 2026 to 3"))
+        self.assertFalse(bridge.about_private("Dana replied on terms"))
+        rows = lambda *subjects: mock.patch.object(bridge, "subject_cards", side_effect=lambda since: iter(
+            [("p", "s1", str(i), {"title": f"T{i}", "subject": s}, time.time()) for i, s in enumerate(subjects)]))
+        with rows("Knee Rehab 2026"):
+            self.assertTrue(bridge.about_private("Your appointment moved", "s1"))
+            self.assertFalse(bridge.about_private("Your appointment moved", "s2"))
+        with rows("Knee Rehab 2026", "Acme"):
+            self.assertFalse(bridge.about_private("Two things came in", "s1"))
+
+    def pushed(self, *args, **kwargs):
+        sent = []
+        with mock.patch.object(bridge, "use_relay", return_value=False), mock.patch.object(bridge, "apns_token", return_value="jwt"), \
+                mock.patch.object(bridge, "APNS_CONFIG", mock.Mock(read_text=lambda: '{"topic": "t"}')), \
+                mock.patch.object(bridge, "homes", return_value={"family": bridge.PROJECTS.parent}), \
+                mock.patch.object(bridge, "bot_info", return_value={"title": "Family"}), \
+                mock.patch.object(bridge, "badge_count", return_value=0), mock.patch.object(bridge, "settle_devices"), \
+                mock.patch.object(bridge, "load_devices", return_value=[{"token": "x", "muted_routines": []}]), \
+                mock.patch.object(bridge.subprocess, "run", side_effect=lambda command, **_: sent.append(
+                    json.loads(command[command.index("-d") + 1])) or subprocess.CompletedProcess(command, 0, stdout="\n200")):
+            bridge.push("family", *args, **kwargs)
+        return sent[0]
+
+    def test_a_private_notification_says_nothing_and_has_no_buttons(self):
+        name = self.project("My knee", "Knee rehab")
+        bridge.change_project({"name": name, "private": True})
+        sent = self.pushed("Which day?", {"session": "s1", "card": "c", "title": "Knee rehab: which day?",
+                                          "options": [{"label": "Friday", "message": "Friday"}]}, "hermit.question")
+        self.assertEqual((sent["session"], sent["card"], "options" in sent, "title" in sent, "category" in sent["aps"]),
+                         ("s1", "c", False, False, False))
+        self.assertEqual(sent["aps"]["alert"]["title"], "Family")
+        self.assertNotIn("knee", json.dumps(sent).lower())
+        sent = self.pushed("Three sets today.", {"session": "s1"}, "hermit.reply", "Knee rehab check", title="Knee rehab")
+        self.assertNotIn("knee", json.dumps(sent).lower())
+        plain = self.pushed("Dana replied", {"session": "s1"}, "hermit.reply")
+        self.assertEqual((plain["aps"]["alert"]["body"], plain["aps"]["category"]), ("Dana replied", "hermit.reply"))
+
+
 class DashboardTests(BuildTests):
     """A project's dashboard: whatever kind fits, and nothing on it its evidence doesn't hold."""
 
@@ -2696,7 +2836,7 @@ class IntegrationTests(unittest.TestCase):
                 bridge.Handler.do_POST(handler)
             # Calls on the Mac stay on until someone turns them off, so an app that doesn't know them leaves them on.
             self.assertEqual(json.loads(path.read_text()), {"messagesRead": True, "notes": False, "recaps": False, "macCalls": True,
-                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True})
+                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True})
 
     def test_calls_on_the_mac_are_on_until_turned_off(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -2741,10 +2881,10 @@ class SharedSwitchTests(unittest.TestCase):
     def test_an_app_changes_only_the_switch_it_names(self):
         saved = bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": False, "changed": ["notes"]}, "phone")
         # Calls on the Mac were never written, so they read as on.
-        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True})
         # A sync that names nothing changes nothing, whatever that copy's own switches say.
         bridge.take_integrations({"messagesRead": False, "notes": True, "recaps": False, "macCalls": False, "changed": []}, "mac")
-        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True})
+        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True})
         self.assertFalse(bridge.take_integrations({"macCalls": False, "changed": ["macCalls"]}, "mac")["macCalls"])
         self.assertFalse(bridge.mac_calls_on())
         self.assertTrue(bridge.take_integrations({"macCalls": True, "changed": ["macCalls"]}, "mac")["macCalls"])
@@ -2755,11 +2895,11 @@ class SharedSwitchTests(unittest.TestCase):
         for _ in range(3):
             bridge.take_integrations(dict(off), "old phone")
         self.assertEqual(bridge.integrations_view(), {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True,
-                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True})
+                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True})
         # Its owner then switches Notes off there, and that is a change.
         bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": True}, "old mac")
         saved = bridge.take_integrations({"messagesRead": False, "notes": True}, "old phone")
-        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True})
         saved = bridge.take_integrations({"messagesRead": True, "notes": True}, "old phone")
         self.assertEqual(saved["messagesRead"], True)
         self.assertEqual(bridge.take_integrations({"messagesRead": True, "notes": False}, "old phone")["notes"], False)

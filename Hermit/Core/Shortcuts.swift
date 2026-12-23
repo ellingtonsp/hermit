@@ -11,8 +11,9 @@ extension AppStore {
     func publishSnapshot() {
         let items = entries().compactMap { entry -> InboxSnapshot.Item? in
             guard case .bot(let bot) = entry.item, bot.usesBotChat, !entry.hidden else { return nil }
-            return InboxSnapshot.Item(profile: bot.profile, name: bot.name, preview: summaries[bot.id]?.preview ?? "",
-                                      unread: entry.unread, need: entry.needs.first?.label,
+            let shown = entry.onWidgets(preview: summaries[bot.id]?.preview ?? "")
+            return InboxSnapshot.Item(profile: bot.profile, name: bot.name, preview: shown.preview,
+                                      unread: entry.unread, need: shown.need,
                                       colorHex: Self.hex(AvatarStore.shared.accent(for: bot).fill))
         }
         // Needs first, then unread, keeping the inbox's order within each.

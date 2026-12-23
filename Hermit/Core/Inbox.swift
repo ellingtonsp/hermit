@@ -58,6 +58,8 @@ struct InboxState: Decodable, Equatable, Sendable {
     /// The step a working bot is on, and what it was given.
     var tool: String? = nil
     var detail: String? = nil
+    /// What waits or was just said is about a private project, so the widgets leave it out.
+    var `private`: Bool? = nil
 }
 
 struct InboxStates: Decodable, Sendable { let items: [InboxState] }
@@ -85,6 +87,14 @@ struct InboxEntry: Identifiable {
     var working = false
     var needs: [InboxState.Need] = []
     var tool: String?
+    /// About a private project: shown in the app, not on the Lock Screen.
+    var isPrivate = false
+
+    /// What a widget may show of it: the need, and the latest message.
+    func onWidgets(preview: String) -> (need: String?, preview: String) {
+        guard isPrivate else { return (needs.first?.label, preview) }
+        return (needs.first.map { $0.kind == "approval" ? $0.label : "Waiting on you" }, "Something private")
+    }
 
     var id: String {
         switch item {

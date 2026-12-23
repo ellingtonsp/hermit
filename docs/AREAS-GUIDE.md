@@ -168,6 +168,10 @@ them.
   sums it up, such as the epic.
 - **Reads are as good as the bot's access.** If the bot can't open a record, the project shows when it was last
   read, or that it has no row; nothing is filled in by guessing.
+- **Pages refresh by themselves, 7 AM to 9 PM**: Focus and Active projects each morning, and two hours or more after the
+  last time when a card, answer or record changed. New mail alone is picked up the next morning, or when you open the page.
+- **A private project** keeps its details off the Lock Screen. Hermit recognizes a notification by the project's name, or
+  by the cards just sent about it, so one that has neither still shows its words. It isn't hidden inside the app.
 - **Prepared work runs 7 AM to 9 PM**, at most ten items a day per area, and each open item is prepared once.
 
 ## When something looks wrong

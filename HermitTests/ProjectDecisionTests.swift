@@ -32,4 +32,20 @@ struct ProjectDecisionTests {
         let drafts = try #require(page.drafts)
         #expect(drafts[0].time?.contains("Dec") == true && drafts[1].time == nil)
     }
+
+    @Test func aPrivateProjectKeepsToTheApp() throws {
+        #expect(try page(#"{"subject": "Knee", "items": [], "private": true}"#).private == true)
+        #expect(try page(#"{"subject": "Knee", "items": []}"#).private == nil)
+        #expect(ProjectChange.keepPrivate(false).fields["private"] as? Bool == false)
+    }
+
+    @Test @MainActor func widgetsLeaveOutWhatsPrivate() {
+        let bot = Bot(profile: "family", name: "Family", shape: .triangle, color: .green)
+        var entry = InboxEntry(item: .bot(bot), needs: [.init(kind: "question", title: "Which day for the knee?")])
+        #expect(entry.onWidgets(preview: "Hi").need?.contains("knee") == true && entry.onWidgets(preview: "Hi").preview == "Hi")
+        entry.isPrivate = true
+        #expect(entry.onWidgets(preview: "Knee is Friday") == (need: "Waiting on you", preview: "Something private"))
+        entry.needs = []
+        #expect(entry.onWidgets(preview: "Knee is Friday").need == nil)
+    }
 }

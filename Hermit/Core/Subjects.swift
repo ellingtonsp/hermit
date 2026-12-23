@@ -35,6 +35,8 @@ struct SubjectPage: Decodable, Sendable {
     var sent: [Sent]?
     /// The dashboard you chose: a kind, "none", or "auto" for whatever fits. Nil from an older bridge.
     var dashboard_choice: String?
+    /// Its details stay off the Lock Screen. Nil from an older bridge.
+    var `private`: Bool?
 
     struct Draft: Decodable, Sendable, Hashable, Identifiable {
         let id: String
@@ -662,6 +664,8 @@ enum ProjectChange {
     case due(String?)
     /// A kind of dashboard, "none", or "auto".
     case dashboard(String)
+    /// Whether its details stay off the Lock Screen.
+    case keepPrivate(Bool)
 
     var fields: [String: any Sendable] {
         switch self {
@@ -684,6 +688,7 @@ enum ProjectChange {
         case .typeKey(let apps): ["type_key": apps]
         case .due(let day): ["due": day ?? ""]
         case .dashboard(let kind): ["dashboard": kind]
+        case .keepPrivate(let on): ["private": on]
         }
     }
 }

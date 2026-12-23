@@ -41,6 +41,9 @@ enum Integrations {
     /// In an area that asks for it, bots prepare what's open on your side (drafts, CRM changes, invites) for
     /// you to approve. On by default; each area also has to turn it on. The Mac checks it before asking a bot.
     static let prepareWork = "integration.prepareWork"
+    /// Projects in Focus and Active are read again each morning, and by day after something new comes in, so
+    /// their pages are ready before they're opened. On by default; the Mac checks it before each one.
+    static let pageRefresh = "integration.pageRefresh"
 
     /// Bots are asked to show numbers, lists and finished work as cards with buttons for next steps, not only
     /// drafts and questions. On by default; the plugin on the Mac leaves the request out while it's off.
@@ -58,7 +61,8 @@ enum Integrations {
          "macCalls": isOn(macCalls, default: true), "macDictation": isOn(macDictation, default: true),
          "dictationTidy": isOn(dictationTidy, default: true), "botBrowser": isOn(botBrowser, default: false),
          "subjects": isOn(subjects, default: false), "cardHelpers": isOn(cardHelpers, default: true),
-         "prepareWork": isOn(prepareWork, default: true), "infoCards": isOn(infoCards, default: true)]
+         "prepareWork": isOn(prepareWork, default: true), "infoCards": isOn(infoCards, default: true),
+         "pageRefresh": isOn(pageRefresh, default: true)]
     }
 
     /// Takes the Mac's switches as they stand, so a change made on another device shows here too.
@@ -68,7 +72,7 @@ enum Integrations {
                                        ("macDictation", macDictation, true), ("dictationTidy", dictationTidy, true),
                                        ("botBrowser", botBrowser, false), ("subjects", subjects, false),
                                        ("cardHelpers", cardHelpers, true), ("prepareWork", prepareWork, true),
-                                       ("infoCards", infoCards, true)] {
+                                       ("infoCards", infoCards, true), ("pageRefresh", pageRefresh, true)] {
             if let value = held[name], value != isOn(key, default: standard) { UserDefaults.standard.set(value, forKey: key) }
         }
     }
