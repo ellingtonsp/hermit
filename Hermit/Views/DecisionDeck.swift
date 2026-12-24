@@ -156,6 +156,7 @@ struct DecisionDeck: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open in \(bot(card)?.name ?? "its chat")")
+                MoveCardButton { day in put(off: card, until: day) }.padding(.trailing, -12)
                 // Any card can go: not relevant, nothing to do.
                 RequestDismissButton { dismiss(card) }
             }
@@ -240,6 +241,14 @@ struct DecisionDeck: View {
             store.chat(for: bot).close(card: card.message, dismissed: true, session: card.session)
         }
         tray.add(card, label: "Dismissed", note: "Not needed")
+    }
+
+    /// Not yet: it waits under Upcoming until that morning.
+    private func put(off card: DeckCard, until day: String?) {
+        guard let day, let session = card.session ?? bot(card)?.sessionId else { return }
+        handled[card.id] = "Moved"
+        store.moveCard(card.message, session: session, profile: card.profile, to: day)
+        tray.add(card, label: "Moved", note: "Upcoming, \(CardDay.name(day))")
     }
 
     /// A card in a loaded chat: answered there as in the chat itself, which runs it apart or queues it when the

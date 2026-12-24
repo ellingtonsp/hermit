@@ -18,6 +18,14 @@ struct WaitingView: View {
         }
     }
 
+    /// Cards put off until their day, soonest first, from every bot that isn't hidden from the inbox.
+    private var upcoming: [UpcomingCard] {
+        store.sortedBots.flatMap { bot in
+            (bot.sessionId.flatMap { store.inbox[$0]?.upcoming } ?? []).map { UpcomingCard(bot: bot, need: $0) }
+        }
+        .sorted { ($0.need.due ?? "", $0.need.title) < ($1.need.due ?? "", $1.need.title) }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
@@ -37,11 +45,16 @@ struct WaitingView: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 80)
+                    .padding(.top, upcoming.isEmpty ? 80 : 30)
+                    .padding(.bottom, upcoming.isEmpty ? 0 : 20)
                 }
                 ForEach(waiting, id: \.bot.id) { item in
                     WaitingSection(bot: item.bot, needs: item.needs, chat: store.chat(for: item.bot), open: open)
                 }
+                if let problem = store.moveProblem {
+                    Text("That card didn't move. \(problem)").font(.system(size: scaled(14))).foregroundStyle(Theme.danger)
+                }
+                if !upcoming.isEmpty { UpcomingSection(cards: upcoming, open: open) }
             }
             .padding(16)
             .frame(maxWidth: 640)
@@ -51,6 +64,61 @@ struct WaitingView: View {
         .background(inColumn ? Theme.background : Theme.surface)
         .presentationCornerRadius(40)
         .onChange(of: waiting.isEmpty, initial: true) { _, empty in if !empty { hadSome = true } }
+    }
+}
+
+private struct UpcomingCard: Identifiable {
+    let bot: Bot
+    let need: InboxState.Need
+    var id: String { "\(bot.id)/\(need.card ?? need.title)" }
+}
+
+/// Cards that wait for their day: a line each, out of the way of what needs you now.
+private struct UpcomingSection: View {
+    let cards: [UpcomingCard]
+    let open: (Bot, String?) -> Void
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Upcoming").font(.system(size: scaled(16), weight: .semibold))
+                Text("Each one moves up on the morning of its day").font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                ForEach(cards) { card in
+                    if card.id != cards.first?.id { Divider().overlay(Theme.hairline).padding(.leading, 52) }
+                    row(card)
+                }
+            }
+            .background(Theme.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+    }
+
+    private func row(_ card: UpcomingCard) -> some View {
+        HStack(spacing: 4) {
+            Button { open(card.bot, card.need.card) } label: {
+                HStack(spacing: 10) {
+                    BotFace(bot: card.bot, size: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(card.need.title.isEmpty ? "A card" : card.need.title)
+                            .font(.system(size: scaled(15), weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
+                        Text([card.need.due.map { CardDay.name($0) }, card.bot.name].compactMap { $0 }.joined(separator: " · "))
+                            .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the chat at this card")
+            if let id = card.need.card, let session = card.bot.sessionId {
+                MoveCardButton(upcoming: card.need.due) { store.moveCard(id, session: session, profile: card.bot.profile, to: $0) }
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 8)
     }
 }
 
@@ -81,7 +149,7 @@ private struct WaitingSection: View {
             .accessibilityLabel("Open \(bot.name)")
             ForEach(cards) { line in
                 if case .card(let card) = line.kind {
-                    WaitingCard(id: line.id, card: card, chat: chat) { open(bot, line.id) }
+                    WaitingCard(id: line.id, card: card, due: needs.first { $0.card == line.id }?.due, chat: chat) { open(bot, line.id) }
                 }
             }
             ForEach(plain, id: \.self) { need in
@@ -120,6 +188,7 @@ private struct WaitingSection: View {
 private struct WaitingCard: View {
     let id: String
     let card: RichCard
+    var due: String?
     let chat: ChatModel
     let openInChat: () -> Void
     @Environment(AppStore.self) private var store
@@ -134,6 +203,7 @@ private struct WaitingCard: View {
                 Button(action: openInChat) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(card.title ?? card.app ?? "Waiting on you").font(.system(size: scaled(16), weight: .semibold))
+                        if let due { CardDayLabel(text: CardDay.due(due), late: CardDay.isPast(due)) }
                         if let detail {
                             Text(detail).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary).lineLimit(4)
                         }
@@ -144,6 +214,10 @@ private struct WaitingCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the chat at this card")
+                if let session = chat.bot.sessionId {
+                    MoveCardButton { store.moveCard(id, session: session, profile: chat.bot.profile, to: $0) }
+                        .padding(.trailing, -12)
+                }
                 RequestDismissButton {
                     withAnimation(.snappy) { chat.close(card: id, dismissed: true) }
                 }

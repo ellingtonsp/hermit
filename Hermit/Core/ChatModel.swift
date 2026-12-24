@@ -564,7 +564,9 @@ final class ChatModel {
     /// Cards the Mac says wait on you that this chat can't show: compacting hid their rows, or they're further back
     /// than the chat loads. The Mac sends each card whole, so it can still be shown and answered.
     var cardsFromMac: [ChatLine] {
-        guard let session = bot.sessionId, let needs = store?.inbox[session]?.needs else { return [] }
+        guard let session = bot.sessionId, let state = store?.inbox[session] else { return [] }
+        // One put off too, so it opens from Upcoming. `waitingCards` leaves those out.
+        let needs = state.needs + (state.upcoming ?? [])
         let shown = Set(lines.map(\.id))
         return needs.compactMap { need in
             guard let id = need.card, let full = need.full, !shown.contains(id) else { return nil }

@@ -42,6 +42,17 @@ Why things are built the way they are, and the traps already hit. Check here bef
   Settings and `RequestDismissButton`. Turning it off makes dismissal one tap. Waiting on You, the
   chat tray and project/area decks share the control. Dismissal syncs across devices; the backend
   has no reopen operation.
+- **A card's day** (`due`, bridge 0.75.31) is the bot's to give and the owner's to change. `DecisionStore` works out
+  `held` for each record, and `session_counts` leaves held cards out, so the inbox, notifications, the overview and
+  project counts agree without each asking. `session_cards` has them all: use it where a held card still matters, as
+  settling from Gmail does. The bridge sends them as `upcoming`, apart from `needs`, so an app from before never shows
+  one as waiting; an older bridge sends no `upcoming`, and the app then hides the clock.
+- The owner's move lives in its own table, not on the card. Written into the card, it would change the fingerprint and
+  make the transcript's copy a conflicting revision. It holds until the bot gives a different day, so a refreshed card
+  doesn't hide what was brought back, and a bot asked in chat to push something to Monday still can.
+- A held card counts as an item's card in `prepare_actions`, or prep would ask for the same draft again. The day is
+  never read from a card's text: most dates there are for something else, such as a call the draft proposes.
+- Cards from before durable decisions leave Waiting on You after a week, so those can't be put off further than that.
 
 ## Chat
 

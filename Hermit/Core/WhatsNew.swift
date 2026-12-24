@@ -246,6 +246,8 @@ enum WhatsNew {
                  text: "A project asks what only you can settle, with a suggested answer, and has replies and calendar time ready. Nothing goes out until you tap."),
             Item(symbol: "sunrise.fill", tint: .yellow, title: "Ready each morning",
                  text: "Project pages are read again before you open them. Ones about your health or money keep their details off the Lock Screen."),
+            Item(symbol: "clock.fill", tint: .teal, title: "Cards that wait their turn",
+                 text: "A card for next month sits under Upcoming until that morning. Tap the clock on any card to pick another day."),
         ]),
     ]
 

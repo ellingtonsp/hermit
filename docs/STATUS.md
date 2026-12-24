@@ -2,6 +2,14 @@
 
 Last updated 2026-12-23. Update this when something is confirmed, breaks, or the plan changes.
 
+## Cards that wait for their day (2026-12-23, bridge 0.75.31)
+
+- A card with a `due` day sits under Upcoming in Waiting on You until 7:00 that morning, uncounted. The clock on a card
+  puts any card off, or brings one back. One notification per chat says what came due.
+- Tested: bridge, plugin and app tests. End to end in a throwaway home: the tool, the requests the phone makes, and the
+  morning arriving. The page and its menu in the iPhone simulator with demo data. Not checked: a phone, iPad or Mac, a
+  real bot choosing a day by itself, and a real notification.
+
 ## Pages ready each morning, and private projects (2026-12-23, bridge 0.75.29)
 
 - Focus and Active projects are read again each morning and after something new. Private ones keep their details off the

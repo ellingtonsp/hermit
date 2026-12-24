@@ -397,6 +397,13 @@ struct HermesAPI: Sendable {
         try await bridgePost("/inbox/close", body: JSONSerialization.data(withJSONObject: fields))
     }
 
+    /// Puts a card off until a day (YYYY-MM-DD), on every device, or brings it back now with nil.
+    func moveCard(session: String, card: String, day: String?) async throws {
+        var fields: [String: Any] = ["profile": profile, "session": session, "card": card]
+        if let day { fields["day"] = day }
+        try await bridgePost("/inbox/move", body: JSONSerialization.data(withJSONObject: fields))
+    }
+
     /// What was chosen on this chat's answered cards, from any device or page. Empty from an older Mac.
     func cardAnswers(session: String) async throws -> [String: String] {
         struct Answers: Decodable { let answers: [String: String] }

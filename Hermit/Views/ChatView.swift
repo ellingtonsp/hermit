@@ -1471,6 +1471,11 @@ private struct HiddenCardSheet: View {
     /// Something else, or Chat about this: back to the chat with the card quoted.
     let reply: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppStore.self) private var store
+
+    private var isUpcoming: Bool {
+        chat.bot.sessionId.flatMap { store.inbox[$0]?.upcoming }?.contains { $0.card == id } == true
+    }
 
     var body: some View {
         NavigationStack {
@@ -1488,7 +1493,7 @@ private struct HiddenCardSheet: View {
                 }
             }
             .background(Theme.background)
-            .navigationTitle("Waiting on you")
+            .navigationTitle(isUpcoming ? "Upcoming" : "Waiting on you")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

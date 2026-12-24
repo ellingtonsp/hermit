@@ -129,6 +129,44 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(InboxState.Need(kind: "card", title: "").label, "Waiting on you")
     }
 
+    func testACardIsPutOffAndBroughtBack() throws {
+        let json = #"""
+        {"items": [{"session": "s1", "unread": 0, "working": false,
+            "needs": [{"kind": "draft", "title": "Now", "card": "1"}],
+            "upcoming": [{"kind": "card", "title": "Later", "card": "2", "due": "2027-01-04"}]},
+            {"session": "s2", "unread": 0, "working": false, "needs": []}]}
+        """#
+        let items = try JSONDecoder().decode(InboxStates.self, from: Data(json.utf8)).items
+        XCTAssertNil(items[1].upcoming)
+        let moved = items[0].moving(card: "1", to: "2027-01-02")
+        XCTAssertEqual(moved.needs.compactMap(\.card), [])
+        XCTAssertEqual(moved.upcoming?.compactMap(\.due), ["2027-01-02", "2027-01-04"])
+        let back = moved.moving(card: "2", to: nil)
+        XCTAssertEqual(back.needs.map(\.card), ["2"])
+        XCTAssertNil(back.needs[0].due)
+        XCTAssertEqual(items[0].moving(card: "9", to: nil), items[0])
+    }
+
+    func testDaysAreNamedAsDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US")
+        for zone in ["America/Los_Angeles", "Pacific/Auckland"] {
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 23)))
+            XCTAssertEqual(CardDay.due("2026-12-31", now: now, calendar: calendar), "Due today")
+            XCTAssertEqual(CardDay.due("2027-01-01", now: now, calendar: calendar), "Due tomorrow")
+            XCTAssertEqual(CardDay.due("2026-12-30", now: now, calendar: calendar), "Overdue since yesterday")
+            XCTAssertTrue(CardDay.name("2027-01-04", now: now, calendar: calendar).contains("4"))
+            XCTAssertFalse(CardDay.isPast("2026-12-31", now: now, calendar: calendar))
+            XCTAssertEqual(CardDay.suggestions(now: now, calendar: calendar).map(\.day), ["2027-01-01", "2027-01-04"])
+            // The day before a Monday offers the Monday after, not tomorrow twice.
+            let sunday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 3, hour: 9)))
+            XCTAssertEqual(CardDay.suggestions(now: sunday, calendar: calendar).map(\.day), ["2027-01-04", "2027-01-11"])
+        }
+        XCTAssertNil(CardDay.date("2027-02-30"))
+        XCTAssertNil(CardDay.date("soon"))
+    }
+
     /// A compacted chat hides a waiting card's row, so the Mac sends the card whole. One this build can't read
     /// still waits by its title, and an older Mac that sends none still decodes.
     func testAWaitingCardCarriesItselfFromTheMac() throws {

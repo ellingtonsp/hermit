@@ -652,6 +652,19 @@ class CardTests(unittest.TestCase):
         self.assertEqual(skills, [("mini-apps", True, True), ("card-designs", True, True)])
 
 
+class DueCardTests(unittest.TestCase):
+    def test_a_card_keeps_a_real_day_and_one_that_only_tells_has_none(self):
+        from datetime import date, timedelta
+        base = {"app": "Mail", "title": "Check in", "actions": [{"label": "Send", "message": "Send it"}]}
+        day = (date.today() + timedelta(days=12)).isoformat()
+        self.assertEqual(cards.build_card({**base, "due": day})["due"], day)
+        self.assertNotIn("due", cards.build_card(base))
+        self.assertNotIn("due", cards.build_card({"app": "Notion", "title": "Status", "info": True, "due": day}))
+        for wrong in ("January 4", "2027-13-01", "20270104", (date.today() + timedelta(days=500)).isoformat()):
+            with self.assertRaises(ValueError):
+                cards.build_card({**base, "due": wrong})
+
+
 class SubjectCardTests(unittest.TestCase):
     def test_a_subject_is_kept_tidy(self):
         card = cards.build_card({"app": "Travel", "title": "Flights", "subject": "  Tokyo   trip "})

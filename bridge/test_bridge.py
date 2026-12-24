@@ -3611,6 +3611,87 @@ class GuardedReplyTests(unittest.TestCase):
         self.assertEqual(handler.json.call_args.args[0], 502)
 
 
+class DueCardTests(InboxTests):
+    """Cards with a day to them: out of Waiting on You until that morning. Runs the inbox's own tests too."""
+
+    def day(self, days):
+        return (datetime.date.today() + datetime.timedelta(days=days)).isoformat()
+
+    def publish(self, ident="follow-up", session="s1", **fields):
+        store = bridge.DecisionStore(self.home)
+        return store.publish(session, {"app": "Mail", "title": "Check in with Dana", "id": ident, "subject": "Acme",
+                                       "actions": [{"label": "Send", "message": "Send it"}], **fields})["decision"]["token"]
+
+    def inbox(self):
+        return bridge.inbox_state([{"profile": "family", "session": "s1"}])[0]
+
+    def test_a_later_card_is_upcoming_and_not_waiting(self):
+        now, later = self.publish("now"), self.publish(due=self.day(12))
+        item = self.inbox()
+        self.assertEqual([n["card"] for n in item["needs"]], [now])
+        self.assertEqual([(n["card"], n["due"], n["full"]["title"]) for n in item["upcoming"]],
+                         [(later, self.day(12), "Check in with Dana")])
+        self.assertEqual(len(bridge.session_counts(self.home, "s1", 0)[1]), 1)
+        self.assertEqual(bridge.waiting_cards("family", "s1", {}), ({now}, {later: self.day(12)}))
+
+    def test_moving_a_card_and_bringing_it_back(self):
+        token = self.publish()
+        bridge.inbox_move("family", "s1", token, self.day(4))
+        self.assertEqual((self.inbox()["needs"], self.inbox()["upcoming"][0]["due"]), ([], self.day(4)))
+        bridge.inbox_move("family", "s1", token, None)
+        self.assertEqual((len(self.inbox()["needs"]), self.inbox()["upcoming"]), (1, []))
+        for day in (self.day(0), self.day(-1), self.day(400), "soon"):
+            with self.assertRaises(bridge.VoiceError):
+                bridge.inbox_move("family", "s1", token, day)
+        bridge.inbox_close("family", "s1", token, "dismissed")
+        with self.assertRaises(bridge.VoiceError):
+            bridge.inbox_move("family", "s1", token, self.day(4))
+
+    def test_a_card_only_the_chat_has_can_be_moved(self):
+        self.card(title="Old draft")
+        row = self.inbox()["needs"][0]["card"]
+        bridge.inbox_move("family", "s1", row, self.day(2))
+        item = self.inbox()
+        self.assertEqual((item["needs"], item["upcoming"][0]["card"]), ([], row))
+
+    def test_a_held_card_keeps_its_item_from_being_prepared_again(self):
+        token = self.publish(due=self.day(12))
+        rows = [("family", "s1", token, {"title": "Check in with Dana", "subject": "Acme"}, time.time())]
+        with mock.patch.object(bridge, "settled_how", return_value=None):
+            entry = bridge.project_entries({"acme"}, rows)[0]
+        self.assertEqual((entry["waiting"], entry["held"]), (False, self.day(12)))
+        store = {"projects": {"acme": {"name": "Acme", "area": "sales"}}, "areas": {"sales": {
+            "name": "Sales", "prepares": True, "bots": ["family"]}}, "types": {}, "forgotten": []}
+        brief = {"actions": [{"text": "Check in", "who": "you", "evidence": [
+            {"kind": "card", "message": token, "title": "Check in with Dana", "at": 1}]}]}
+        noon = datetime.datetime.now().replace(hour=12).timestamp()
+        with mock.patch.object(bridge, "load_projects", return_value=store), \
+                mock.patch.object(bridge, "integration_on", return_value=True), \
+                mock.patch.object(bridge, "bot_chat_session", side_effect=AssertionError("asked again")):
+            self.assertEqual(bridge.prepare_actions("acme", brief, [entry], now=noon), 0)
+
+    def test_the_morning_says_once_what_came_due(self):
+        self.publish(due=self.day(3))
+        self.publish("second", title="Send the plan", due=self.day(3))
+        closed = self.publish("third", title="Not this", due=self.day(3))
+        bridge.inbox_close("family", "s1", closed, "dismissed")
+        self.card(title="Old draft")
+        old = next(n["card"] for n in self.inbox()["needs"])
+        bridge.inbox_move("family", "s1", old, self.day(2))
+        self.add("user", "Send it")
+        real, at = bridge.DecisionStore.came_due, datetime.datetime.combine(
+            datetime.date.today() + datetime.timedelta(days=3), datetime.time(8)).timestamp()
+        noon = mock.Mock(wraps=datetime.datetime)
+        noon.now.return_value = datetime.datetime.now().replace(hour=12)
+        with mock.patch.object(bridge, "push") as push, mock.patch.object(bridge.datetime, "datetime", noon), \
+                mock.patch.object(bridge.DecisionStore, "came_due", lambda store: real(store, at)):
+            self.assertEqual((bridge.tell_due(), bridge.tell_due()), (2, 0))
+        self.assertEqual(push.call_args.args[:2], ("family", "2 cards are due today: Check in with Dana, Send the plan"))
+        noon.now.return_value = datetime.datetime.now().replace(hour=3)
+        with mock.patch.object(bridge.datetime, "datetime", noon), mock.patch.object(bridge, "homes", side_effect=AssertionError):
+            self.assertEqual(bridge.tell_due(), 0)
+
+
 class DecisionPushTests(unittest.TestCase):
     def test_approvals_get_allow_and_deny(self):
         extra = bridge.approval_push("s1", {"prompt_id": "p1", "description": "Run it"}, 7)
