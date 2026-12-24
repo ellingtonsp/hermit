@@ -398,6 +398,11 @@ struct ProjectsView: View {
                     } else if let latest = project.latest {
                         Text(Self.trimmed(latest.title, of: project.name)).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary).lineLimit(2)
                     }
+                    // A waiting card already says what's next.
+                    if project.next == nil, project.building != true, let step = project.step {
+                        Label(step.text, systemImage: "arrow.forward.circle").font(.system(size: scaled(13), weight: .medium))
+                            .foregroundStyle(Theme.primary).lineLimit(1)
+                    }
                     HStack(spacing: 6) {
                         ForEach(project.apps ?? [], id: \.self) { app in
                             AppTile(app: Self.appName(app), url: nil, size: 16)

@@ -4,6 +4,8 @@ import Foundation
 struct SubjectPage: Decodable, Sendable {
     let subject: String
     let items: [Item]
+    /// "focus", "active", "quiet" or "archived", as you set it.
+    var state: String?
     /// Where the project lives outside Hermit, by app: sources in its key apps first.
     var sources: [Source]?
     /// Where it stands, in a few sentences written from its cards.
@@ -37,6 +39,45 @@ struct SubjectPage: Decodable, Sendable {
     var dashboard_choice: String?
     /// Its details stay off the Lock Screen. Nil from an older bridge.
     var `private`: Bool?
+
+    /// The one thing to do next, with other ways to go. Nil from an older bridge, or with nothing to suggest.
+    var next: Step?
+    /// What the last tap on a step did, for a day.
+    var did: Did?
+
+    struct Step: Decodable, Sendable, Hashable, Identifiable {
+        /// Stands for exactly what the button says, so one that changed since isn't done unseen.
+        let id: String
+        /// "item" or "ask" for a bot, "done", "record", "wait", "quiet" or "archive"; "draft", "decide" or "card"
+        /// for something already on the page; "parked" while it waits for a day.
+        let `do`: String
+        let text: String?
+        let label: String
+        var why: String?
+        /// What the button does, in a line.
+        var detail: String?
+        /// The draft it's about.
+        var draft: String?
+        var options: [Step]?
+        var evidence: [Brief.Evidence]?
+
+        var symbol: String {
+            switch `do` {
+            case "archive": "archivebox"
+            case "quiet": "moon.zzz"
+            case "wait", "parked": "calendar"
+            case "record": "square.and.pencil"
+            case "done": "checkmark"
+            default: "sparkles"
+            }
+        }
+    }
+
+    struct Did: Decodable, Sendable, Hashable {
+        let text: String
+        let at: Double
+        let undo: Bool
+    }
 
     struct Draft: Decodable, Sendable, Hashable, Identifiable {
         let id: String
@@ -441,6 +482,8 @@ struct ProjectList: Decodable, Sendable {
         /// The newest card waiting on you, and the latest card of all.
         var next: Moment?
         var latest: Moment?
+        /// What its page suggests doing next.
+        var step: Step?
         var summary: String?
         var suggested_type: String?
         /// The area it lives in, by slug, and its stage there.
@@ -450,6 +493,11 @@ struct ProjectList: Decodable, Sendable {
         var due: Due?
         /// Its page is being filled for the first time.
         var building: Bool?
+
+        struct Step: Decodable, Sendable, Hashable {
+            let `do`: String
+            let text: String
+        }
 
         struct Due: Decodable, Sendable, Hashable {
             /// A day, as YYYY-MM-DD.
@@ -796,6 +844,11 @@ extension HermesAPI {
         var fields: [String: any Sendable] = ["id": draft.id, "do": send ? "send" : "drop"]
         fields["body"] = body
         return try await subjectPost(["name": name, "draft": fields], name: name, timeout: 120)
+    }
+
+    /// Takes a step a project's page offers ("go"), turns it down ("pass"), or takes the last one back ("undo").
+    func takeStep(_ name: String, id: String, _ how: String) async throws -> SubjectPage {
+        try await subjectPost(["name": name, "step": ["id": id, "do": how] as [String: any Sendable]], name: name)
     }
 
     /// Puts today's number on a project's trend, or with nil takes back the last one. Returns its page.

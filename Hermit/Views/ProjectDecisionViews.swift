@@ -121,6 +121,8 @@ struct ReadyCard<Chips: View>: View {
     let tint: Color
     /// Sends or puts away, and says why when it couldn't.
     let answer: (_ draft: SubjectPage.Draft, _ send: Bool, _ body: String?) async -> String?
+    /// Named "Ready for your OK", unless it's inside a step that says what it is.
+    var titled = true
     @ViewBuilder let chips: ([SubjectPage.Brief.Evidence]) -> Chips
     @State private var opened: String?
     @State private var words: [String: String] = [:]
@@ -133,7 +135,7 @@ struct ReadyCard<Chips: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !drafts.isEmpty { SectionLabel(text: "Ready for your OK", tint: tint, symbol: "checkmark.seal", help: Help.ready) }
+            if !drafts.isEmpty, titled { SectionLabel(text: "Ready for your OK", tint: tint, symbol: "checkmark.seal", help: Help.ready) }
             ForEach(drafts) { draft in
                 ProjectPanel(spacing: 12) {
                     header(draft)
@@ -254,5 +256,144 @@ struct ReadyCard<Chips: View>: View {
             working = nil
             if problem != nil { Haptics.warning() } else if send { Haptics.success() }
         }
+    }
+}
+
+/// The one thing a project needs next: a button that does it, other ways to go, or neither for now.
+struct NextStepCard<Ready: View, Chips: View>: View {
+    let step: SubjectPage.Step
+    let tint: Color
+    /// Does a step or turns it down, and says why when it couldn't.
+    let act: (_ step: SubjectPage.Step, _ how: String) async -> String?
+    /// Asks a bot for something of your own.
+    let ask: () -> Void
+    /// The email or time it's about, to approve right here.
+    @ViewBuilder let ready: () -> Ready
+    @ViewBuilder let chips: ([SubjectPage.Brief.Evidence]) -> Chips
+    @State private var working: String?
+    @State private var problem: String?
+
+    var body: some View {
+        if step.do == "parked" { parked } else {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionLabel(text: "Next step", tint: tint, symbol: "arrow.forward.circle", help: Help.nextStep)
+                card
+            }
+            .onChange(of: step.id) { problem = nil }
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(step.text ?? step.label).font(.system(size: scaled(18), weight: .semibold))
+                if let why = step.why, !why.isEmpty {
+                    Text(why).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if step.do == "draft" { ready() } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    button(step, leads: true)
+                    if let detail = step.detail, detail != step.text {
+                        Text(detail).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+                    }
+                }
+            }
+            if let options = step.options, !options.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Or").font(.system(size: scaled(13), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+                    ForEach(options) { button($0, leads: false) }
+                }
+            }
+            if let problem {
+                Text(problem).font(.system(size: scaled(13))).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Something else") { Haptics.tap(); ask() }
+                Spacer(minLength: 0)
+                // A draft has its own Not now, which puts the draft away.
+                if step.do != "draft" { Button("Not now") { take(step, "pass") } }
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
+            if let evidence = step.evidence, !evidence.isEmpty, step.do != "draft" { chips(evidence) }
+        }
+        .disabled(working != nil)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(tint.opacity(0.3)))
+    }
+
+    private func button(_ choice: SubjectPage.Step, leads: Bool) -> some View {
+        Button { take(choice, "go") } label: {
+            HStack(spacing: 10) {
+                Group {
+                    if working == choice.id { ProgressView().controlSize(.small).tint(leads ? Theme.pillText : Theme.primary) }
+                    else { Image(systemName: choice.symbol).font(.system(size: scaled(14), weight: .semibold)) }
+                }
+                .frame(width: 20)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(choice.label).font(.system(size: scaled(16), weight: leads ? .semibold : .medium))
+                    // The first has its line below. Of the others, waiting and putting away speak for themselves.
+                    if !leads, !["wait", "quiet", "archive"].contains(choice.do), let detail = choice.detail {
+                        Text(detail).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(leads ? Theme.pillText : Theme.primary)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: scaledHeight(46), alignment: .leading)
+            .background(leads ? Theme.pill : Theme.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(leads ? .clear : Theme.hairline))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var parked: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Label(step.text ?? "", systemImage: "calendar").foregroundStyle(Theme.secondary)
+                Spacer(minLength: 0)
+                Button(step.label) { take(step, "go") }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(tint)
+                    .disabled(working != nil)
+            }
+            if let problem { Text(problem).foregroundStyle(Theme.danger) }
+        }
+        .font(.system(size: scaled(14))).padding(.horizontal, 6)
+    }
+
+    private func take(_ choice: SubjectPage.Step, _ how: String) {
+        guard working == nil else { return }
+        Haptics.step()
+        working = choice.id
+        problem = nil
+        Task {
+            problem = await act(choice, how)
+            working = nil
+            if problem != nil { Haptics.warning() } else if how == "go" { Haptics.success() }
+        }
+    }
+}
+
+/// What the last step did, with a way back while there is one.
+struct StepDoneRow: View {
+    let did: SubjectPage.Did
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            Text(did.text).lineLimit(2)
+            Spacer(minLength: 0)
+            if did.undo { Button("Undo", action: undo).buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(Theme.primary) }
+        }
+        .font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
+        .padding(.horizontal, 6)
     }
 }

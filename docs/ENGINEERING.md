@@ -514,6 +514,15 @@ Why things are built the way they are, and the traps already hit. Check here bef
   last half hour, only when every one that names a project names a private one. A private push loses its title, routine,
   choices and Allow button, since nobody should approve what they can't read. Live activities, call reasons and the
   widgets' snapshot follow the same rule. A message with neither the name nor a card isn't recognized.
+- **Next step (bridge 0.75.32).** The brief's call returns `next`: an action and up to three others, each one of a fixed
+  set (`STEP_KINDS`). `clean_next` drops what can't be done; `step_offer` works out what each would do right now, every
+  time the page is read, so a step that's been overtaken gives way to the next one. The bridge writes the buttons, not
+  the model, so a button says what it does. `own_steps` has a step for when the model's are spent, which is also how a
+  quiet project, whose brief isn't rewritten, is offered for archiving. Archive is never offered with a card waiting or put
+  off, or a day ahead. `/projects` with `step` acts by id (`act_step`): the id is what the button does, so one that changed
+  isn't done unseen, nor done twice. A bot is asked through `nudge`, which tells it to send nothing. Waiting is `parked`,
+  ended by its day or by newer mail or cards, and it keeps a project from going quiet first. A step turned down stays away
+  three days, two weeks for archive and hold, and the next brief is told. Enforced with `nextStep`.
 - **Decisions (bridge 0.75.28).** The brief's call also returns `decisions`, and `clean_decisions` keeps one that cites
   evidence, has two answers whose figures are in it, and isn't already asked by a waiting card. A suggestion without a
   reason is dropped to a plain choice. The answer is a fact (`answer_question`), with the options turned down beside it:

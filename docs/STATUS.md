@@ -1,6 +1,17 @@
 # Status
 
-Last updated 2026-12-23. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-24. Update this when something is confirmed, breaks, or the plan changes.
+
+## A next step for every project (2026-12-24, bridge 0.75.32)
+
+- A project's page leads with one thing to do next, a button that does it, and other ways to go, down to archiving it.
+  Rows in an area show it too, and **•••** can put a project on hold or archive it.
+- Tested: bridge, plugin and app tests. The real model on seven made-up projects: one finished was offered for archiving,
+  one that couldn't move was told to wait for its day, and one wished for was put on hold. One whose customer had signed
+  elsewhere got a new pitch, with archiving below it. On a scratch copy of real projects, with nothing sent or saved,
+  fourteen got sensible steps, one of them only after a fix. In the iPhone simulator with bots replaced by stand-ins, light and dark: archive, undo,
+  asking a bot, Not now, waiting for a day, and a draft inside the step. Not checked: iPad and Mac, a phone, a real bot
+  asked from a step, and a real record changed from one.
 
 ## Cards that wait for their day (2026-12-23, bridge 0.75.31)
 

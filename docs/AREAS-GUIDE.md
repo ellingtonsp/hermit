@@ -64,10 +64,16 @@ chat, told which page you asked from and where that work lives, and any card it 
 page. Nothing is sent until you tap.
 
 **Changing one.** Hold a project row to move it to Quiet, archive it or take it out of the area. On its page,
-the menu at the top moves it to another area.
+the menu at the top moves it to another area, and **•••** puts it on hold or archives it.
 
 **A project's page**, top to bottom. **Update** at the top (or pulling down) reads its record, connectors and mail
-again right then, and says when that was last done. Under the name, one sentence says where it stands. Then:
+again right then, and says when that was last done. Under the name, one sentence says where it stands, and then its
+**next step**: the one thing to do now, why, and a button that does it, with up to three other ways to go. It can be an
+email to send, a question to settle, something for a bot to prepare, a change to the record, a day to check back, on hold,
+or archive when it's over. A bot's work comes back as a card, and nothing is sent until you approve it. **Not now** shows
+the next idea, **Something else** asks a bot in your own words, and **Undo** takes back archiving, holding and waiting. A
+project with a card waiting or a day ahead is never offered for archiving. Turn it off in **Settings → Features → Next
+steps**. Below it:
 1. **Its dashboard**, whichever fits: a checklist with days to go, a trend toward a goal, a trip's itinerary and budget,
    or a few figures. Tap a ring when a part is done, **Log today** to add today's number, or a part's words to see what
    it came from. Every number is one its mail, cards, chats or your own words hold. **•••** → **Dashboard** picks another

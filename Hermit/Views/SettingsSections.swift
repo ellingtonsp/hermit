@@ -76,6 +76,7 @@ struct FeaturesSettingsCard: View {
     @AppStorage(Integrations.subjects) private var projects = false
     @AppStorage(Integrations.prepareWork) private var prepareWork = true
     @AppStorage(Integrations.pageRefresh) private var pageRefresh = true
+    @AppStorage(Integrations.nextStep) private var nextStep = true
     @AppStorage(Recap.afterKey) private var recapAfter = 0
     @AppStorage(MessageMedia.key) private var images = true
     @Environment(AppStore.self) private var store
@@ -88,6 +89,9 @@ struct FeaturesSettingsCard: View {
             ToggleRow(title: "Projects", subtitle: "Preview: cards about the same thing, such as a trip or a deal, gather into areas and projects",
                       isOn: $projects)
             if projects {
+                CardDivider()
+                ToggleRow(title: "Next steps", subtitle: "Each project's page suggests what to do next, even if that's to archive it. Nothing happens until you tap.",
+                          isOn: $nextStep)
                 CardDivider()
                 ToggleRow(title: "Prepared work", subtitle: "Replies, calendar time and record changes, ready to approve in your projects. Nothing is sent until you tap.",
                           isOn: $prepareWork)
@@ -125,6 +129,7 @@ struct FeaturesSettingsCard: View {
         .onChange(of: projects) { store.syncIntegrations(changed: ["subjects"]) }
         .onChange(of: prepareWork) { store.syncIntegrations(changed: ["prepareWork"]) }
         .onChange(of: pageRefresh) { store.syncIntegrations(changed: ["pageRefresh"]) }
+        .onChange(of: nextStep) { store.syncIntegrations(changed: ["nextStep"]) }
     }
 }
 

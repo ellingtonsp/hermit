@@ -1976,6 +1976,209 @@ class DecisionTests(BuildTests):
             self.assertFalse(bridge.page_drafts({"state": "active"}, {"areas": {}}))
 
 
+class NextStepTests(DecisionTests):
+    """The one thing a project's page suggests next, and what a tap on it really does."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("bot_chat_session", "s1"), ("lead_bot", "family"), ("mirror_projects", None)):
+            patch = mock.patch.object(bridge, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.nudged = []
+        patch = mock.patch.object(bridge, "nudge", side_effect=self.nudged.append)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def day(self, ahead):
+        return (datetime.date.today() + datetime.timedelta(days=ahead)).isoformat()
+
+    def next(self, do, others=(), **more):
+        return {"text": "Do this next", "why": "It is time.", "do": do, "others": list(others), "evidence": ["m1"], **more}
+
+    def page(self, name="Acme seats"):
+        with mock.patch.object(bridge, "start_brief", return_value=False):
+            return bridge.subject_view(name)
+
+    def take(self, step, how="go", name="Acme seats"):
+        bridge.act_step({"name": name, "step": {"id": step["id"], "do": how}})
+        return self.page(name)
+
+    def put(self, name="Acme seats", **fields):
+        store = bridge.load_projects()
+        store["projects"][bridge.subject_slug(name)].update(fields)
+        bridge.write_json(bridge.PROJECTS, store)
+
+    def option(self, page, do):
+        return next(o for o in page["next"]["options"] if o["do"] == do)
+
+    def test_archiving_takes_one_tap_and_can_be_undone(self):
+        step = self.write(self.project(), next=self.next({"kind": "archive"}, [{"kind": "wait", "until": self.day(9)}]))["next"]
+        self.assertEqual((step["do"], step["label"], step["text"], step["why"]), ("archive", "Archive it", "Do this next", "It is time."))
+        self.assertEqual([o["do"] for o in step["options"]], ["wait"])
+        self.assertNotIn("action", step)
+        page = self.take(step)
+        self.assertEqual((page["state"], page["next"], page["did"]["text"], page["did"]["undo"]), ("archived", None, "Archived", True))
+        page = self.take({"id": ""}, "undo")
+        self.assertEqual((page["state"], page["next"]["id"], page["did"]), ("active", step["id"], None))
+        with self.assertRaisesRegex(bridge.VoiceError, "taken back"):
+            self.take({"id": ""}, "undo")
+
+    def test_nothing_is_put_away_with_a_day_ahead_or_something_waiting(self):
+        name = self.project()
+        self.write(name, next=self.next({"kind": "archive"}), actions=[self.REPLY])
+        store = bridge.load_projects()
+        project = store["projects"]["acme seats"]
+        for waits in ({"waiting": True}, {"held": self.day(5)}):
+            entry = {"message": "7", "at": time.time(), "profile": "family", **waits}
+            step = bridge.next_step(project, store, [entry])
+            self.assertNotIn("archive", [step["do"], *(o["do"] for o in step["options"])])
+        self.put(due={"date": self.day(3)})
+        page = self.page()
+        self.assertNotIn("archive", [page["next"]["do"], *(o["do"] for o in page["next"]["options"])])
+
+    def test_an_item_with_a_draft_shows_it_and_one_without_goes_to_a_bot(self):
+        name = self.project()
+        ask = self.next({"kind": "item", "item": 1})
+        step = self.write(name, [self.LETTER], actions=[self.REPLY], next=ask)["next"]
+        self.assertEqual((step["do"], step["draft"]), ("draft", self.kept(name)["drafts"][0]["id"]))
+        with self.assertRaisesRegex(bridge.VoiceError, "further down"):
+            self.take(step)
+        self.assertEqual(self.sent, [])
+        self.put(drafts=[])
+        step = self.page()["next"]
+        self.assertEqual((step["do"], step["bot"]), ("item", "family"))
+        page = self.take(step)
+        self.assertEqual([(n["bot"], n["text"]) for n in self.nudged],
+                         [("family", "Get this ready for me to approve: Answer Dana on terms")])
+        self.assertNotEqual((page["next"] or {}).get("id"), step["id"])
+        self.assertFalse(page["did"]["undo"])
+        with self.assertRaisesRegex(bridge.VoiceError, "updated just now"):
+            self.take(step)
+        self.assertEqual(len(self.nudged), 1)
+        # Already asked for, so the area's bots don't prepare it a second time.
+        self.assertEqual(len(self.kept(name)["prepared"]), 1)
+
+    def test_a_draft_with_a_gap_waits_for_the_decision(self):
+        ask = {"question": "Which terms do you want to offer?", "options": ["45 days", "60 days"], "evidence": ["o1"]}
+        gap = {**self.LETTER, "body": "Hi Dana,\n\n[which terms] works.\n\nKim"}
+        ideas = self.next({"kind": "item", "item": 1})
+        self.assertEqual(self.write(self.project(), [gap], actions=[self.REPLY], decisions=[ask], next=ideas)["next"]["do"], "decide")
+        self.assertEqual(self.write("Acme seats", [gap], actions=[self.REPLY], next=ideas)["next"]["do"], "draft")
+
+    def test_a_bot_that_cannot_take_it_leaves_the_step(self):
+        name = self.project()
+        step = self.write(name, next=self.next({"kind": "ask", "ask": "Find out who signs at Acme"}))["next"]
+        self.assertEqual((step["do"], step["detail"]), ("ask", "Find out who signs at Acme"))
+        with mock.patch.object(bridge, "nudge", side_effect=bridge.VoiceError("Try again.")), self.assertRaises(bridge.VoiceError):
+            self.take(step)
+        self.assertEqual(self.page()["next"]["id"], step["id"])
+
+    def test_two_things_for_one_bot_are_told_apart(self):
+        asks = [{"kind": "ask", "ask": f"Look up {what}"} for what in ("who signs", "their terms", "their terms")]
+        step = self.write(self.project(), next=self.next(asks[0], asks[1:]))["next"]
+        self.assertEqual([o["label"] for o in step["options"]][:2], ["Look up their terms", "Archive it"])
+        self.assertIn("prepares it", step["options"][0]["detail"])
+
+    def test_done_already_finishes_the_item(self):
+        page = self.write(self.project(), actions=[self.REPLY], next=self.next({"kind": "item", "item": 1}))
+        page = self.take(self.option(page, "done"))
+        self.assertEqual((page["brief"]["actions"], page["did"]["text"]), ([], "Done: Answer Dana on terms"))
+
+    def test_not_now_moves_on_and_the_next_brief_knows(self):
+        name = self.project()
+        ideas = self.next({"kind": "archive"}, [{"kind": "quiet"}])
+        page = self.write(name, next=ideas)
+        page = self.take(page["next"], "pass")
+        self.assertEqual(page["next"]["do"], "quiet")
+        self.assertNotIn("archive", [o["do"] for o in page["next"]["options"]])
+        self.write(name, next=ideas)
+        self.assertEqual(self.wrote[0][1]["the owner passed on"], ["Do this next"])
+        page = self.page()
+        for _ in range(9):
+            if not page["next"]:
+                break
+            page = self.take(page["next"], "pass")
+        self.assertIsNone(page["next"])  # everything turned down is the end of it
+        with mock.patch.object(bridge.time, "time", return_value=time.time() + 15 * 86400):
+            self.assertIsNotNone(self.page()["next"])
+
+    def test_waiting_for_a_day_ends_that_day_or_with_news(self):
+        name = self.project()
+        step = self.write(name, next=self.next({"kind": "wait", "until": self.day(9)}))["next"]
+        page = self.take(step)
+        self.assertEqual((page["next"]["do"], page["next"]["until"]), ("parked", self.day(9)))
+        parked = self.kept(name)["parked"]
+        self.put(parked={**parked, "until": self.day(0)})
+        self.assertNotEqual(self.page()["next"]["do"], "parked")
+        self.put(parked=parked)
+        self.newest["at"] = time.time() + 5
+        self.write(name)
+        self.assertNotEqual(self.page()["next"]["do"], "parked")
+        self.newest["at"] = time.time() - 3600
+        self.write(name)
+        page = self.page()
+        self.assertEqual((page["next"]["do"], page["did"]["undo"]), ("parked", True))
+        self.assertIsNone(self.take(page["next"])["did"])
+        self.assertNotIn("parked", self.kept(name))
+
+    def test_a_project_waiting_for_a_day_does_not_go_quiet_first(self):
+        store = {"areas": {"sales": {"quiet_days": 14}}, "projects": {}}
+        old = time.time() - 30 * 86400
+        self.assertEqual(bridge.effective_state({"area": "sales"}, old, store), "quiet")
+        self.assertEqual(bridge.effective_state({"area": "sales", "parked": {"until": self.day(2), "at": 1}}, old, store), "active")
+
+    def record(self, status="Contacted"):
+        store = bridge.load_projects()
+        store["areas"]["sales"] = bridge.clean_area({"name": "Sales", "record": "CRM", "bots": ["family"]})
+        bridge.write_json(bridge.PROJECTS, store)
+        self.put(area="sales", sources=[{"kind": "notion", "title": "CRM", "url": "https://notion.so/x", "primary": True, "by": "family",
+                                         "at": time.time(), "fields": [{"label": "Status", "value": status}]}])
+
+    def test_the_record_changes_with_a_tap_and_then_it_can_go(self):
+        name = self.project()
+        self.record()
+        with mock.patch.object(bridge, "record_reader", return_value="family"), mock.patch.object(bridge, "change_record") as change:
+            step = self.write(name, next=self.next({"kind": "record", "field": "status", "to": "Closed Lost"}))["next"]
+            self.assertEqual((step["do"], step["label"]), ("record", "Change Status to Closed Lost"))
+            self.take(step)
+            self.assertEqual(change.call_args[0][0]["record_change"], [{"field": "Status", "to": "Closed Lost"}])
+            self.record("Closed Lost")
+            step = self.page()["next"]
+        self.assertEqual((step["do"], step["why"]), ("archive", "CRM says Closed Lost."))
+
+    def test_what_the_model_makes_up_is_left_out(self):
+        name = self.project()
+        for do in ({"kind": "item", "item": 4}, {"kind": "item", "item": True}, {"kind": "delete"}, "archive", None,
+                   {"kind": "record", "field": "Status", "to": "Won"}, {"kind": "wait", "until": "2020-01-01"},
+                   {"kind": "wait", "until": "soon"}, {"kind": "ask", "ask": "Offer them 777 seats"}, {"kind": "decide"}):
+            step = self.write(name, actions=[self.REPLY], next=self.next(do))["next"]
+            self.assertEqual((step["do"], step["text"]), ("item", "Answer Dana on terms"), do)
+        step = self.write(name, next=self.next({"kind": "archive"}, text="Drop the 777 seats", why="They paid $9,999."))["next"]
+        self.assertEqual((step["text"], step["why"]), ("Archive this project", ""))
+        for raw in ("archive", [], {"others": 3}):
+            self.assertIsNotNone(self.write(name, actions=[self.REPLY], next=raw)["next"])
+
+    def test_every_project_has_a_step_without_the_model(self):
+        name = self.project()
+        self.assertEqual(self.write(name)["next"]["do"], "archive")
+        self.assertEqual(self.write(name, actions=[{**self.REPLY, "who": "them"}])["next"]["do"], "wait")
+        ask = {"question": "Which terms do you want to offer?", "options": ["45 days", "60 days"], "evidence": ["o1"]}
+        self.assertEqual(self.write(name, actions=[self.REPLY], decisions=[ask])["next"]["do"], "decide")
+        self.put(state="quiet")
+        self.assertEqual(self.write(name, actions=[self.REPLY])["next"]["do"], "archive")
+
+    def test_the_list_says_the_same_step_and_off_means_none(self):
+        name = self.project()
+        page = self.write(name, next=self.next({"kind": "archive"}))
+        row = lambda: next(p for p in bridge.projects_view()["projects"] if p["name"] == name)
+        self.assertEqual(row()["step"], {"do": "archive", "text": page["next"]["text"]})
+        with mock.patch.object(bridge, "integration_on", side_effect=lambda key: key != "nextStep"):
+            self.assertIsNone(self.write(name)["next"])
+            self.assertNotIn('add "next"', self.wrote[0][0])
+            self.assertIsNone(row()["step"])
+
+
 class MorningTests(DecisionTests):
     """Pages read again by themselves, and private projects kept off the lock screen."""
 
@@ -2949,7 +3152,7 @@ class IntegrationTests(unittest.TestCase):
                 bridge.Handler.do_POST(handler)
             # Calls on the Mac stay on until someone turns them off, so an app that doesn't know them leaves them on.
             self.assertEqual(json.loads(path.read_text()), {"messagesRead": True, "notes": False, "recaps": False, "macCalls": True,
-                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True})
+                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
 
     def test_calls_on_the_mac_are_on_until_turned_off(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -2994,10 +3197,10 @@ class SharedSwitchTests(unittest.TestCase):
     def test_an_app_changes_only_the_switch_it_names(self):
         saved = bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": False, "changed": ["notes"]}, "phone")
         # Calls on the Mac were never written, so they read as on.
-        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         # A sync that names nothing changes nothing, whatever that copy's own switches say.
         bridge.take_integrations({"messagesRead": False, "notes": True, "recaps": False, "macCalls": False, "changed": []}, "mac")
-        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True})
+        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         self.assertFalse(bridge.take_integrations({"macCalls": False, "changed": ["macCalls"]}, "mac")["macCalls"])
         self.assertFalse(bridge.mac_calls_on())
         self.assertTrue(bridge.take_integrations({"macCalls": True, "changed": ["macCalls"]}, "mac")["macCalls"])
@@ -3008,11 +3211,11 @@ class SharedSwitchTests(unittest.TestCase):
         for _ in range(3):
             bridge.take_integrations(dict(off), "old phone")
         self.assertEqual(bridge.integrations_view(), {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True,
-                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True})
+                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         # Its owner then switches Notes off there, and that is a change.
         bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": True}, "old mac")
         saved = bridge.take_integrations({"messagesRead": False, "notes": True}, "old phone")
-        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         saved = bridge.take_integrations({"messagesRead": True, "notes": True}, "old phone")
         self.assertEqual(saved["messagesRead"], True)
         self.assertEqual(bridge.take_integrations({"messagesRead": True, "notes": False}, "old phone")["notes"], False)

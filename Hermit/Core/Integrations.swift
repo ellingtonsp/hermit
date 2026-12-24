@@ -44,6 +44,9 @@ enum Integrations {
     /// Projects in Focus and Active are read again each morning, and by day after something new comes in, so
     /// their pages are ready before they're opened. On by default; the Mac checks it before each one.
     static let pageRefresh = "integration.pageRefresh"
+    /// Each project's page leads with one thing to do next, and other ways to go, done with a tap. On by default;
+    /// the Mac proposes nothing while it's off.
+    static let nextStep = "integration.nextStep"
 
     /// Bots are asked to show numbers, lists and finished work as cards with buttons for next steps, not only
     /// drafts and questions. On by default; the plugin on the Mac leaves the request out while it's off.
@@ -62,7 +65,7 @@ enum Integrations {
          "dictationTidy": isOn(dictationTidy, default: true), "botBrowser": isOn(botBrowser, default: false),
          "subjects": isOn(subjects, default: false), "cardHelpers": isOn(cardHelpers, default: true),
          "prepareWork": isOn(prepareWork, default: true), "infoCards": isOn(infoCards, default: true),
-         "pageRefresh": isOn(pageRefresh, default: true)]
+         "pageRefresh": isOn(pageRefresh, default: true), "nextStep": isOn(nextStep, default: true)]
     }
 
     /// Takes the Mac's switches as they stand, so a change made on another device shows here too.
@@ -72,7 +75,8 @@ enum Integrations {
                                        ("macDictation", macDictation, true), ("dictationTidy", dictationTidy, true),
                                        ("botBrowser", botBrowser, false), ("subjects", subjects, false),
                                        ("cardHelpers", cardHelpers, true), ("prepareWork", prepareWork, true),
-                                       ("infoCards", infoCards, true), ("pageRefresh", pageRefresh, true)] {
+                                       ("infoCards", infoCards, true), ("pageRefresh", pageRefresh, true),
+                                       ("nextStep", nextStep, true)] {
             if let value = held[name], value != isOn(key, default: standard) { UserDefaults.standard.set(value, forKey: key) }
         }
     }

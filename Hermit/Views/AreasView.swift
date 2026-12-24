@@ -554,6 +554,11 @@ struct AreaView: View {
                         Text(ProjectsView.trimmed(latest.title, of: project.name)).font(.system(size: scaled(14)))
                             .foregroundStyle(Theme.secondary).lineLimit(2)
                     }
+                    // A waiting card already says what's next.
+                    if project.next == nil, project.building != true, let step = project.step {
+                        Label(step.text, systemImage: "arrow.forward.circle").font(.system(size: scaled(13), weight: .medium))
+                            .foregroundStyle(Theme.primary).lineLimit(1)
+                    }
                     Text(detail(project))
                         .font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary)
                 }
