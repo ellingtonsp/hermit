@@ -61,6 +61,10 @@ enum Help {
         title: "When the record is behind",
         text: "Mail or cards newer than the record show something it doesn't have yet. Update makes the change, Edit lets you change the words first, and Not this drops it. The record's bot makes the change and reads the record back, and nothing changes there until you tap.",
         example: "Stage: Contacted → Demo Scheduled, from the calendar invite sent Dec 4.")
+    static let nextStep = HelpTopic(
+        title: "Next step",
+        text: "The one thing this project needs next, from its mail, cards and record, with other ways to go below it. The button does it: a bot prepares something, a field of the record changes, or the project waits, goes on hold or is archived. Bots send nothing until you approve their card. Not now shows the next idea. Turn this off in Settings, under Features.",
+        example: "Archive this project. The clinic signed with someone else on Dec 12. Or: check back Jan 5.")
     static let decide = HelpTopic(
         title: "Decide",
         text: "What only you can settle, one at a time. Where your mail, cards or notes point to an answer, it's marked Suggested, with why. Something else takes your own words. Your answer goes into where the project stands, and drafts that depend on it are written again. Doesn't matter drops the question for good.",

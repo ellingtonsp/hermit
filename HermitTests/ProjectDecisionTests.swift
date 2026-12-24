@@ -33,6 +33,15 @@ struct ProjectDecisionTests {
         #expect(drafts[0].time?.contains("Dec") == true && drafts[1].time == nil)
     }
 
+    @Test func aStepComesWithOtherWaysToGo() throws {
+        let page = try page(#"{"subject": "Acme", "items": [], "state": "active", "next": {"id": "a", "do": "archive", "text": "Archive it", "label": "Archive it", "why": "They signed elsewhere.", "evidence": [], "options": [{"id": "b", "do": "ask", "label": "Draft a note", "detail": "Sales prepares it."}]}, "did": {"text": "Archived", "at": 1, "undo": true}}"#)
+        let step = try #require(page.next)
+        #expect(step.do == "archive" && step.symbol == "archivebox" && step.options?.first?.label == "Draft a note")
+        #expect(page.did?.undo == true && page.state == "active")
+        let older = try self.page(#"{"subject": "Acme", "items": []}"#)
+        #expect(older.next == nil && older.did == nil && older.state == nil)
+    }
+
     @Test func aPrivateProjectKeepsToTheApp() throws {
         #expect(try page(#"{"subject": "Knee", "items": [], "private": true}"#).private == true)
         #expect(try page(#"{"subject": "Knee", "items": []}"#).private == nil)

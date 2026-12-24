@@ -326,6 +326,10 @@ an item **Done**, and holding one offers **This is wrong**; the next brief knows
 Mac checks waiting cards against Gmail: a "wrote back" card you've replied to, or a draft you've sent, stops
 waiting everywhere.
 
+Every project's page leads with a **next step**: what to do now and why, with a button that does it and other ways to go
+below. When a project is over, that step is to archive it. A bot asked to prepare something brings back a card, and nothing
+is sent until you approve it. **Settings → Features → Next steps** turns it off.
+
 **Decide** puts to you what only you can settle, one question at a time. Where your mail, cards or notes point to an
 answer it's marked **Suggested**, with why; **Something else** takes your own words. **Ready for your OK** has emails
 written in your voice and time found on your own calendar for what's still open. Read one, change its words, then

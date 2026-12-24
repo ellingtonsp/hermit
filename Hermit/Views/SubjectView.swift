@@ -123,6 +123,7 @@ struct SubjectView: View {
                 // A checklist shows the date itself, and the page's menu adds one.
                 if let page, page.own_due == true, dashboard?.kind != "checklist", page.due != nil || page.brief == nil { dueButton(page.due) }
                 if let update = page?.update, building { BuildCard(update: update, tint: accent) }
+                if let page, !building { nextStep(page) }
                 if let dashboard, !building {
                     ProjectDashboardCard(board: dashboard, due: page?.due, tint: accent,
                                          date: page?.own_due == true ? { dating = true } : nil,
@@ -135,12 +136,9 @@ struct SubjectView: View {
                     }
                     .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
                 }
-                if let decisions = page?.brief?.toDecide, !decisions.isEmpty, !building {
-                    DecideCard(decisions: decisions, tint: accent) { question, text in answer(question, text) }
-                        skip: { correct($0, "skip") } chips: { evidenceChips($0) }
-                }
-                if let page, !building, page.drafts?.isEmpty == false || page.sent?.isEmpty == false {
-                    ReadyCard(drafts: page.drafts ?? [], sent: page.sent ?? [], tint: accent, answer: answerDraft) { evidenceChips($0) }
+                if page?.next?.do != "decide" { decide }
+                if let page, !building, !otherDrafts(page).isEmpty || page.sent?.isEmpty == false {
+                    ReadyCard(drafts: otherDrafts(page), sent: page.sent ?? [], tint: accent, answer: answerDraft) { evidenceChips($0) }
                 }
                 if redrafting, page?.summarizing == true, page?.drafts?.isEmpty != false {
                     HStack(spacing: 8) {
@@ -156,11 +154,7 @@ struct SubjectView: View {
                 if let page, let brief = page.brief {
                     if let record = page.record, let behind = brief.behind, !behind.isEmpty { behindView(behind, record) }
                     // What waits on you, as the real cards to act on, swiped through.
-                    DecisionDeck(title: "Waiting on you", tint: accent, cards: waiting.compactMap { item in
-                        guard let profile = item.profile, let message = item.message else { return nil }
-                        return DeckCard(profile: profile, session: item.session, message: message, title: item.title,
-                                        card: item.card)
-                    }) { card in openDeck(card) }
+                    if page.next?.do != "card" { deck }
                     if let actions = brief.actions, !actions.isEmpty {
                         StillOpenCard(actions: actions, tint: accent, correct: correct, chips: evidenceChips)
                     }
@@ -239,6 +233,66 @@ struct SubjectView: View {
     }
 
     private var accent: Color { tint ?? Theme.secondary }
+
+    // MARK: Next step
+
+    /// What the page leads with. A choice or a card that has to be answered first is shown itself, in the step's place.
+    @ViewBuilder private func nextStep(_ page: SubjectPage) -> some View {
+        // Waiting for a day says so itself, with its own way back.
+        if let did = page.did, page.next?.do != "parked" { StepDoneRow(did: did) { Task { note = await takeStep("", "undo") } } }
+        if page.state == "archived", page.did?.undo != true {
+            HStack(spacing: 8) {
+                Label("Archived", systemImage: "archivebox").foregroundStyle(Theme.secondary)
+                Spacer(minLength: 0)
+                Button("Bring back") { change(.state("active")) }.buttonStyle(.plain).fontWeight(.semibold)
+            }
+            .font(.system(size: scaled(14))).padding(.horizontal, 6)
+        }
+        switch page.next?.do {
+        case nil: EmptyView()
+        case "decide": decide
+        case "card": deck
+        default:
+            if let step = page.next {
+                NextStepCard(step: step, tint: accent) { await takeStep($0.id, $1) } ask: { nudging = true } ready: {
+                    ReadyCard(drafts: (page.drafts ?? []).filter { $0.id == step.draft }, sent: [], tint: accent, answer: answerDraft,
+                              titled: false) { evidenceChips($0) }
+                } chips: { evidenceChips($0) }
+            }
+        }
+    }
+
+    /// Returns why it couldn't, for the card to say.
+    private func takeStep(_ id: String, _ how: String) async -> String? {
+        guard let api = store.bridgeAPI else { return "Connect to your \(Host.name) first." }
+        do {
+            page = try await api.takeStep(page?.subject ?? name, id: id, how)
+            return nil
+        } catch {
+            let why = AppStore.friendly(error)
+            await load()
+            return why
+        }
+    }
+
+    @ViewBuilder private var decide: some View {
+        if let decisions = page?.brief?.toDecide, !decisions.isEmpty, !building {
+            DecideCard(decisions: decisions, tint: accent) { question, text in answer(question, text) }
+                skip: { correct($0, "skip") } chips: { evidenceChips($0) }
+        }
+    }
+
+    private var deck: some View {
+        DecisionDeck(title: "Waiting on you", tint: accent, cards: waiting.compactMap { item in
+            guard let profile = item.profile, let message = item.message else { return nil }
+            return DeckCard(profile: profile, session: item.session, message: message, title: item.title, card: item.card)
+        }) { card in openDeck(card) }
+    }
+
+    /// The drafts not already in the next step.
+    private func otherDrafts(_ page: SubjectPage) -> [SubjectPage.Draft] {
+        (page.drafts ?? []).filter { page.next?.do != "draft" || $0.id != page.next?.draft }
+    }
 
     // MARK: Record
 
@@ -448,6 +502,15 @@ struct SubjectView: View {
                 Button(page.due == nil ? "Add a date" : "Change the date", systemImage: "calendar") { dating = true }
             }
             Button("Add a link", systemImage: "link") { newLink = ""; addingLink = true }
+            Divider()
+            if page.state == "archived" || page.state == "quiet" {
+                Button("Make active", systemImage: "arrow.uturn.backward") { change(.state("active")) }
+            } else {
+                Button("Put on hold", systemImage: "moon.zzz") { change(.state("quiet")) }
+            }
+            if page.state != "archived" {
+                Button("Archive", systemImage: "archivebox") { change(.state("archived")) }
+            }
             if let isPrivate = page.private {
                 Divider()
                 Toggle("Keep off the Lock Screen", systemImage: "lock", isOn: Binding(get: { isPrivate }, set: { change(.keepPrivate($0)) }))
