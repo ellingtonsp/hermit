@@ -132,7 +132,7 @@ at scratch files before testing Tidings. For invitations, replace its `run_gog` 
 `places`, `watch-guide`, `morning-brief`, `report`, `card-designs`, `settings`, `hub`, `waiting`, `profile`,
 `routines`, `create`, `models`, `voices`, `terminal`). `HERMES_SCREEN=browser-pip` floats the bot
 browser's first tab as its small picture and `HERMES_BROWSER_PIP=1` lets a bot's browsing bring it up, both without
-Bot browser on or a Hermit Dev build; `HERMES_BROWSER_PIP=out` also sends it to the system's picture in picture.
+Bot browser on; `HERMES_BROWSER_PIP=out` also sends it to the system's picture in picture.
 `HERMES_SCREEN=mac-screen` opens the live view of the Mac's own screen and `mac-pip` its small picture (see
 `docs/MAC-SCREEN.md`); a test bridge needs `integration_on("macScreen")` swapped on.
 `HERMES_TERMINAL=1` shows the terminal button without a

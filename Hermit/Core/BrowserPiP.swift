@@ -41,12 +41,12 @@ final class BrowserPiP {
     var covered = false { didSet { if covered != oldValue { place() } } }
 
     private var available: Bool {
-        Self.forced || (UserDefaults.standard.bool(forKey: Integrations.botBrowser) && AppIdentity.isDev && !AppStore.shared.isDemo)
+        Self.forced || (UserDefaults.standard.bool(forKey: Integrations.botBrowser) && !AppStore.shared.isDemo)
     }
 
     /// The computer's screen has a switch of its own, apart from the bot browser's.
     static var screenAvailable: Bool {
-        forced || (UserDefaults.standard.bool(forKey: Integrations.macScreen) && AppIdentity.isDev && !AppStore.shared.isDemo)
+        forced || (UserDefaults.standard.bool(forKey: Integrations.macScreen) && !AppStore.shared.isDemo)
     }
 
     private func available(_ tab: String) -> Bool { tab == BrowserTile.macScreen ? Self.screenAvailable : available }
@@ -286,7 +286,7 @@ final class BrowserPiP {
 
     #if DEBUG
     /// `HERMES_SCREEN=browser-pip` shows the first tab's picture at launch, and `HERMES_BROWSER_PIP=1` lets a
-    /// bot's browsing bring it up, both without Bot browser on or a Hermit Dev build.
+    /// bot's browsing bring it up, both without Bot browser on.
     static let forced = ["browser-pip", "mac-screen", "mac-pip"].contains(ProcessInfo.processInfo.environment["HERMES_SCREEN"] ?? "")
         || ProcessInfo.processInfo.environment["HERMES_BROWSER_PIP"] != nil
 

@@ -644,7 +644,7 @@ device until someone chooses to send them.
 - **Shortcuts and Siri:** **Open Bot** opens a chat, and **Ask Bot** opens it and sends a message. **Call Bot** opens it and starts a phone call, so "Talk to Family in Hermit" works from Siri, and a Call Bot shortcut can sit on the Home Screen. Siri keeps the word "call" for phone calls of its own kind, so that word doesn't reach Hermit. The phone has to be unlocked, since the call starts in the app.
 - **Computer button:** add a VNC address in Settings and a button opens it in your VNC viewer, such as
   Screens or RealVNC.
-- **Computer screen** (preview, Hermit Dev only): watch and use the Mac's own screen from the app, with no
+- **Computer screen** (preview): watch and use the Mac's own screen from the app, with no
   viewer and no password, full size or as a small picture that comes up while a bot uses the Mac. Off until
   turned on, and the Mac has to allow it too. See `docs/MAC-SCREEN.md`.
 - **Devices:** **Settings → Connection → Devices** lists the devices that hold a key of their own, and

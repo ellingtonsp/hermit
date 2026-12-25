@@ -3,7 +3,7 @@ import UIKit
 
 /// The computer's own screen, live: what a bot using the computer is doing, or the desktop itself when you
 /// need it. A finger moves the pointer, a tap clicks under it, two fingers scroll, and touching and holding
-/// then moving drags. In Touch, a tap clicks where you tap instead. Only in Hermit Dev: see docs/MAC-SCREEN.md.
+/// then moving drags. In Touch, a tap clicks where you tap instead. See docs/MAC-SCREEN.md.
 struct MacScreenView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -272,7 +272,7 @@ struct MacScreenButton: View {
     @State private var open = false
 
     var body: some View {
-        if on, AppIdentity.isDev, !store.isDemo {
+        if on, !store.isDemo {
             GlassCircleButton(systemName: "display", label: "The \(Host.name)'s screen") {
                 Haptics.tap()
                 open = true

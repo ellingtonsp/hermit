@@ -558,7 +558,7 @@ struct IntegrationsView: View {
             SettingsRow(title: "Remote desktop", subtitle: "Adds a computer button to the app")
         }
         .buttonStyle(.plain)
-        if AppIdentity.isDev, Host.isMac {
+        if Host.isMac {
             CardDivider()
             ToggleRow(title: "Computer screen", subtitle: "Preview: watch and use the \(Host.name)'s own screen from here",
                       isOn: $macScreen)
@@ -570,7 +570,7 @@ struct IntegrationsView: View {
                 .buttonStyle(.plain)
             }
         }
-        if AppIdentity.isDev {
+        do {
             CardDivider()
             ToggleRow(title: "Bot browser", subtitle: "Preview: one browser your bots share, in the \(Host.name)'s sandbox, that you can step into",
                       isOn: $botBrowser)

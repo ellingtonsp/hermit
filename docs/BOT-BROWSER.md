@@ -45,7 +45,7 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
   every channel, and in the app's guide: for a password, code or other secret it doesn't have, try
   `browser_vault`, then call `hermit_browser_help`; never ask in chat, and if the owner sends one there
   anyway, don't type it in. It's guidance, not a guard: nothing stops a bot that ignores it (0.59.0).
-- **The bridge keeps it running.** With **Bot browser** on in Integrations (Hermit Dev only for now), the
+- **The bridge keeps it running.** With **Bot browser** on in Integrations (a preview, off until turned on), the
   bridge starts Chromium in the sandbox when it isn't running and forwards its DevTools port to
   `127.0.0.1:9230`, checking every 30 seconds. Off, the forward stops and the browser is left as it is, with
   its sign-ins. The hand-run `scripts/bot-browser.py` was retired in 0.59.0: it leaked a process per connection, and the
@@ -188,7 +188,7 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
   Escape, and `fit`/`unfit` for the phone layout). Points are fractions of the picture. Only a device with
   its own key may use any of it, since the tab is signed in as the owner. A tab's view stops after a minute
   nobody asks for a picture.
-- App: `BotBrowserView`, in Hermit Dev only, from Settings → Integrations → Bot browser, or
+- App: `BotBrowserView`, from Settings → Integrations → Bot browser, or
   `HERMES_SCREEN=browser`. Tap clicks; dragging scrolls, or drags in Drag mode, for sliders; the bar types
   into the page; another bar opens an address.
 
