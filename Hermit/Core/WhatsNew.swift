@@ -248,6 +248,8 @@ enum WhatsNew {
                  text: "Project pages are read again before you open them. Ones about your health or money keep their details off the Lock Screen."),
             Item(symbol: "clock.fill", tint: .teal, title: "Cards that wait their turn",
                  text: "A card for next month sits under Upcoming until that morning. Tap the clock on any card to pick another day."),
+        ]),
+        Release(build: 53, items: [
             Item(symbol: "arrow.forward.circle.fill", tint: .indigo, title: "A next step for every project",
                  text: "Each project's page opens with what to do next, even if that's to archive it. One tap does it, or pick another way."),
         ]),
