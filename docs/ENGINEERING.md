@@ -292,7 +292,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
   card. The app puts entered values into a message itself, but for a call it sends them in the tap's JSON and
   the plugin fills the bot's own `with` (`tapped=True`), after `take_inputs` keeps only plain values.
 - A bot in a long session can keep an old description of `hermes_card` from an earlier `tool_describe` and
-  never send a newer parameter: on 0.40.0 Family's bot dropped `id` even when asked by name, and sent it once
+  never send a newer parameter: on 0.40.0 one bot dropped `id` even when asked by name, and sent it once
   told to look the tool up again. The per-message phone guide (always current) names the newer features and
   says to look the tool up again, and the saved designs list rides with it.
 - Kinds are filled in by the plugin, not the app: the transcript keeps the finished card, so it survives
@@ -430,7 +430,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
   Gmail link) isn't one, and shows as "Reply to…" among the brief's actions. Information is the state now, not
   a history, and a card's claim more than five days old with nothing newer behind it is left out.
 - `DecisionDeck` (project and area pages): the bridge sends each waiting card whole (`subject_view` items,
-  `area_waiting`), since most come from routine sessions the app hasn't loaded (Chief of Staff's mail checks).
+  `area_waiting`), since most come from routine sessions the app hasn't loaded (a bot's mail checks).
   A card in the loaded chat goes through `ChatModel.perform`; any other runs through `/cards/solo` with
   `helper: true` for its own session, and a refusal (pinned with `solo: false`, a connector `call`, helpers off)
   opens the chat at the card. Mail Send goes to `/mail/send` either way.
@@ -718,7 +718,7 @@ offer, and answers that the app can't be used. Siri only learns the bots' names 
   at most 5 people, and there's no way to list everyone. It's refused while Read messages is off, in the tool
   itself, since the hook that guards `imsg` only sees other tools' arguments.
 - This shell can't read `chat.db` or Contacts, on purpose. To check either on the live Mac, ask a bot in
-  Family's Bot Chat for counts and column names only.
+  a test Bot Chat for counts and column names only.
 
 ## Dictation engines
 
@@ -1228,7 +1228,7 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
   made by builds 29 and 30 when it opens. Routines made in the Routines editor still deliver `local`.
 - `bot-chat` doesn't post the output. It hands it to the bot as `[Cronjob "Morning brief" output … Review it,
   act on anything … and summarize]`, and the bot's answer is what reaches the chat and the notification. In
-  the first live run Chief of Staff took it for SysAdmin's work brief and replied "Nothing new in this
+  the first live run a bot took it for another bot's work brief and replied "Nothing new in this
   brief". The plugin's `pre_llm_call` now vetoes that turn with the brief itself (`brief_text`), so it posts
   as written with no model call, and `post_llm_call` still tags it with the routine for `hermit.brief`.
 - Hermes tells every routine it may answer `[SILENT]` to deliver nothing. The prompt forbids that, since a

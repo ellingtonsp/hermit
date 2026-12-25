@@ -86,7 +86,7 @@ refuses those. The API list comes from Hermes and is untested here.
   the persona's first line, and repeats the name at the end (`named_instructions`). It may still say which
   service carries its voice when someone really asks. The name is read from the app's briefing
   (`call_name`), or is the bot's title on the computer. Still answered "ChatGPT" on a GPT-Live call in
-  November 2026. Measured on the Mac the same day: Family's call instructions were about 9,000 characters, with
+  November 2026. Measured on the Mac the same day: a bot's call instructions were about 9,000 characters, with
   the name first and last and its soul, caller memory, work memory and recent chat between, so the bridge sends
   them. On the subscription the context arrives and the
   name doesn't win: two calls from the phone opened by picking up the recent chat ("We were just talking about
@@ -104,7 +104,7 @@ refuses those. The API list comes from Hermes and is untested here.
   out", under a persona the service ranks below its own. Since 0.54.1 the ring's push carries the finished
   reply (`ring_said`, up to 3,500 bytes, inside Apple's 5 KB VoIP limit), and the app hands it over as the
   opening speakable text (`CallSession.opening`), the channel GPT-Live does follow, with word to tell it now
-  and look nothing up. OpenAI's GPT-Live guide limits each piece of text sent during a call to 500 tokens, so a long brief goes in parts of at most 1,400 characters, split between sentences (`CallSession.pieces`). Handed the whole brief at once, the voice took about 13 seconds to say its first word, so since 0.54.2 a short greeting goes first on its own ("Hi, this is Chief of Staff calling with your morning brief."), naming the routine the ring now carries, and the brief follows. The same goes for a call the owner makes: its opening text (`CallSession.answering`) names the bot, says it isn't ChatGPT, gives the exact greeting ("Hi, it's Family.") and carries the end of the chat, up to 1,000 characters, all in one piece so nothing in the background is answered as a turn of its own. Whether that holds the name past the greeting on GPT-Live is still to be measured.
+  and look nothing up. OpenAI's GPT-Live guide limits each piece of text sent during a call to 500 tokens, so a long brief goes in parts of at most 1,400 characters, split between sentences (`CallSession.pieces`). Handed the whole brief at once, the voice took about 13 seconds to say its first word, so since 0.54.2 a short greeting goes first on its own ("Hi, this is a bot calling with your morning brief."), naming the routine the ring now carries, and the brief follows. The same goes for a call the owner makes: its opening text (`CallSession.answering`) names the bot, says it isn't ChatGPT, gives the exact greeting ("Hi, it's Family.") and carries the end of the chat, up to 1,000 characters, all in one piece so nothing in the background is answered as a turn of its own. Whether that holds the name past the greeting on GPT-Live is still to be measured.
 - **Corrections:** new instructions redirect running work instead of starting over.
 - **Stop:** Desktop detects "stop" from the transcript, because the model just goes quiet and never
   delegates it.
@@ -315,7 +315,7 @@ caller's audio made by Hermes's own voice and sent as the app sends it:
 | Step | Time |
 |---|---|
 | Hearing a short sentence | 0.12 to 0.13 s |
-| The model's answer, with Family's real background (12,000 characters) | 0.29 to 0.52 s |
+| The model's answer, with a bot's real background (12,000 characters) | 0.29 to 0.52 s |
 | Speaking it, with the AAC conversion | 0.24 to 0.38 s |
 | A whole turn on the bridge | 0.49 to 0.89 s |
 | The greeting, the first thing the model reads the instructions for | 1.9 s |
@@ -335,7 +335,7 @@ Australia?" itself, which GPT-Live may well do too.
   builds for iOS and Mac Catalyst with no new warnings.
 - Simulator (no microphone, `HERMES_CALL=nomic`): Settings lists the four services, the Mac's three models,
   and Apple's service greyed out with its reason. A call on the Mac's service connected through a bridge on
-  a spare port, and the Mac greeted from Family's real chat. Nobody could hear it or talk back.
+  a spare port, and the Mac greeted from a bot's real chat. Nobody could hear it or talk back.
 - Apple's service has never run. The simulator reports the on-device model available but not
   `SpeechTranscriber`.
 - On the owner's iPhone (2026-11-12, Hermit Dev, the Mac's service with `claude-sonnet-5-5` through Hermes):
