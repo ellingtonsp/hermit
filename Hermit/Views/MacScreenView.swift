@@ -300,7 +300,7 @@ struct MacScreenSettingsView: View {
                 SettingsCard {
                     if let state, state.supported {
                         SettingsRow(title: "Screen Recording", subtitle: "Lets the \(Host.name) send pictures of its screen",
-                                    value: state.capture ? "Allowed" : "Not yet", showsChevron: false)
+                                    value: state.capture ? "Allowed" : state.restart == true ? "Starting" : "Not yet", showsChevron: false)
                         CardDivider()
                         SettingsRow(title: "Accessibility", subtitle: "Lets taps and typing from here reach the \(Host.name)",
                                     value: state.control ? "Allowed" : "Not yet", showsChevron: false)
@@ -322,7 +322,7 @@ struct MacScreenSettingsView: View {
                     }
                 }
                 if let state, state.supported, !(state.capture && state.control) {
-                    Text("On the \(Host.name), open System Settings, Privacy & Security, and turn on the program that runs Hermit's bridge (it shows as python) under Screen & System Audio Recording and under Accessibility. Screen Recording takes effect once the bridge restarts.")
+                    Text("On the \(Host.name), open System Settings, Privacy & Security, and turn on the program that runs Hermit's bridge (it shows as python) under Screen & System Audio Recording and under Accessibility. This page follows along as you do.")
                         .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
                 }
                 SettingsCard {
@@ -340,11 +340,22 @@ struct MacScreenSettingsView: View {
         .foregroundStyle(Theme.primary)
         .background(Theme.surface)
         .toolbar(.hidden, for: .navigationBar)
-        .task { await load() }
+        .task { await follow() }
     }
 
-    private func load() async {
-        do { state = try await store.bridgeAPI?.screenState() } catch { errorText = AppStore.friendly(error) }
+    /// Reads what the computer allows until both are, since the yes is given over there and the bridge
+    /// restarts to pick up Screen Recording. A read that fails while it's away is tried again.
+    private func follow() async {
+        while !Task.isCancelled {
+            do {
+                state = try await store.bridgeAPI?.screenState()
+                errorText = nil
+            } catch {
+                if state == nil { errorText = AppStore.friendly(error) }
+            }
+            if let state, state.ready || !state.supported { return }
+            try? await Task.sleep(for: .seconds(2))
+        }
     }
 
     private func ask() async {

@@ -8506,11 +8506,52 @@ class BotBrowserTests(unittest.TestCase):
             view.next_frame(0)
         view.closed = True
         with mock.patch.object(screen, "libraries", return_value=None):
-            self.assertEqual(screen.status(), {"supported": False, "capture": False, "control": False})
+            self.assertEqual(screen.status(), {"supported": False, "capture": False, "control": False, "restart": False})
             with self.assertRaises(screen.ScreenError):
                 screen.act({"kind": "tap", "x": 0.5, "y": 0.5})
             with self.assertRaises(screen.ScreenError):
                 screen.grab(640)
+
+    def test_recording_allowed_since_the_bridge_started_restarts_a_bridge_launchd_runs(self):
+        screen = bridge.hermit_screen
+        allowed = {"supported": True, "capture": False, "control": True, "restart": True}
+        with mock.patch.object(screen, "status", return_value=allowed), \
+                mock.patch.object(bridge, "integration_on", return_value=True), \
+                mock.patch.object(bridge.threading, "Timer") as timer:
+            # Run by hand: it says so, and stays up.
+            with mock.patch.object(bridge, "under_launchd", return_value=False):
+                self.assertTrue(bridge.screen_state()["restart"])
+            timer.assert_not_called()
+            # Just started: a wrong answer mustn't stop it again and again.
+            with mock.patch.object(bridge, "under_launchd", return_value=True):
+                with mock.patch.object(bridge, "STARTED", time.monotonic()):
+                    bridge.screen_state()
+                timer.assert_not_called()
+                with mock.patch.object(bridge, "STARTED", time.monotonic() - 60):
+                    self.assertTrue(bridge.screen_state()["restart"])
+                timer.assert_called_once()
+                self.assertIs(timer.call_args.args[1], os._exit)
+        with mock.patch.object(screen, "status", return_value={**allowed, "restart": False}), \
+                mock.patch.object(bridge, "integration_on", return_value=True), \
+                mock.patch.object(bridge, "under_launchd", return_value=True), \
+                mock.patch.object(bridge, "STARTED", time.monotonic() - 60), \
+                mock.patch.object(bridge.threading, "Timer") as timer:
+            bridge.screen_state()
+            timer.assert_not_called()
+
+    def test_a_fresh_look_at_recording_is_asked_of_a_new_program_and_kept_a_moment(self):
+        screen = bridge.hermit_screen
+        done = mock.Mock(stdout="1\n")
+        with mock.patch.object(screen, "fresh_seen", (0.0, False)), \
+                mock.patch.object(screen.time, "monotonic", return_value=1000.0), \
+                mock.patch.object(screen.subprocess, "run", return_value=done) as run:
+            self.assertTrue(screen.fresh_capture())
+            self.assertTrue(screen.fresh_capture())
+            run.assert_called_once()
+        with mock.patch.object(screen, "fresh_seen", (0.0, True)), \
+                mock.patch.object(screen.time, "monotonic", return_value=1000.0), \
+                mock.patch.object(screen.subprocess, "run", side_effect=OSError):
+            self.assertFalse(screen.fresh_capture())
 
     def test_nothing_reaches_the_computer_without_its_permission_or_outside_the_list(self):
         screen = bridge.hermit_screen
