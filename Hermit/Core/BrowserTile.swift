@@ -65,6 +65,9 @@ enum BrowserTile {
             + "work in that tab with switch_tab(\"\(tab)\") and do not open another for it.]"
     }
 
+    /// The computer's own screen, which the small picture shows the way it shows a tab.
+    static let macScreen = "mac-screen"
+
     static let pageNotePrefix = "[Bot browser: the user has this page up:"
 
     /// The site in a message's hidden page note, for the small line above it.

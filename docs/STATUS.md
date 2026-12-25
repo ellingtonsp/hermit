@@ -2,7 +2,22 @@
 
 Last updated 2026-12-24. Update this when something is confirmed, breaks, or the plan changes.
 
-## Bot browser: which tab a bot is on (2026-12-25, bridge 0.75.34 unpublished, Hermit Dev only)
+## The computer's screen (2026-12-25, bridge 0.75.35 unpublished, Hermit Dev only)
+
+- A live view of the Mac's own screen, full size with a pointer, zoom and keys, and as the small picture the
+  bot browser uses. See `docs/MAC-SCREEN.md`.
+- **iPhone simulator, this tree's bridge run from a terminal on a spare port:** the screen showed live in the
+  full view, zoom slid the picture to follow the pointer, a one-finger swipe moved the Mac's real pointer
+  (read back from the system), and the shrink button put the screen in the small picture over the inbox.
+- **Unit tests:** the picture's size and place under zoom, a touch placed through it, the bridge's switch and
+  key check, pictures only on change and only while watched, a refusal instead of a picture, and that nothing
+  outside the listed input reaches the Mac.
+- **Not tested:** clicks, typing, scrolling, dragging and the keys menu on a real desktop (only pointer
+  movement was sent, since the Mac under test was in use); the bridge launchd runs, whose macOS permissions
+  are its own and haven't been asked for; the picture coming up for a bot's `computer_use` step; a real
+  phone; a second display; the system's picture in picture with the screen.
+
+## Bot browser: which tab a bot is on (2026-12-25, bridge 0.75.34, Hermit Dev only)
 
 - A message sent with the small picture up tells the bot which page is up, the picture follows the tab a bot's
   own browser session names, and tabs say which bot is on them.

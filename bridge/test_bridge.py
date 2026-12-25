@@ -3152,7 +3152,7 @@ class IntegrationTests(unittest.TestCase):
                 bridge.Handler.do_POST(handler)
             # Calls on the Mac stay on until someone turns them off, so an app that doesn't know them leaves them on.
             self.assertEqual(json.loads(path.read_text()), {"messagesRead": True, "notes": False, "recaps": False, "macCalls": True,
-                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
 
     def test_calls_on_the_mac_are_on_until_turned_off(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -3197,10 +3197,10 @@ class SharedSwitchTests(unittest.TestCase):
     def test_an_app_changes_only_the_switch_it_names(self):
         saved = bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": False, "changed": ["notes"]}, "phone")
         # Calls on the Mac were never written, so they read as on.
-        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         # A sync that names nothing changes nothing, whatever that copy's own switches say.
         bridge.take_integrations({"messagesRead": False, "notes": True, "recaps": False, "macCalls": False, "changed": []}, "mac")
-        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         self.assertFalse(bridge.take_integrations({"macCalls": False, "changed": ["macCalls"]}, "mac")["macCalls"])
         self.assertFalse(bridge.mac_calls_on())
         self.assertTrue(bridge.take_integrations({"macCalls": True, "changed": ["macCalls"]}, "mac")["macCalls"])
@@ -3211,11 +3211,11 @@ class SharedSwitchTests(unittest.TestCase):
         for _ in range(3):
             bridge.take_integrations(dict(off), "old phone")
         self.assertEqual(bridge.integrations_view(), {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True,
-                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         # Its owner then switches Notes off there, and that is a change.
         bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": True}, "old mac")
         saved = bridge.take_integrations({"messagesRead": False, "notes": True}, "old phone")
-        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         saved = bridge.take_integrations({"messagesRead": True, "notes": True}, "old phone")
         self.assertEqual(saved["messagesRead"], True)
         self.assertEqual(bridge.take_integrations({"messagesRead": True, "notes": False}, "old phone")["notes"], False)
@@ -8449,6 +8449,97 @@ class BotBrowserTests(unittest.TestCase):
                 mock.patch.object(bridge, "browser_openers", return_value={}):
             bridge.browser_tabs()
             self.assertEqual(bridge.browser_owners, {})
+
+    def test_the_screen_takes_its_switch_and_a_devices_own_key(self):
+        with mock.patch.object(bridge, "browser_allowed", return_value=False), \
+                mock.patch.object(bridge, "integration_on", return_value=True):
+            self.assertIn("own key", bridge.screen_refusal("Bearer x"))
+        with mock.patch.object(bridge, "browser_allowed", return_value=True):
+            with mock.patch.object(bridge, "integration_on", return_value=False):
+                self.assertIn("Turn on Computer screen", bridge.screen_refusal("Bearer x"))
+            with mock.patch.object(bridge, "integration_on", return_value=True):
+                self.assertIsNone(bridge.screen_refusal("Bearer x"))
+        # Off until turned on, and an app that doesn't know the switch leaves it as it was.
+        self.assertIn("macScreen", bridge.KEPT_INTEGRATIONS)
+        self.assertNotIn("macScreen", bridge.ON_UNLESS_OFF)
+
+    def test_a_screen_picture_fits_its_limit_and_a_touch_lands_on_the_display(self):
+        screen = bridge.hermit_screen
+        self.assertEqual(screen.scaled(3840, 2160, 1920), (1920, 1080))
+        self.assertEqual(screen.scaled(1280, 800, 1920), (1280, 800))
+        self.assertEqual(screen.scaled(1080, 1920, 640), (360, 640))
+        bounds = (0.0, 0.0, 1920.0, 1080.0)
+        self.assertEqual(screen.place(0, 0, bounds), (0.0, 0.0))
+        self.assertEqual(screen.place(1, 1, bounds), (1919.0, 1079.0))
+        # Off the picture is held to its edge, and a second display's own corner is kept.
+        self.assertEqual(screen.place(-3, 7, (100.0, -50.0, 1000.0, 500.0)), (100.0, 449.0))
+
+    def test_the_screen_is_pictured_only_when_it_changes_and_only_while_watched(self):
+        screen = bridge.hermit_screen
+        shots = iter([(b"one", 1, (8, 6)), (None, 1, (8, 6)), (b"two", 2, (8, 6))])
+        asked = []
+
+        def grab(limit, last):
+            asked.append((limit, last))
+            return next(shots, (None, 2, (8, 6)))
+        with mock.patch.object(screen, "FRAME_WAIT", 1.0):
+            view = screen.ScreenView(640, grab=grab, pause=0.01)
+            seq, frame, size = view.next_frame(0)
+            self.assertEqual((seq, frame, size), (1, b"one", (8, 6)))
+            seq, frame, _ = view.next_frame(1)
+            self.assertEqual((seq, frame), (2, b"two"))
+            # Still: the wait ends with nothing newer.
+            with mock.patch.object(screen, "FRAME_WAIT", 0.1):
+                self.assertEqual(view.next_frame(2)[0], 2)
+            self.assertEqual(asked[1], (640, 1))
+            with mock.patch.object(screen, "IDLE", 0):
+                time.sleep(0.1)
+            self.assertTrue(view.closed)
+
+    def test_a_refused_screen_says_why_instead_of_showing_a_picture(self):
+        screen = bridge.hermit_screen
+
+        def grab(limit, last):
+            raise screen.ScreenError("The computer hasn't allowed screen recording yet")
+        view = screen.ScreenView(640, grab=grab, pause=0.01)
+        with self.assertRaisesRegex(screen.ScreenError, "screen recording"):
+            view.next_frame(0)
+        view.closed = True
+        with mock.patch.object(screen, "libraries", return_value=None):
+            self.assertEqual(screen.status(), {"supported": False, "capture": False, "control": False})
+            with self.assertRaises(screen.ScreenError):
+                screen.act({"kind": "tap", "x": 0.5, "y": 0.5})
+            with self.assertRaises(screen.ScreenError):
+                screen.grab(640)
+
+    def test_nothing_reaches_the_computer_without_its_permission_or_outside_the_list(self):
+        screen = bridge.hermit_screen
+        cg, cf, ax = mock.Mock(), mock.Mock(), mock.Mock()
+        cg.CGDisplayBounds.return_value = screen.CGRect(screen.CGPoint(0, 0), screen.CGSize(1920, 1080))
+        with mock.patch.object(screen, "libraries", return_value=(cg, cf, mock.Mock(), ax)):
+            ax.AXIsProcessTrusted.return_value = False
+            with self.assertRaisesRegex(screen.ScreenError, "control"):
+                screen.act({"kind": "tap", "x": 0.5, "y": 0.5})
+            cg.CGEventPost.assert_not_called()
+            ax.AXIsProcessTrusted.return_value = True
+            for refused in ({"kind": "run", "command": "x"}, {"kind": "key", "key": "F13"}, {}):
+                with self.assertRaises(screen.ScreenError):
+                    screen.act(refused)
+            cg.CGEventPost.assert_not_called()
+            screen.act({"kind": "tap", "x": 0.5, "y": 0.5, "clicks": 2})
+            kinds = [call.args[1] for call in cg.CGEventCreateMouseEvent.call_args_list]
+            self.assertEqual(kinds, [screen.MOVED, screen.LEFT_DOWN, screen.LEFT_UP])
+            at = cg.CGEventCreateMouseEvent.call_args_list[1].args[2]
+            self.assertEqual((at.x, at.y), (959.5, 539.5))
+            self.assertEqual(cg.CGEventPost.call_count, 3)
+            cg.reset_mock()
+            screen.act({"kind": "key", "key": "c", "modifiers": ["command", "nonsense"]})
+            self.assertEqual(cg.CGEventCreateKeyboardEvent.call_args_list[0].args[1:], (8, True))
+            self.assertEqual(cg.CGEventSetFlags.call_args.args[1], 1 << 20)
+            cg.reset_mock()
+            # A finger's travel down the picture turns the wheel the other way, as a trackpad does.
+            screen.act({"kind": "scroll", "x": 0.5, "y": 0.5, "dy": 40})
+            self.assertEqual(cg.CGEventCreateScrollWheelEvent2.call_args.args[3], -40)
 
     def test_only_bots_set_to_the_bot_browser_are_named(self):
         with tempfile.TemporaryDirectory() as folder:

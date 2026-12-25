@@ -101,7 +101,7 @@ extension HermesAPI {
         _ = try await browserPost("/browser/input", body)
     }
 
-    private func browserPost(_ path: String, _ fields: [String: any Sendable]) async throws -> Data {
+    fileprivate func browserPost(_ path: String, _ fields: [String: any Sendable]) async throws -> Data {
         var request = try bridgeRequest(path)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -109,3 +109,47 @@ extension HermesAPI {
         return try await send(request)
     }
 }
+
+/// What the computer says about showing its own screen: the switch, and macOS's two permissions for it.
+struct ScreenState: Decodable, Sendable, Equatable {
+    var on: Bool
+    /// False on a computer that can't show its screen, such as a Linux server.
+    var supported: Bool
+    /// Screen Recording, for the pictures.
+    var capture: Bool
+    /// Accessibility, for the pointer and the keys.
+    var control: Bool
+}
+
+/// The computer's own screen, pictured the way a tab of the bot browser is. See docs/MAC-SCREEN.md.
+extension HermesAPI {
+    func screenState() async throws -> ScreenState {
+        try JSONDecoder().decode(ScreenState.self, from: await send(bridgeRequest("/screen")))
+    }
+
+    /// Has macOS ask, on the computer's own screen, for whichever permission is missing.
+    func screenAsk() async throws -> ScreenState {
+        try JSONDecoder().decode(ScreenState.self, from: await browserPost("/screen/ask", [:]))
+    }
+
+    /// Waits up to five seconds for a picture newer than `after`, no longer than `size` pixels on a side.
+    func screenFrame(after: Int, size: Int) async throws -> BrowserFrame? {
+        var request = try bridgeRequest("/screen/frame?after=\(after)&size=\(size)")
+        request.timeoutInterval = 15
+        let (data, response) = try await ServerTransport.session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { return nil }
+        if http.statusCode == 204 { return nil }
+        guard http.statusCode == 200 else {
+            let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            throw APIError(status: http.statusCode, message: message ?? "The computer's screen didn't answer")
+        }
+        let seq = Int(http.value(forHTTPHeaderField: "X-Frame-Seq") ?? "") ?? after
+        let parts = (http.value(forHTTPHeaderField: "X-Frame-Size") ?? "").split(separator: "x").compactMap { Double($0) }
+        return BrowserFrame(seq: seq, jpeg: data, size: parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : .zero)
+    }
+
+    func screenInput(_ fields: [String: any Sendable]) async throws {
+        _ = try await browserPost("/screen/input", fields)
+    }
+}
+
