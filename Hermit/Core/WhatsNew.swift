@@ -250,6 +250,10 @@ enum WhatsNew {
                  text: "A card for next month sits under Upcoming until that morning. Tap the clock on any card to pick another day."),
         ]),
         Release(build: 53, items: [
+            Item(symbol: "globe", tint: .blue, title: "A browser your bots share",
+                 text: "Watch a bot's page live, step in for a sign-in or a captcha, and keep it as a small picture while you chat. Turn on Bot browser in Settings, under Integrations."),
+            Item(symbol: "display", tint: .teal, title: "Your Mac's screen",
+                 text: "See and use the Mac that runs Hermes, full size or in a corner while a bot works on it. Turn on Computer screen in Settings, and allow it on the Mac."),
             Item(symbol: "arrow.forward.circle.fill", tint: .indigo, title: "A next step for every project",
                  text: "Each project's page opens with what to do next, even if that's to archive it. One tap does it, or pick another way."),
         ]),

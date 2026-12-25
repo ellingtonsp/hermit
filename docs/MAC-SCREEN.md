@@ -2,7 +2,7 @@
 
 A live view of the Mac that runs Hermes: its own screen, watched and used from the app. It's for the moments
 a bot is using the computer itself (Hermes's `computer_use`), or something on the desktop needs a person: a
-dialog, a login, an app that has stopped. A preview, only in Hermit Dev, off until **Settings → Integrations →
+dialog, a login, an app that has stopped. A preview, off until **Settings → Integrations →
 Computer screen** is turned on.
 
 The **Remote desktop** setting is a different thing: it opens a VNC address in a viewer app you already have.
@@ -63,5 +63,5 @@ rather than coming with the bot browser.
 ## Testing
 
 `HERMES_SCREEN=mac-screen` opens the full view and `HERMES_SCREEN=mac-pip` the small picture, both without the
-switch on or a Hermit Dev build. A bridge run from a terminal has that terminal's permissions, not the ones
+switch on. A bridge run from a terminal has that terminal's permissions, not the ones
 launchd's copy has, so it says nothing about what the installed bridge is allowed.

@@ -4,7 +4,7 @@ import UIKit
 /// A tab of the bot browser, live, for when a bot needs you: a captcha, a sign-in, a look before it acts.
 /// Two ways to use it: Touch, where a tap clicks where you tap and a swipe scrolls, and Trackpad, where a finger
 /// moves a cursor, a tap clicks under it and two fingers scroll. In both, touching and holding then moving
-/// drags, for sliders. A spike, only in Hermit Dev: see docs/BOT-BROWSER.md.
+/// drags, for sliders. A preview: see docs/BOT-BROWSER.md.
 struct BotBrowserView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -630,7 +630,7 @@ struct BotBrowserButton: View {
     @State private var open = false
 
     var body: some View {
-        if on, AppIdentity.isDev, !store.isDemo {
+        if on, !store.isDemo {
             GlassCircleButton(systemName: "globe", label: "Bot browser") {
                 Haptics.tap()
                 open = true

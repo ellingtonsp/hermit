@@ -2,7 +2,12 @@
 
 Last updated 2026-12-24. Update this when something is confirmed, breaks, or the plan changes.
 
-## The computer's screen (2026-12-25, bridge 0.75.35 unpublished, Hermit Dev only)
+## Bot browser and the computer's screen leave Hermit Dev (2026-12-25, build 53)
+
+- Both show in the real app from build 53, each still off until turned on in Settings → Integrations. Until
+  now they were tried only in Hermit Dev and the simulator. Not tested in a release build or the Mac app.
+
+## The computer's screen (2026-12-25, bridge 0.75.35)
 
 - A live view of the Mac's own screen, full size with a pointer, zoom and keys, and as the small picture the
   bot browser uses. See `docs/MAC-SCREEN.md`.
