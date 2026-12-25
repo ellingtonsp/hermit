@@ -7,6 +7,18 @@ Last updated 2026-12-24. Update this when something is confirmed, breaks, or the
 - Both show in the real app from build 53, each still off until turned on in Settings → Integrations. Until
   now they were tried only in Hermit Dev and the simulator. Not tested in a release build or the Mac app.
 
+## Screen permission picked up without a manual restart (2026-12-25, bridge 0.75.36)
+
+- Screen Recording allowed while the bridge runs used to show as "Not yet" until someone restarted the bridge.
+  Now the bridge asks a new program whether it's allowed, restarts itself when launchd runs it, and Screen
+  permissions in the app follows along until both show as allowed.
+- **Seen on a real Mac and phone, before the fix:** allowing it left the page at "Not yet"; a bridge restart
+  by hand was needed.
+- **Unit tests:** the restart happens only under launchd, only for a permission allowed since start, and not
+  in the bridge's first half minute; the fresh look is asked once and kept a moment.
+- **Not tested:** the restart itself on a real Mac, which needs the permission taken away and given again;
+  the app's page following along.
+
 ## The computer's screen (2026-12-25, bridge 0.75.35)
 
 - A live view of the Mac's own screen, full size with a pointer, zoom and keys, and as the small picture the

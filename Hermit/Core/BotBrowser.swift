@@ -119,6 +119,11 @@ struct ScreenState: Decodable, Sendable, Equatable {
     var capture: Bool
     /// Accessibility, for the pointer and the keys.
     var control: Bool
+    /// Screen Recording was allowed after the bridge started, which only a bridge started since then can use.
+    /// One kept running by the system restarts by itself. Nil from a bridge too old to say.
+    var restart: Bool?
+
+    var ready: Bool { capture && control }
 }
 
 /// The computer's own screen, pictured the way a tab of the bot browser is. See docs/MAC-SCREEN.md.

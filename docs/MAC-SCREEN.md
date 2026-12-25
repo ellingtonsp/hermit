@@ -55,8 +55,10 @@ rather than coming with the bot browser.
 - The main display only.
 - A Mac only. On Linux the bridge says it can't, and the setting doesn't show.
 - A drag is sent when the finger lifts, not as it moves.
-- Screen Recording is read once when the bridge starts, so granting it takes a bridge restart. macOS may ask
-  again from time to time.
+- macOS tells a running program only the Screen Recording answer from when it started. So the bridge asks a
+  new program of its own, and when that one is allowed and it isn't, a bridge launchd runs stops and comes
+  back with the permission; Screen permissions follows along and shows "Starting" meanwhile. A bridge run by
+  hand stays up and needs restarting by hand. macOS may ask again from time to time.
 - A sleeping display is woken when the view opens. A Mac at its login window shows that window, and typing
   the password there works like any other typing.
 
