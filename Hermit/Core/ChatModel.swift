@@ -1803,7 +1803,7 @@ final class ChatModel {
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             if line == finalDraftMarker || line == alreadySentMarker || line == messageSentMarker || line == browserEnteredMarker || line == browserDoneMarker || line == browserCouldNotMarker || line == inviteSentMarker
                 || line.hasPrefix(cardAnswerPrefix) || line.hasPrefix("[Card decision:") || line.hasPrefix(cardCallPrefix) { break }
-            if line.hasPrefix(replyPrefix) { continue }
+            if line.hasPrefix(replyPrefix) || line.hasPrefix(BrowserTile.pageNotePrefix) { continue }
             if let match = line.firstMatch(of: /^\[Attached: (.+) \| (.+)\]$/) {
                 files.append(SentFile(name: String(match.1), path: String(match.2)))
             } else if line != attachmentIntro {
@@ -1820,7 +1820,7 @@ final class ChatModel {
         let parts = split(text)
         var lines: [ChatLine] = []
         if !parts.files.isEmpty { lines.append(ChatLine(id: "\(id)-files", kind: .attachments(parts.files))) }
-        if !parts.text.isEmpty, let title = answeredCardTitle(text) ?? repliedQuote(text) {
+        if !parts.text.isEmpty, let title = answeredCardTitle(text) ?? repliedQuote(text) ?? BrowserTile.notedSite(text) {
             lines.append(ChatLine(id: "\(id)-answered", kind: .answered(title)))
         }
         if !parts.text.isEmpty { lines.append(ChatLine(id: id, kind: .user(parts.text))) }

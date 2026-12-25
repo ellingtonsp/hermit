@@ -55,6 +55,36 @@ struct BrowserTileTests {
         #expect(BrowserTile.pick(tabs: before, before: before, hint: nil) == nil)
     }
 
+    @Test func theTabABotsOwnSessionNamedComesFirst() {
+        var theirs = tab("b", "https://shop.example.com/cart")
+        theirs.bot = "sales"
+        let tabs = [tab("a", "https://mail.example.com/inbox"), theirs, tab("c", "https://news.example.com/")]
+        #expect(BrowserTile.pick(tabs: tabs, before: [], hint: "https://news.example.com/", bot: "sales") == "b")
+        // Another bot's tab says nothing about this one.
+        #expect(BrowserTile.pick(tabs: tabs, before: [], hint: "https://news.example.com/", bot: "ops") == "c")
+    }
+
+    @Test func aPageUpByHandGoesWithTheMessageAndStaysOutOfTheChat() throws {
+        let note = try #require(BrowserTile.pageNote(tab: "9AA520A6C9BCE92E139EF88F0BA5858F", url: "https://shop.example.com/cart?id=4"))
+        #expect(note.contains("https://shop.example.com/cart?id=4 in tab 9AA520A6C9BCE92E139EF88F0BA5858F"))
+        #expect(note.contains(#"switch_tab("9AA520A6C9BCE92E139EF88F0BA5858F")"#))
+        let sent = "Add two more of these\n\n" + note
+        #expect(ChatModel.split(sent).text == "Add two more of these")
+        #expect(BrowserTile.notedSite(sent) == "On shop.example.com")
+        #expect(BrowserTile.notedSite("Add two more of these") == nil)
+    }
+
+    @Test func onlyAWebPageAndARealTabAreNoted() {
+        #expect(BrowserTile.pageNote(tab: "9AA520A6C9BC", url: "chrome://settings") == nil)
+        #expect(BrowserTile.pageNote(tab: "9AA520A6C9BC", url: "about:blank") == nil)
+        #expect(BrowserTile.pageNote(tab: "x\") or", url: "https://example.com") == nil)
+        // An address can't close the note or start a line of its own.
+        let note = BrowserTile.pageNote(tab: "9AA520A6C9BC", url: "https://example.com/a]%0A[b") ?? ""
+        #expect(!note.dropFirst().dropLast().contains("]"))
+        #expect(note.split(separator: "\n").count == 1)
+        #expect((BrowserTile.pageNote(tab: "9AA520A6C9BC", url: "https://example.com/" + String(repeating: "a", count: 900)) ?? "").count < 520)
+    }
+
     @Test func theLabelIsThePagesSite() {
         #expect(BrowserTile.label(for: "https://www.example.com/a/b?c") == "example.com")
         #expect(BrowserTile.label(for: "https://mail.example.com") == "mail.example.com")

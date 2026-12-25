@@ -252,10 +252,11 @@ It's for watching: a tap opens the live view, which is where a page is used.
 - **Only bots on the bot browser.** `/browser/tabs` also returns `bots`: the profiles whose `browser.cdp_url`
   is the bot browser's port (bridge 0.75.33). A bot with a Chrome of its own never brings the picture up, since
   its page isn't in these tabs. An older bridge sends no list, so nothing shows by itself; shrinking still works.
-- **Which tab.** Nothing ties a tab to a bot, so `BrowserTile.pick` reads the step: the tab on the address the
-  step named, else a tab that's new since the step began, else one whose address moved, looked for over three
-  seconds, else the first tab. With two bots browsing at once it can pick the other's page. After that it
-  stays on its tab, follows a tab opened from it, and closes when the tab does.
+- **Which tab.** The bot's own browser session says (see "Which bot is on which tab" below), and the picture
+  goes where it goes. Before a bot's first word, or with a bridge older than 0.75.34, `BrowserTile.pick` reads
+  the step: the tab on the address it named, else a tab that's new since the step began, else one whose
+  address moved, looked for over three seconds, else the first tab. It also follows a tab opened from the one
+  shown, and closes when the tab does.
 - **It doesn't resize the page.** The live view lays a page out at the phone's size; the small picture never
   does, so a bot keeps the size it's working at and the picture shows what the bot sees.
 - **A window of its own.** The picture is UIKit in a second window over the app's (`BrowserTileWindow`), so it
@@ -277,3 +278,33 @@ It's for watching: a tap opens the live view, which is where a page is used.
   right), so the site sits on a dark pill. In the Mac app `isPictureInPicturePossible` never turns true for a
   picture made of frames, so the Mac has the small picture only. The iPhone simulator has no picture in
   picture at all; the iPad simulator does.
+
+## Which bot is on which tab
+
+A bot's browser session stays on one tab between steps, and that tab needn't be the one in front. Asked to
+"look at the page", a bot once worked in a tab the owner couldn't see, while the owner watched another. Two
+things fix it, and neither asks the owner to describe a tab.
+
+- **The bot is told which page you have up.** A message sent while the small picture is up by your own hand
+  carries a hidden line with that page's address and tab, and says to work in that tab
+  (`BrowserTile.pageNote`, added in `ChatView`'s send). The chat shows a small "On example.com" above the
+  message. Only the address and the tab id go: a page's title is the page's own words, and would be a way to
+  put text in front of a bot. Not sent for a picture that came up by itself (that's the bot's tab already),
+  to a bot that isn't on the bot browser, or with **Tell a bot which page you have up** off.
+- **The bridge knows the tab a bot is on.** Hermes's browser tool runs a bot's steps through a session that
+  can say its current tab. After each `browser_exec` on the bot browser, the plugin's `post_tool_call` asks
+  it, with one line of the tool's own code on the route the step just took, and sends the bridge
+  `browser_tab` with the bot and the tab. It runs on a thread of its own, so a turn never waits, and a failure
+  says nothing. The bridge keeps one tab per session (`browser_owners`) and forgets a tab when it closes.
+- **`/browser/tabs` says so.** Each tab has `bot` when a session has named it, and `held` when the tool's own
+  mark is on it (Hermes puts a horse at the start of a held tab's title; the bridge takes it off the title).
+  The app's tab menu names the bot beside each site, or "a bot" when only the mark is known.
+- **The picture follows the bot.** While it's up for a bot, by itself or after a message that named its page,
+  the tabs are read every 1.5 seconds and the picture moves to the tab that bot's session names, with the
+  bot's face beside the site. A picture put up by hand follows only until that bot's turn ends.
+- **Watching still brings the tab forward.** Chrome draws only the front tab, so a picture of a tab left
+  behind would stand still. Following the bot's tab is what stops the picture and the bot wanting different
+  tabs in front.
+- **With the keyboard up** the picture waits in the top corner of its side: at the bottom it sat on the
+  composer, whose height changes as you type.
+

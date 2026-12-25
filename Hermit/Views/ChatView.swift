@@ -909,6 +909,13 @@ struct ChatView: View {
             text += note
             withAnimation(.snappy) { replyingTo = nil }
         }
+        // A page up in the bot browser by your own hand goes along, so "this page" needs no describing.
+        if !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty),
+           let page = BrowserPiP.shared.pageNote(for: chat.bot.profile) {
+            note += "\n\n" + page
+            text += "\n\n" + page
+            BrowserPiP.shared.noted(for: chat.bot.profile)
+        }
         var tidied: TidyLater?
         if let tidy {
             let after = note

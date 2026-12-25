@@ -8,6 +8,10 @@ struct BrowserTab: Decodable, Identifiable, Equatable, Sendable {
     let url: String
     /// The tab that opened this one, for a pop-up or a link that opens a new tab.
     var opener: String?
+    /// The bot whose browser session is on this tab, as that session last said.
+    var bot: String?
+    /// Some bot's session holds this tab, whichever bot it is.
+    var held: Bool?
 }
 
 struct BrowserFrame: Sendable {
