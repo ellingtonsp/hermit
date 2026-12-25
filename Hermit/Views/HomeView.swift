@@ -244,6 +244,7 @@ struct HomeView: View {
             if env["HERMES_SCREEN"] == "projects" { go(.projects) }
             if env["HERMES_SCREEN"] == "places" { showPlaces = true }
             if env["HERMES_SCREEN"] == "browser" { showBrowser = true }
+            if env["HERMES_SCREEN"] == "browser-pip" { BrowserPiP.shared.showFirstTab() }
             if env["HERMES_SCREEN"] == "watch-guide" { showWatchGuide = true }
             if env["HERMES_SCREEN"] == "morning-brief" { showBrief = true }
             if env["HERMES_SCREEN"] == "tidings" { go(.tidings) }

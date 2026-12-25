@@ -231,3 +231,42 @@ Known gaps:
   while signed in could worry Google, so it's left alone for now.
 - No handover or approvals yet. Only some bots use this browser (DevOps, December 2026); the others keep a
   Chrome of their own, which Hermit can't show.
+
+## Picture in picture
+
+The live view shrinks to a small picture of the page that floats over the app, and over the phone's other apps.
+It's for watching: a tap opens the live view, which is where a page is used.
+
+- **Two ways it shows.** The live view's shrink button (beside the title), and by itself beside a chat while
+  that chat's bot is on a page: a `browser_` step in an open chat brings it up, and it goes four seconds after
+  the bot's turn ends. Closed by hand, it stays down until that turn is over. Settings → Integrations has
+  **Show a bot's page as it browses** and **Keep the picture up outside Hermit**, both on unless turned off,
+  and both read where the work happens (`BrowserPiP.botBrowsing`, `BrowserVideo.wanted`).
+- **Only bots on the bot browser.** `/browser/tabs` also returns `bots`: the profiles whose `browser.cdp_url`
+  is the bot browser's port (bridge 0.75.33). A bot with a Chrome of its own never brings the picture up, since
+  its page isn't in these tabs. An older bridge sends no list, so nothing shows by itself; shrinking still works.
+- **Which tab.** Nothing ties a tab to a bot, so `BrowserTile.pick` reads the step: the tab on the address the
+  step named, else a tab that's new since the step began, else one whose address moved, looked for over three
+  seconds, else the first tab. With two bots browsing at once it can pick the other's page. After that it
+  stays on its tab, follows a tab opened from it, and closes when the tab does.
+- **It doesn't resize the page.** The live view lays a page out at the phone's size; the small picture never
+  does, so a bot keeps the size it's working at and the picture shows what the bot sees.
+- **A window of its own.** The picture is UIKit in a second window over the app's (`BrowserTileWindow`), so it
+  stays up over sheets and full-screen covers, and lets every touch that isn't on it through. The picture is a
+  plain view moved by a pan: SwiftUI in a pass-through window can't tell a touch on its content from one beside
+  it. Let go, it settles in the corner a flick would carry it to (`BrowserTile.corner`), kept for next time,
+  and it moves up for the keyboard. The live view it opens is presented from that window, which takes the
+  keyboard while it's up and gives it back after. The window copies the app's Appearance setting, and hides
+  while the app is locked or covered for the app switcher (`BrowserPiP.covered`, set in `HermitApp`).
+- **Outside the app** it's the system's picture in picture, made from the same frames: each JPEG is drawn into
+  a pixel buffer and queued on an `AVSampleBufferDisplayLayer` under the picture (`BrowserVideo`). Leaving
+  Hermit carries it out by itself, and the picture's own button does it by hand. With the app lock on only the
+  button does, since a locked app shows nothing of a page until it's opened. The system gives it no touches.
+  Its ✕ closes the small picture too; its button to return brings the small picture back.
+- **Sound.** iOS floats a picture only for an app set to play, so while the picture is up the audio session is
+  `.playback` mixed with others (music elsewhere carries on), left alone when a call or a recap already has
+  the sound, and put back when the picture closes.
+- **Traps.** A `CAGradientLayer` from clear to black under the caption drew as white on iOS 26 (red drew
+  right), so the site sits on a dark pill. In the Mac app `isPictureInPicturePossible` never turns true for a
+  picture made of frames, so the Mac has the small picture only. The iPhone simulator has no picture in
+  picture at all; the iPad simulator does.

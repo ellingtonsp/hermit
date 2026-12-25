@@ -2,6 +2,25 @@
 
 Last updated 2026-12-24. Update this when something is confirmed, breaks, or the plan changes.
 
+## Bot browser, picture in picture (2026-12-25, bridge 0.75.33 unpublished, Hermit Dev only)
+
+- The live view shrinks to a small picture that floats over the app, and it comes up by itself beside a chat
+  while that chat's bot is on a page. Outside the app it carries on as the system's picture in picture.
+- **iPhone simulator, this tree's bridge on a spare port, the live bot browser:** the picture over the inbox,
+  a sheet and a chat; dragged to another corner and kept there; touches beside it reaching the chat list; a
+  tap opening the live view, typing into its field, the shrink button and ✕. With `HERMES_BROWSER_PIP=1`, a
+  real bot asked to open two pages (told to contact no one): the picture came up as it began, showed its
+  page, and left about four seconds after the reply.
+- **iPad simulator:** the system's picture in picture started from the picture's button path and by itself on
+  going to the Home Screen, and showed the page there.
+- **Unit tests:** the picture's size, corners and flick, and which tab is picked. Bridge: which bots are named.
+- **Not tested:** anything on a real phone, so the system's picture in picture on an iPhone, sound while it's
+  up (music carrying on, a call starting), and whether the floating picture keeps updating over other apps;
+  its return button; the app lock hiding it; two bots browsing at once; VoiceOver; the Mac app's small
+  picture beyond launching it (it showed; nothing could be clicked).
+- **Not live until published:** the bots list is in bridge 0.75.33. Until then the picture never comes up by
+  itself; shrinking the live view works with the bridge as it is.
+
 ## A next step for every project (2026-12-24, bridge 0.75.32)
 
 - A project's page leads with one thing to do next, a button that does it, and other ways to go, down to archiving it.

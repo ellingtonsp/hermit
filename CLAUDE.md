@@ -130,7 +130,10 @@ live until a publish and a bridge update. To try a bridge change first, run this
 at scratch files before testing Tidings. For invitations, replace its `run_gog` and `calendar_accounts` too.
 `HERMES_SCREEN=tidings` opens the feed and `tidings-settings` its settings (others: `projects`, `watching`,
 `places`, `watch-guide`, `morning-brief`, `report`, `card-designs`, `settings`, `hub`, `waiting`, `profile`,
-`routines`, `create`, `models`, `voices`, `terminal`). `HERMES_TERMINAL=1` shows the terminal button without a
+`routines`, `create`, `models`, `voices`, `terminal`). `HERMES_SCREEN=browser-pip` floats the bot
+browser's first tab as its small picture and `HERMES_BROWSER_PIP=1` lets a bot's browsing bring it up, both without
+Bot browser on or a Hermit Dev build; `HERMES_BROWSER_PIP=out` also sends it to the system's picture in picture.
+`HERMES_TERMINAL=1` shows the terminal button without a
 device key; the bridge still needs one, so a test bridge has to swap `terminal_allowed` and point
 `INTEGRATIONS` and `TERMINAL_HOSTS` at scratch files. `HERMES_DEVICE_KEY=hd_test` makes a debug build act as if
 paired with its own key, for a test bridge whose `device_for` knows it (Watching, Health and Places need one).
@@ -151,7 +154,7 @@ Card designs (kinds) live in each bot's `hermit/cards/` and in `~/.hermes/hermit
 a card button's `call` runs inside the bot's own turn through the plugin's `pre_llm_call`. A bot deep in a long
 session can hold a stale description of `hermes_card`; the phone guidance tells it to look the tool up again.
 
-Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.32). Run `scripts/fetch-webrtc.sh`
+Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.33). Run `scripts/fetch-webrtc.sh`
 once on a fresh clone, since `Vendor/` is gitignored and Xcode's package resolver hung on WebRTC.
 
 ## Connection facts
