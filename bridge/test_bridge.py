@@ -8422,6 +8422,34 @@ class BotBrowserTests(unittest.TestCase):
                 mock.patch.object(bridge, "browser_openers", return_value={"b": "a"}):
             self.assertEqual([t.get("opener") for t in bridge.browser_tabs()], [None, "a"])
 
+    def test_a_tab_names_the_bot_on_it_and_loses_the_tools_mark(self):
+        pages = [{"id": "AAAAAAAA1", "type": "page", "title": "\U0001F434 Shop", "url": "https://x.example/"},
+                 {"id": "BBBBBBBB2", "type": "page", "title": "Mail", "url": "https://y.example/"},
+                 {"id": "CCCCCCCC3", "type": "page", "title": "News", "url": "https://z.example/"}]
+        with mock.patch.object(bridge, "browser_json", return_value=pages), \
+                mock.patch.object(bridge, "browser_openers", return_value={}), \
+                mock.patch.dict(bridge.browser_owners, {}, clear=True):
+            bridge.note_browser_tab({"session": "s1", "profile": "sales", "tab": "BBBBBBBB2"})
+            tabs = {tab["id"]: tab for tab in bridge.browser_tabs()}
+            self.assertEqual(tabs["AAAAAAAA1"]["title"], "Shop")
+            self.assertTrue(tabs["AAAAAAAA1"]["held"])
+            self.assertNotIn("bot", tabs["AAAAAAAA1"])
+            self.assertEqual((tabs["BBBBBBBB2"]["bot"], tabs["BBBBBBBB2"]["held"]), ("sales", True))
+            self.assertNotIn("held", tabs["CCCCCCCC3"])
+            # The same session moves to another tab: it's on one at a time.
+            bridge.note_browser_tab({"session": "s1", "profile": "sales", "tab": "CCCCCCCC3"})
+            tabs = {tab["id"]: tab for tab in bridge.browser_tabs()}
+            self.assertNotIn("bot", tabs["BBBBBBBB2"])
+            self.assertEqual(tabs["CCCCCCCC3"]["bot"], "sales")
+            # Nonsense is dropped, and a closed tab is forgotten.
+            bridge.note_browser_tab({"session": "s2", "profile": "../x", "tab": "AAAAAAAA1"})
+            bridge.note_browser_tab({"session": "s2", "profile": "ops", "tab": "x y"})
+            self.assertNotIn("bot", {tab["id"]: tab for tab in bridge.browser_tabs()}["AAAAAAAA1"])
+        with mock.patch.object(bridge, "browser_json", return_value=pages[:1]), \
+                mock.patch.object(bridge, "browser_openers", return_value={}):
+            bridge.browser_tabs()
+            self.assertEqual(bridge.browser_owners, {})
+
     def test_only_bots_set_to_the_bot_browser_are_named(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)

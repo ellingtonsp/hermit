@@ -13,12 +13,19 @@ final class BrowserPiP {
     static let autoKey = "botBrowser.autoTile"
     /// Stays up over other apps when Hermit is left. On unless turned off.
     static let outsideKey = "botBrowser.systemPiP"
+    /// A message sent while a page is up by hand tells the bot which page. On unless turned off.
+    static let shareKey = "botBrowser.sharePage"
 
     static func isOn(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 
     private(set) var tab: String?
     /// The bot the picture came up for by itself, which closes it again when that bot is done.
     private(set) var watching: String?
+    /// The bot a picture put up by hand follows for one turn, after a message that named its page.
+    private(set) var following: String?
+    private var shown: BrowserTab?
+    /// The bots on the bot browser, as the bridge last said.
+    private var bots: [String] = []
     private var stream: Task<Void, Never>?
     private var finding: Task<Void, Never>?
     private var closing: Task<Void, Never>?
@@ -38,12 +45,15 @@ final class BrowserPiP {
     // MARK: Showing
 
     /// Shows this tab's picture. `watching` names the bot it came up for, when it came up by itself.
-    func show(tab: String, watching bot: String? = nil) {
+    func show(tab: String, watching bot: String? = nil, following followed: String? = nil) {
         guard available else { return }
-        closing?.cancel()
+        // Moving with the same bot to its next tab keeps the goodbye that's already counting down.
+        if bot == nil || bot != watching { closing?.cancel() }
         finding?.cancel()
+        if tab != self.tab { shown = nil }
         self.tab = tab
         watching = bot
+        following = followed
         let controller = tile()
         controller.appear()
         place()
@@ -60,6 +70,8 @@ final class BrowserPiP {
         stream = nil
         tab = nil
         watching = nil
+        following = nil
+        shown = nil
         controller?.disappear { [weak self] in self?.place() }
     }
 
@@ -88,6 +100,22 @@ final class BrowserPiP {
     /// The live view opened from the picture has closed.
     func liveViewGone() { place() }
 
+    // MARK: The page you have up
+
+    /// The hidden note for a message to this bot while a page is up by hand, so the bot knows which page is
+    /// meant. Nil for a picture that came up by itself (that's the bot's own tab), for a bot that isn't on the
+    /// bot browser, and with the setting off.
+    func pageNote(for profile: String) -> String? {
+        guard available, Self.isOn(Self.shareKey), watching == nil, let shown, shown.id == tab, bots.contains(profile) else { return nil }
+        return BrowserTile.pageNote(tab: shown.id, url: shown.url)
+    }
+
+    /// A message naming the page went to this bot: the picture goes where the bot goes until its turn ends.
+    func noted(for profile: String) {
+        guard tab != nil, watching == nil else { return }
+        following = profile
+    }
+
     // MARK: By itself, while a bot browses
 
     /// A bot in an open chat took a step in a browser. If it's on the bot browser, its page comes up small.
@@ -99,12 +127,12 @@ final class BrowserPiP {
             defer { self?.finding = nil }
             // Only a bot set to the bot browser: any other has a Chrome of its own, which isn't in these tabs.
             guard let first = try? await api.browserState(), first.bots?.contains(profile) == true else { return }
-            var found = BrowserTile.pick(tabs: first.tabs, before: [], hint: hint)
+            var found = BrowserTile.pick(tabs: first.tabs, before: [], hint: hint, bot: profile)
             // A step that opens a page takes a moment to show as a tab that's new or has moved.
             for _ in 0..<3 where found == nil {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, let now = try? await api.browserTabs() else { return }
-                found = BrowserTile.pick(tabs: now, before: first.tabs, hint: hint)
+                found = BrowserTile.pick(tabs: now, before: first.tabs, hint: hint, bot: profile)
             }
             guard !Task.isCancelled, let self, self.tab == nil, self.fullViews == 0,
                   let tab = found ?? first.tabs.first?.id else { return }
@@ -115,6 +143,7 @@ final class BrowserPiP {
     /// The bot's turn ended. A picture that came up for it goes a moment later.
     func botFinished(profile: String) {
         closedByHand.remove(profile)
+        if following == profile { following = nil }
         guard watching == profile else { return }
         closing?.cancel()
         closing = Task { [weak self] in
@@ -132,16 +161,28 @@ final class BrowserPiP {
         var checked = Date.distantPast
         var failures = 0
         while !Task.isCancelled {
-            if Date.now.timeIntervalSince(checked) > 3 {
+            // Looked at more often while a bot is being followed, so its move to another tab shows soon.
+            if Date.now.timeIntervalSince(checked) > ((watching ?? following) == nil ? 3 : 1.5) {
                 checked = .now
-                if let tabs = try? await api.browserTabs() {
+                if let state = try? await api.browserState() {
                     guard !Task.isCancelled else { return }
+                    let tabs = state.tabs
+                    bots = state.bots ?? []
+                    // The bot's own session says it's on another tab now: go with it.
+                    if let bot = watching ?? following, let theirs = tabs.last(where: { $0.bot == bot }), theirs.id != tab {
+                        Haptics.step()
+                        return show(tab: theirs.id, watching: watching, following: following)
+                    }
                     guard let shown = tabs.first(where: { $0.id == tab }) else {
                         // A pop-up or a link took the page to a new tab: follow it, as the live view does.
-                        if let next = tabs.last(where: { $0.opener == tab }) { return show(tab: next.id, watching: watching) }
+                        if let next = tabs.last(where: { $0.opener == tab }) {
+                            return show(tab: next.id, watching: watching, following: following)
+                        }
                         return close()
                     }
+                    self.shown = shown
                     controller?.tile.caption = BrowserTile.label(for: shown.url)
+                    controller?.tile.show(bot: shown.bot.flatMap { name in AppStore.shared.bots.first { $0.profile == name } })
                 }
             }
             do {

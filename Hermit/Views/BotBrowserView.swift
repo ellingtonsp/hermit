@@ -190,7 +190,8 @@ struct BotBrowserView: View {
                                 } else {
                                     Text(item.title.isEmpty ? item.url : item.title)
                                 }
-                                Text(URL(string: item.url)?.host() ?? item.url)
+                                // And the bot that's on it, so it's plain which tab a bot is working in.
+                                Text([URL(string: item.url)?.host() ?? item.url, botLine(item)].compactMap { $0 }.joined(separator: " · "))
                             }
                         }
                     }
@@ -247,6 +248,12 @@ struct BotBrowserView: View {
     }
 
     private var current: BrowserTab? { tabs.first { $0.id == tab } }
+
+    /// Who's on a tab: the bot by name when its session has said, "a bot" when the tool's mark is all there is.
+    private func botLine(_ item: BrowserTab) -> String? {
+        if let name = item.bot { return store.bots.first { $0.profile == name }?.name ?? name }
+        return item.held == true ? "a bot" : nil
+    }
 
     // MARK: Touches
 

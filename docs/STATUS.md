@@ -2,7 +2,22 @@
 
 Last updated 2026-12-24. Update this when something is confirmed, breaks, or the plan changes.
 
-## Bot browser, picture in picture (2026-12-25, bridge 0.75.33 unpublished, Hermit Dev only)
+## Bot browser: which tab a bot is on (2026-12-25, bridge 0.75.34 unpublished, Hermit Dev only)
+
+- A message sent with the small picture up tells the bot which page is up, the picture follows the tab a bot's
+  own browser session names, and tabs say which bot is on them.
+- **iPhone simulator, this tree's bridge on a spare port, the live bot browser:** with the picture on a test
+  tab, a real bot asked "what is the main heading of the page I have up?" (told to contact no one) answered
+  from that tab, and the chat showed "On" and the site above the message. With a `browser_tab` event sent by
+  hand for that bot, the picture moved to the named tab within a few seconds and showed the bot's face. With
+  the keyboard up the picture waited in the top corner.
+- **Checked by hand:** a running browser session answers with its tab when asked the way the plugin asks.
+- **Unit tests:** the note and what's kept out of it, the pick by a bot's own tab, the bridge's record and the
+  title's mark, the plugin's report and when it's made.
+- **Not tested:** the plugin's report in a real turn, which needs the plugin published and the bots' gateways
+  restarted; two bots browsing at once; a real phone; the tab menu's bot names beyond building.
+
+## Bot browser, picture in picture (2026-12-25, bridge 0.75.33, Hermit Dev only)
 
 - The live view shrinks to a small picture that floats over the app, and it comes up by itself beside a chat
   while that chat's bot is on a page. Outside the app it carries on as the system's picture in picture.
@@ -18,8 +33,7 @@ Last updated 2026-12-24. Update this when something is confirmed, breaks, or the
   up (music carrying on, a call starting), and whether the floating picture keeps updating over other apps;
   its return button; the app lock hiding it; two bots browsing at once; VoiceOver; the Mac app's small
   picture beyond launching it (it showed; nothing could be clicked).
-- **Not live until published:** the bots list is in bridge 0.75.33. Until then the picture never comes up by
-  itself; shrinking the live view works with the bridge as it is.
+- Published the same day, and reported working in Hermit Dev: the picture came up as a bot browsed.
 
 ## A next step for every project (2026-12-24, bridge 0.75.32)
 

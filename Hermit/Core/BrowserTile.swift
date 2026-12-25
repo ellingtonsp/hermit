@@ -40,9 +40,11 @@ enum BrowserTile {
         }
     }
 
-    /// The tab a bot is most likely on, from what its step said and how the tabs changed since `before`: the
-    /// tab on the address it named, else a tab that's new, else one that has moved. Nil when nothing says.
-    static func pick(tabs: [BrowserTab], before: [BrowserTab], hint: String?) -> String? {
+    /// The tab a bot is on: the one its own browser session last named, when the bridge knows. Otherwise the
+    /// likeliest, from what its step said and how the tabs changed since `before`: the tab on the address it
+    /// named, else a tab that's new, else one that has moved. Nil when nothing says.
+    static func pick(tabs: [BrowserTab], before: [BrowserTab], hint: String?, bot: String? = nil) -> String? {
+        if let bot, let theirs = tabs.last(where: { $0.bot == bot }) { return theirs.id }
         if let hint, let named = hint.firstMatch(of: /https?:\/\/[^\s"'<>)\\]+/).flatMap({ URL(string: String($0.output)) }),
            let host = named.host()?.lowercased() {
             let onHost = tabs.filter { URL(string: $0.url)?.host()?.lowercased() == host }
@@ -51,6 +53,25 @@ enum BrowserTile {
         let earlier = Dictionary(before.map { ($0.id, $0.url) }, uniquingKeysWith: { first, _ in first })
         if !before.isEmpty, let new = tabs.last(where: { earlier[$0.id] == nil }) { return new.id }
         return tabs.first { earlier[$0.id] != nil && earlier[$0.id] != $0.url }?.id
+    }
+
+    /// What goes with a message while a page is up by the owner's own hand, so "this page" needs no describing.
+    /// Hidden in the chat. Only the address and the tab are passed on: a page's title is the page's own words.
+    static func pageNote(tab: String, url: String) -> String? {
+        guard let parsed = URL(string: url), ["http", "https"].contains(parsed.scheme ?? ""), parsed.host() != nil,
+              tab.wholeMatch(of: /[0-9A-Za-z-]{8,64}/) != nil else { return nil }
+        let address = String(url.filter { !$0.isWhitespace && !"[]\"'<>".contains($0) }.prefix(300))
+        return "\(pageNotePrefix) \(address) in tab \(tab). If their message is about a page, it is this one: "
+            + "work in that tab with switch_tab(\"\(tab)\") and do not open another for it.]"
+    }
+
+    static let pageNotePrefix = "[Bot browser: the user has this page up:"
+
+    /// The site in a message's hidden page note, for the small line above it.
+    static func notedSite(_ text: String) -> String? {
+        guard let note = text.split(separator: "\n").first(where: { $0.hasPrefix(pageNotePrefix) }),
+              let address = note.dropFirst(pageNotePrefix.count).split(separator: " ").first else { return nil }
+        return "On " + label(for: String(address))
     }
 
     /// The site shown under the picture: the page's host without "www.".

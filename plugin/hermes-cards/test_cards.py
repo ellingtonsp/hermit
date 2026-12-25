@@ -766,6 +766,34 @@ class OnBotBrowserTests(unittest.TestCase):
         with mock.patch.object(cards, "_integrations", return_value={}):
             self.assertFalse(cards.on_bot_browser(self.home("http://127.0.0.1:9230")))
 
+    def test_a_browser_step_tells_the_bridge_which_tab_the_bot_is_on(self):
+        sent = []
+        with mock.patch.object(cards, "_emit", side_effect=lambda **event: sent.append(event)):
+            cards.report_tab("s1", "sales", "", None, ask=lambda session, task: "9AA520A6C9BCE92E139EF88F0BA5858F")
+            self.assertEqual(sent, [{"type": "browser_tab", "session": "s1", "profile": "sales",
+                                     "tab": "9AA520A6C9BCE92E139EF88F0BA5858F"}])
+            # No answer, or a broken browser tool, says nothing and breaks nothing.
+            cards.report_tab("s1", "sales", "", None, ask=lambda session, task: "")
+            cards.report_tab("s1", "sales", "", None, ask=mock.Mock(side_effect=RuntimeError("no browser")))
+            self.assertEqual(len(sent), 1)
+        self.assertEqual(cards._tab_probes, set())
+        self.assertEqual(cards.TAB_REPLY.search('{"output": "HERMIT_TAB 9AA520A6C9BC\\n"}').group(1), "9AA520A6C9BC")
+
+    def test_only_a_step_on_the_bot_browser_is_asked_about(self):
+        with mock.patch.object(cards, "report_tab") as asked, mock.patch.object(cards.threading, "Thread") as thread:
+            with mock.patch.object(cards, "on_bot_browser", return_value=False):
+                cards.on_post_tool_call(tool_name="browser_exec", args={"code": "x"}, session_id="s1")
+            with mock.patch.object(cards, "on_bot_browser", return_value=True):
+                cards.on_post_tool_call(tool_name="terminal", args={}, session_id="s1")
+                cards.on_post_tool_call(tool_name="browser_exec", args={"code": "x", "local": True}, session_id="s1")
+                cards.on_post_tool_call(tool_name="browser_exec", args={"code": "x"}, session_id="s1", error_type="Timeout")
+                cards.on_post_tool_call(tool_name="browser_exec", args={"code": "x"}, session_id="")
+                thread.assert_not_called()
+                cards.on_post_tool_call(tool_name="browser_exec", args={"code": "x", "session": "shop"}, session_id="s1", task_id="t1")
+                thread.assert_called_once()
+                self.assertEqual(thread.call_args.kwargs["args"][1:4], ("s1", cards._profile_name(cards._bot_home()), "shop"))
+            asked.assert_not_called()
+
     def test_a_bot_on_its_own_chrome_gets_no_card_and_no_browser_guidance(self):
         with mock.patch.object(cards, "on_bot_browser", return_value=False):
             result = json.loads(cards.handle_browser_help({"url": "https://example.com"}))

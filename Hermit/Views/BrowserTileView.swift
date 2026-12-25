@@ -203,6 +203,8 @@ final class BrowserTileView: UIView {
     private let plate = UIView()
     private let label = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
+    private var face: UIHostingController<BotFace>?
+    private var faced: String?
     let closeButton = BrowserTileView.button("xmark", "Close the browser picture")
     let outButton = BrowserTileView.button("pip.enter", "Keep it up outside Hermit")
 
@@ -210,7 +212,7 @@ final class BrowserTileView: UIView {
         didSet {
             guard caption != oldValue else { return }
             label.text = caption
-            plate.isHidden = caption.isEmpty
+            plate.isHidden = caption.isEmpty && face == nil
             setNeedsLayout()
             picture.accessibilityLabel = "Bot browser, \(caption)"
         }
@@ -256,6 +258,26 @@ final class BrowserTileView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// The face of the bot on this page, beside the site.
+    func show(bot: Bot?) {
+        guard bot?.profile != faced else { return }
+        faced = bot?.profile
+        face?.view.removeFromSuperview()
+        face = nil
+        if let bot {
+            let host = UIHostingController(rootView: BotFace(bot: bot, size: 14))
+            host.view.backgroundColor = .clear
+            host.view.isUserInteractionEnabled = false
+            clip.addSubview(host.view)
+            face = host
+            picture.accessibilityValue = "\(bot.name) is on this page"
+        } else {
+            picture.accessibilityValue = nil
+        }
+        plate.isHidden = caption.isEmpty && face == nil
+        setNeedsLayout()
+    }
+
     func show(_ image: UIImage) {
         picture.image = image
         spinner.stopAnimating()
@@ -267,9 +289,11 @@ final class BrowserTileView: UIView {
         clip.subviews.first?.frame = bounds
         picture.frame = bounds
         layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: 16).cgPath
-        let width = min(bounds.width - 32, ceil(label.intrinsicContentSize.width))
-        plate.frame = CGRect(x: 8, y: bounds.height - 26, width: width + 16, height: 18)
-        label.frame = plate.frame.insetBy(dx: 8, dy: 0)
+        let lead: CGFloat = face == nil ? 8 : 24
+        let width = min(bounds.width - 24 - lead, ceil(label.intrinsicContentSize.width))
+        plate.frame = CGRect(x: 8, y: bounds.height - 26, width: lead + width + 8, height: 18)
+        label.frame = CGRect(x: plate.frame.minX + lead, y: plate.frame.minY, width: width, height: 18)
+        face?.view.frame = CGRect(x: plate.frame.minX + 5, y: plate.frame.minY + 2, width: 14, height: 14)
         spinner.center = CGPoint(x: bounds.midX, y: bounds.midY)
         closeButton.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
         outButton.frame = CGRect(x: bounds.width - 40, y: 0, width: 40, height: 40)
@@ -324,8 +348,9 @@ final class BrowserTileController: UIViewController {
         loadViewIfNeeded()
         tile.outButton.isHidden = !video.wanted
         video.prepare()
-        tile.caption = ""
         guard !up else { return }
+        tile.caption = ""
+        tile.show(bot: nil)
         up = true
         pictureSize = .zero
         tile.picture.image = nil
@@ -384,6 +409,13 @@ final class BrowserTileController: UIViewController {
 
     // MARK: Where it sits
 
+    /// The corner it sits in now. With the keyboard up, a bottom corner would put it on the composer, whose
+    /// height changes as you type, so it waits in the top corner of the same side.
+    private var seat: BrowserTile.Corner {
+        guard keyboard > 0, !corner.isTop else { return corner }
+        return corner.isLeading ? .topLeading : .topTrailing
+    }
+
     /// The room the picture has: inside the safe area, under the top bar, above the composer or the keyboard.
     private var area: CGRect {
         let safe = view.safeAreaInsets
@@ -393,7 +425,7 @@ final class BrowserTileController: UIViewController {
 
     private func settle(animated: Bool, velocity: CGFloat = 0) {
         let size = BrowserTile.size(picture: pictureSize, in: view.bounds.size)
-        let frame = CGRect(origin: BrowserTile.origin(corner, size: size, in: area), size: size)
+        let frame = CGRect(origin: BrowserTile.origin(seat, size: size, in: area), size: size)
         guard animated else {
             tile.bounds.size = size
             tile.center = CGPoint(x: frame.midX, y: frame.midY)
@@ -436,7 +468,7 @@ final class BrowserTileController: UIViewController {
                 UserDefaults.standard.set(landed.rawValue, forKey: "botBrowser.tileCorner")
             }
             let size = BrowserTile.size(picture: pictureSize, in: view.bounds.size)
-            let target = BrowserTile.origin(corner, size: size, in: area)
+            let target = BrowserTile.origin(seat, size: size, in: area)
             let distance = max(1, hypot(target.x + size.width / 2 - tile.center.x, target.y + size.height / 2 - tile.center.y))
             settle(animated: true, velocity: min(12, hypot(speed.x, speed.y) / distance))
         default:

@@ -435,6 +435,7 @@ struct IntegrationsView: View {
     @AppStorage(Integrations.botBrowser) private var botBrowser = false
     @AppStorage(BrowserPiP.autoKey) private var browserTile = true
     @AppStorage(BrowserPiP.outsideKey) private var browserOutside = true
+    @AppStorage(BrowserPiP.shareKey) private var browserShare = true
     @AppStorage(TerminalStore.faceIDKey) private var terminalFaceID = false
     @AppStorage(Integrations.files) private var files = true
     @AppStorage(Integrations.invites) private var invites = true
@@ -568,6 +569,9 @@ struct IntegrationsView: View {
                 CardDivider()
                 ToggleRow(title: "Show a bot's page as it browses", subtitle: "A small live picture in a corner of the chat",
                           isOn: $browserTile)
+                CardDivider()
+                ToggleRow(title: "Tell a bot which page you have up", subtitle: "A message sent with the small picture up names its page",
+                          isOn: $browserShare)
                 if BrowserVideo.supported {
                     CardDivider()
                     ToggleRow(title: "Keep the picture up outside Hermit", subtitle: "Picture in picture, over your other apps",
