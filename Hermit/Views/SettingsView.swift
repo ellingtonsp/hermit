@@ -433,6 +433,8 @@ struct IntegrationsView: View {
     @AppStorage(Integrations.notes) private var notes = false
     @AppStorage(Integrations.terminal) private var terminal = false
     @AppStorage(Integrations.botBrowser) private var botBrowser = false
+    @AppStorage(BrowserPiP.autoKey) private var browserTile = true
+    @AppStorage(BrowserPiP.outsideKey) private var browserOutside = true
     @AppStorage(TerminalStore.faceIDKey) private var terminalFaceID = false
     @AppStorage(Integrations.files) private var files = true
     @AppStorage(Integrations.invites) private var invites = true
@@ -563,6 +565,14 @@ struct IntegrationsView: View {
                     SettingsRow(title: "Open the bot browser", subtitle: "Watch and use its tabs")
                 }
                 .buttonStyle(.plain)
+                CardDivider()
+                ToggleRow(title: "Show a bot's page as it browses", subtitle: "A small live picture in a corner of the chat",
+                          isOn: $browserTile)
+                if BrowserVideo.supported {
+                    CardDivider()
+                    ToggleRow(title: "Keep the picture up outside Hermit", subtitle: "Picture in picture, over your other apps",
+                              isOn: $browserOutside)
+                }
             }
         }
     }

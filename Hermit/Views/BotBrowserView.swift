@@ -54,6 +54,14 @@ struct BotBrowserView: View {
                 Text(current?.title.isEmpty == false ? current!.title : "Bot browser")
                     .font(.system(size: scaled(16), weight: .semibold)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let tab {
+                    // The page goes on small in a corner, over the chats, while you do something else.
+                    GlassCircleButton(systemName: "pip.enter", label: "Shrink to a small picture") {
+                        Haptics.tap()
+                        BrowserPiP.shared.show(tab: tab)
+                        dismiss()
+                    }
+                }
                 Picker("Navigation", selection: $trackpad) {
                     Image(systemName: "hand.tap").tag(false).accessibilityLabel("Touch")
                     Image(systemName: "rectangle.and.hand.point.up.left").tag(true).accessibilityLabel("Trackpad")
@@ -233,6 +241,9 @@ struct BotBrowserView: View {
             if let new { lastWatched = new }
         }
         .onDisappear { if let tab { send(tab, ["kind": "unfit"]) } }
+        // One picture of the browser at a time: the small one steps aside for this.
+        .onAppear { BrowserPiP.shared.fullViewOpened() }
+        .onDisappear { BrowserPiP.shared.fullViewClosed() }
     }
 
     private var current: BrowserTab? { tabs.first { $0.id == tab } }

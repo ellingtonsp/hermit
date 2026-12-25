@@ -133,7 +133,12 @@ final class ChatModel {
     /// Open and actually on screen. A reply that lands while the phone is locked hasn't been seen.
     var isVisible: Bool { isOpen && UIApplication.shared.applicationState == .active }
     private(set) var pendingControl: PendingControl? { didSet { noteLive() } }
-    private(set) var isRunning = false { didSet { noteLive() } }
+    private(set) var isRunning = false {
+        didSet {
+            noteLive()
+            if oldValue, !isRunning { BrowserPiP.shared.botFinished(profile: bot.profile) }
+        }
+    }
     /// True when the row under the messages has nothing in it: no streamed reply, no working line and
     /// nothing to approve. Kept beside the values it's made from and not watched, so the transcript can
     /// read it while placing rows without being redrawn for every revealed word.
@@ -1236,6 +1241,8 @@ final class ChatModel {
     /// Shows a plain phrase at once, then upgrades it when the on-device model has a better one.
     private func narrate(tool: String?, detail: String?) {
         ticker?.cancel()
+        // A bot on a page in the bot browser: its page comes up small beside the chat.
+        if let tool, tool.hasPrefix("browser_"), isVisible { BrowserPiP.shared.botBrowsing(profile: bot.profile, hint: detail) }
         if tool == "message_agent", let target = detail?.firstMatch(of: /['"]target['"]\s*:\s*['"]([^'"]+)/)?.1 {
             let handle = AppStore.profile(handle: String(target))
             liveTeammate = handle

@@ -36,6 +36,10 @@ struct HermitApp: App {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { lock.lock() }
             }
+            // The bot browser's small picture is in a window of its own, over this one, so it's told to hide.
+            .onChange(of: lock.isLocked || (lock.isEnabled && scenePhase != .active && !Device.isMac), initial: true) { _, covered in
+                BrowserPiP.shared.covered = covered
+            }
             .task { lock.lock() }
             .task { MacDesktop.setUp() }
             .task { TextScale.styleSegments() }

@@ -188,7 +188,7 @@ Hermes produces, sizes before pixels, the traps), `docs/STATUS.md` (what was tes
   the limit; GIF frame limits.
 - **Bridge:** `plain_text` cases. `/files` access for images is already covered and stays as is; I'll add
   cases only if a gap shows (an image outside the folder is refused, a symlink out is refused).
-- **Real Hermes:** a turn in Family's Bot Chat (told to contact no one) for each form: a `MEDIA:` line, a
+- **Real Hermes:** a turn in a test Bot Chat (told to contact no one) for each form: a `MEDIA:` line, a
   named path, a markdown image with a path and one with `https`, a GIF, and five images at once, using files
   put in that bot's own folder. I'll confirm the stored row, the streamed text and the run's `output` match
   what the source says, and report which were seen live.

@@ -24,6 +24,16 @@ extension HermesAPI {
         try JSONDecoder().decode(TabList.self, from: await send(bridgeRequest("/browser/tabs"))).tabs
     }
 
+    /// The tabs, and the bots that browse here (nil from a bridge too old to say).
+    struct BrowserState: Decodable, Sendable {
+        let tabs: [BrowserTab]
+        var bots: [String]?
+    }
+
+    func browserState() async throws -> BrowserState {
+        try JSONDecoder().decode(BrowserState.self, from: await send(bridgeRequest("/browser/tabs")))
+    }
+
     func browserOpen(_ url: String) async throws -> BrowserTab {
         try JSONDecoder().decode(BrowserTab.self, from: await browserPost("/browser/open", ["url": url]))
     }

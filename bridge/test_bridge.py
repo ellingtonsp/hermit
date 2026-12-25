@@ -8422,6 +8422,17 @@ class BotBrowserTests(unittest.TestCase):
                 mock.patch.object(bridge, "browser_openers", return_value={"b": "a"}):
             self.assertEqual([t.get("opener") for t in bridge.browser_tabs()], [None, "a"])
 
+    def test_only_bots_set_to_the_bot_browser_are_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            settings = {"sales": "browser:\n  cdp_url: http://127.0.0.1:9230\n", "own": "browser:\n  cdp_url: http://127.0.0.1:9224\n",
+                        "away": "browser:\n  cdp_url: http://203.0.113.5:9230\n", "none": "model: x\n", "broken": "browser: [\n"}
+            for name, text in settings.items():
+                (root / name).mkdir()
+                (root / name / "config.yaml").write_text(text)
+            with mock.patch.object(bridge, "homes", return_value={name: root / name for name in settings}):
+                self.assertEqual(bridge.browser_bots(), ["sales"])
+
     def test_a_cards_entry_goes_only_to_a_tab_on_its_site(self):
         tabs = [{"id": "t1", "title": "Evil", "url": "https://accounts.google.com.evil.example/login"},
                 {"id": "t2", "title": "Sign in", "url": "https://accounts.google.com/signin"}]
