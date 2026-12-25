@@ -214,7 +214,7 @@ final class BrowserTileView: UIView {
             label.text = caption
             plate.isHidden = caption.isEmpty && face == nil
             setNeedsLayout()
-            picture.accessibilityLabel = "Bot browser, \(caption)"
+            picture.accessibilityLabel = BrowserPiP.shared.tab == BrowserTile.macScreen ? "The \(caption)'s screen" : "Bot browser, \(caption)"
         }
     }
 
@@ -485,7 +485,8 @@ final class BrowserTileController: UIViewController {
 
     func open(tab: String) {
         guard presentedViewController == nil else { return }
-        let page = BrowserLiveHost(rootView: AnyView(NavigationStack { BotBrowserView(preferredTab: tab) }
+        let view = tab == BrowserTile.macScreen ? AnyView(MacScreenView()) : AnyView(BotBrowserView(preferredTab: tab))
+        let page = BrowserLiveHost(rootView: AnyView(NavigationStack { view }
             .environment(AppStore.shared).environment(\.openURL, AppLinks.action).tint(Theme.primary)))
         page.modalPresentationStyle = .fullScreen
         page.modalTransitionStyle = .crossDissolve

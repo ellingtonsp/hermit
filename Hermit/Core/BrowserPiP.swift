@@ -15,6 +15,8 @@ final class BrowserPiP {
     static let outsideKey = "botBrowser.systemPiP"
     /// A message sent while a page is up by hand tells the bot which page. On unless turned off.
     static let shareKey = "botBrowser.sharePage"
+    /// The computer's screen shows by itself while a bot uses the computer. On unless turned off.
+    static let screenAutoKey = "macScreen.autoTile"
 
     static func isOn(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 
@@ -42,11 +44,18 @@ final class BrowserPiP {
         Self.forced || (UserDefaults.standard.bool(forKey: Integrations.botBrowser) && AppIdentity.isDev && !AppStore.shared.isDemo)
     }
 
+    /// The computer's screen has a switch of its own, apart from the bot browser's.
+    static var screenAvailable: Bool {
+        forced || (UserDefaults.standard.bool(forKey: Integrations.macScreen) && AppIdentity.isDev && !AppStore.shared.isDemo)
+    }
+
+    private func available(_ tab: String) -> Bool { tab == BrowserTile.macScreen ? Self.screenAvailable : available }
+
     // MARK: Showing
 
     /// Shows this tab's picture. `watching` names the bot it came up for, when it came up by itself.
     func show(tab: String, watching bot: String? = nil, following followed: String? = nil) {
-        guard available else { return }
+        guard available(tab) else { return }
         // Moving with the same bot to its next tab keeps the goodbye that's already counting down.
         if bot == nil || bot != watching { closing?.cancel() }
         finding?.cancel()
@@ -116,6 +125,17 @@ final class BrowserPiP {
         following = profile
     }
 
+    // MARK: By itself, while a bot uses the computer
+
+    /// A bot in an open chat took a step on the computer itself. Its screen comes up small, unless a page is
+    /// already up.
+    func botOnScreen(profile: String) {
+        guard Self.screenAvailable, Self.isOn(Self.screenAutoKey), fullViews == 0, !covered, !closedByHand.contains(profile) else { return }
+        if watching == profile { closing?.cancel() }
+        guard tab == nil, finding == nil else { return }
+        show(tab: BrowserTile.macScreen, watching: profile)
+    }
+
     // MARK: By itself, while a bot browses
 
     /// A bot in an open chat took a step in a browser. If it's on the bot browser, its page comes up small.
@@ -155,7 +175,35 @@ final class BrowserPiP {
 
     // MARK: The picture
 
+    /// The computer's screen: no tabs to follow, and a small picture is asked for, since that's all that shows.
+    private func runScreen() async {
+        guard let api = AppStore.shared.bridgeAPI else { return close() }
+        controller?.tile.caption = Host.isMac ? "Mac" : "Computer"
+        controller?.tile.show(bot: watching.flatMap { name in AppStore.shared.bots.first { $0.profile == name } })
+        var seq = 0
+        var failures = 0
+        while !Task.isCancelled {
+            do {
+                // Picture in picture over other apps is larger than the tile, so it gets the sharper picture.
+                let size = controller?.video.wanted == true ? 1920 : 640
+                if let frame = try await api.screenFrame(after: seq, size: size) {
+                    seq = frame.seq
+                    let picture = await BrowserPicture.make(frame.jpeg, video: controller?.video.wanted == true)
+                    guard !Task.isCancelled else { return }
+                    if let picture { controller?.show(picture) }
+                }
+                failures = 0
+            } catch {
+                if Task.isCancelled { return }
+                failures += 1
+                if failures >= 4 { return close() }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
     private func run(tab: String) async {
+        if tab == BrowserTile.macScreen { return await runScreen() }
         guard let api = AppStore.shared.bridgeAPI else { return close() }
         var seq = 0
         var checked = Date.distantPast
@@ -239,7 +287,7 @@ final class BrowserPiP {
     #if DEBUG
     /// `HERMES_SCREEN=browser-pip` shows the first tab's picture at launch, and `HERMES_BROWSER_PIP=1` lets a
     /// bot's browsing bring it up, both without Bot browser on or a Hermit Dev build.
-    static let forced = ProcessInfo.processInfo.environment["HERMES_SCREEN"] == "browser-pip"
+    static let forced = ["browser-pip", "mac-screen", "mac-pip"].contains(ProcessInfo.processInfo.environment["HERMES_SCREEN"] ?? "")
         || ProcessInfo.processInfo.environment["HERMES_BROWSER_PIP"] != nil
 
     func showFirstTab() {

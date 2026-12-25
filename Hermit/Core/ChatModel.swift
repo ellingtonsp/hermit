@@ -1243,6 +1243,8 @@ final class ChatModel {
         ticker?.cancel()
         // A bot on a page in the bot browser: its page comes up small beside the chat.
         if let tool, tool.hasPrefix("browser_"), isVisible { BrowserPiP.shared.botBrowsing(profile: bot.profile, hint: detail) }
+        // A bot using the computer itself: its screen comes up small instead.
+        if tool == "computer_use", isVisible { BrowserPiP.shared.botOnScreen(profile: bot.profile) }
         if tool == "message_agent", let target = detail?.firstMatch(of: /['"]target['"]\s*:\s*['"]([^'"]+)/)?.1 {
             let handle = AppStore.profile(handle: String(target))
             liveTeammate = handle

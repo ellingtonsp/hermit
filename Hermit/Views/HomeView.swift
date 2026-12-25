@@ -23,6 +23,7 @@ struct HomeView: View {
     @State private var showWatching = false
     @State private var showPlaces = false
     @State private var showBrowser = false
+    @State private var showScreen = false
     @State private var showWatchGuide = false
     @State private var showBrief = false
     @State private var showReport = false
@@ -245,6 +246,8 @@ struct HomeView: View {
             if env["HERMES_SCREEN"] == "places" { showPlaces = true }
             if env["HERMES_SCREEN"] == "browser" { showBrowser = true }
             if env["HERMES_SCREEN"] == "browser-pip" { BrowserPiP.shared.showFirstTab() }
+            if env["HERMES_SCREEN"] == "mac-screen" { showScreen = true }
+            if env["HERMES_SCREEN"] == "mac-pip" { BrowserPiP.shared.show(tab: BrowserTile.macScreen) }
             if env["HERMES_SCREEN"] == "watch-guide" { showWatchGuide = true }
             if env["HERMES_SCREEN"] == "morning-brief" { showBrief = true }
             if env["HERMES_SCREEN"] == "tidings" { go(.tidings) }
@@ -380,6 +383,7 @@ struct HomeView: View {
         .sheet(isPresented: $showWatching) { NavigationStack { WatchingView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showPlaces) { NavigationStack { PlacesView() }.environment(store).followsCall(always: true) }
         .fullScreenCover(isPresented: $showBrowser) { NavigationStack { BotBrowserView() }.environment(store) }
+        .fullScreenCover(isPresented: $showScreen) { NavigationStack { MacScreenView() }.environment(store) }
         .sheet(isPresented: $showWatchGuide) { NavigationStack { WatchGuideView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showBrief) { NavigationStack { MorningBriefView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showReport) { NavigationStack { ReportProblemView() }.environment(store).followsCall(always: true) }
@@ -724,6 +728,7 @@ struct HomeView: View {
                 Spacer()
             }
             ComputerButton()
+            MacScreenButton()
             BotBrowserButton()
             if !isSplit {
             GlassCircleButton(systemName: "ellipsis", label: "Routines, tools, connectors and usage") { showHub = true }

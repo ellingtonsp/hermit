@@ -433,6 +433,7 @@ struct IntegrationsView: View {
     @AppStorage(Integrations.notes) private var notes = false
     @AppStorage(Integrations.terminal) private var terminal = false
     @AppStorage(Integrations.botBrowser) private var botBrowser = false
+    @AppStorage(Integrations.macScreen) private var macScreen = false
     @AppStorage(BrowserPiP.autoKey) private var browserTile = true
     @AppStorage(BrowserPiP.outsideKey) private var browserOutside = true
     @AppStorage(BrowserPiP.shareKey) private var browserShare = true
@@ -463,6 +464,7 @@ struct IntegrationsView: View {
         .onChange(of: notes) { store.syncIntegrations(changed: ["notes"]) }
         .onChange(of: terminal) { store.syncIntegrations(changed: ["terminal"]) }
         .onChange(of: botBrowser) { store.syncIntegrations(changed: ["botBrowser"]) }
+        .onChange(of: macScreen) { store.syncIntegrations(changed: ["macScreen"]) }
         .onChange(of: files) { AutoLinks.refresh() }
     }
 
@@ -556,6 +558,18 @@ struct IntegrationsView: View {
             SettingsRow(title: "Remote desktop", subtitle: "Adds a computer button to the app")
         }
         .buttonStyle(.plain)
+        if AppIdentity.isDev, Host.isMac {
+            CardDivider()
+            ToggleRow(title: "Computer screen", subtitle: "Preview: watch and use the \(Host.name)'s own screen from here",
+                      isOn: $macScreen)
+            if macScreen {
+                CardDivider()
+                NavigationLink { MacScreenSettingsView() } label: {
+                    SettingsRow(title: "Screen permissions", subtitle: "What the \(Host.name) still has to allow, and when the picture shows")
+                }
+                .buttonStyle(.plain)
+            }
+        }
         if AppIdentity.isDev {
             CardDivider()
             ToggleRow(title: "Bot browser", subtitle: "Preview: one browser your bots share, in the \(Host.name)'s sandbox, that you can step into",
