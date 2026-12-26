@@ -403,8 +403,77 @@ struct HomeView: View {
         .sheet(item: $editor) { mode in BotSheet(mode: mode).environment(store).followsCall(always: true) }
     }
 
-    /// The inbox: header, list and bottom bar.
-    private var home: some View {
+    /// The inbox. On a phone with iOS 26 the places are the system's own tab bar, so the glass, the lens under a
+    /// finger and the search button that opens into a field are the system's. Elsewhere, the bar drawn here.
+    @ViewBuilder private var home: some View {
+        if #available(iOS 26.0, *), !isSplit, !Device.isMac { tabbedHome } else { barredHome }
+    }
+
+    /// Which tab is up: a place's name, or "search".
+    private var phoneTab: Binding<String> {
+        Binding(get: { searching ? "search" : shown.rawValue }, set: { name in
+            guard let place = HomePlace(rawValue: name) else {
+                phonePlace = .chats
+                searching = true
+                return
+            }
+            searching = false
+            search = ""
+            go(place)
+        })
+    }
+
+    @available(iOS 26.0, *)
+    private var tabbedHome: some View {
+        TabView(selection: phoneTab) {
+            Tab(HomePlace.chats.short, systemImage: HomePlace.chats.symbol, value: HomePlace.chats.rawValue) {
+                tabPage { list }
+                    .safeAreaInset(edge: .top, spacing: 0) { header }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { VStack(spacing: 10) { notices }.padding(.bottom, 6) }
+            }
+            if projectsOn {
+                Tab(HomePlace.projects.short, systemImage: HomePlace.projects.symbol, value: HomePlace.projects.rawValue) {
+                    tabPage { ProjectsView() }.safeAreaInset(edge: .top, spacing: 0) { header }
+                }
+            }
+            Tab(HomePlace.waiting.short, systemImage: HomePlace.waiting.symbol, value: HomePlace.waiting.rawValue) {
+                tabPage { placeList(.waiting) }
+            }
+            .badge(waitingCount)
+            if showsTidingsButton {
+                Tab(HomePlace.tidings.short, systemImage: HomePlace.tidings.symbol, value: HomePlace.tidings.rawValue) {
+                    // Off, tapping it opens its settings and the tab never shows.
+                    tabPage { if store.tidingsOn { placeList(.tidings) } }
+                }
+                .badge(store.tidingsOn && store.tidingsHasNews ? Text("New") : nil)
+            }
+            Tab(value: "search", role: .search) {
+                // The app's own field, over the keyboard: the system's needs a navigation bar, and Home has none.
+                tabPage { list }
+                    .safeAreaInset(edge: .top, spacing: 0) { header }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { searchField.padding(.horizontal, 16).padding(.bottom, 8) }
+            }
+        }
+        .onChange(of: searching) { _, on in
+            if on { searchFocused = true }
+        }
+        // A chat opened from the results puts the keyboard away, so coming back shows the results and the
+        // field, not a keyboard over them.
+        .onChange(of: path.isEmpty) { _, home in
+            if !home { searchFocused = false }
+        }
+        .tint(Theme.primary)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func tabPage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            content()
+        }
+    }
+
+    private var barredHome: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
             switch shown {

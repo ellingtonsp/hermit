@@ -69,7 +69,8 @@ the copy can't be replaced where it is, the disk image opens for you to drag Her
 Every paired Hermes profile is a bot in one list with your group chats, sorted by latest activity. The
 top has Settings, **Your Bots** (routines, tools and skills, connectors and usage) and **+** for a new bot
 or group. On an iPhone, a bar at the bottom moves between **Chats**, **Projects**, **Waiting on You** and
-**Tidings** (Projects and Tidings while they're on), with a search button at its end.
+**Tidings** (Projects and Tidings while they're on), with Search at its end. On iOS 26 and later it's the
+system's own tab bar.
 
 - Search shows when messages are loading, offers Retry after a failure, and says No matches only after
   a successful search with neither matching chats nor messages. The clear button resets the query.
