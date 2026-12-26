@@ -45,6 +45,19 @@ Last updated 2026-12-25. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real phone; a notification or link landing in Tidings or a chat from another place;
   the smallest phones and the largest text sizes.
 
+## Bot widgets and controls (2026-12-25)
+
+- Simulator (iOS 27), widget gallery: the inbox widget at medium shows Deny and Allow beside an approval with
+  its words, **Bots** shows four faces with the red, open-arc, count and quiet rings at both sizes, and
+  **A Bot** shows a face, its state, and mic and phone buttons.
+- App tests cover a request being taken once, an old one dropped, the links, and the chat opening listening
+  or calling.
+- Simulator, demo data: opening `hermit://dictate/<profile>` opened that bot's chat and started dictation
+  (it stopped at once with the Mac engine's "needs a connection", since the demo has no Mac).
+- Not tested: a widget's own mic or phone button tapped on a Home Screen, a call started that way, the two controls in
+  Control Center or on the Action button, picking a bot when editing a widget or control, and anything on a
+  real phone or iPad.
+
 ## Allow and Deny on the Live Activity and widget, and activities the Mac starts (2026-12-25, bridge 0.75.38)
 
 - Simulator (iOS 27, demo data, `HERMES_LIVE`): the Lock Screen shows an approval's words with Deny and Allow,

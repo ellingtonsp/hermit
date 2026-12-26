@@ -14,6 +14,8 @@ struct InboxSnapshot: Codable, Equatable, Sendable {
         /// An approval that can be answered on the widget, with the words to read first. Nil when there's
         /// none, when it's private, or from a build that didn't save one.
         var approval: Approval?
+        /// Working on something when the app last looked. Nil from a build that didn't save it.
+        var working: Bool?
 
         var id: String { profile }
     }
