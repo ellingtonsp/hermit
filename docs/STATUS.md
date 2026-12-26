@@ -4,6 +4,11 @@ Last updated 2026-12-25. Update this when something is confirmed, breaks, or the
 
 ## Connector icons on a step (2026-12-26, unreleased, bridge 0.75.39)
 
+- Page icons (bridge 0.75.40): simulator, demo data, `HERMES_STEP=browser_navigate` with an address in
+  `HERMES_STEP_DETAIL`: the chat's step line shows that site's icon. Bridge and app tests cover the site read
+  from a page tool's address, a click keeping the last page, and tools that name an address but open no page.
+  Not tested: a page's icon on the Live Activity, a real bot browsing, a real phone.
+
 - Simulator (iOS 27, demo data): with `HERMES_STEP=mcp__notion__search` the chat's step line shows Notion's
   icon in place of the symbol. With `HERMES_LIVE=apps` the Lock Screen activity shows it beside the status and
   in the trail, another connector's icon earlier in the trail, and a puzzle piece for a site with no icon.

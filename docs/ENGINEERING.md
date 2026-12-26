@@ -373,6 +373,11 @@ Why things are built the way they are, and the traps already hit. Check here bef
   (`ActivityIcon.iconFile`), and draws it as a thumbnail, since an activity holding a large picture isn't
   shown at all. The current step's site travels as `app` beside `icon`, so a copy of the app that doesn't
   know `app` still has a symbol. In the trail a connector's step is `app:<site>`.
+- A step that opens or reads a page (`browser_*`, `web_extract`) shows that page's site the same way, read
+  from the address in the tool's arguments (`page_site`, `ActivityIcon.pageSite`). A click or a scroll names
+  no address, so it keeps the last page of the turn. On the activity it shows only for a site whose icon the
+  app has already fetched, in a chat or a card: a bot can open any site while the app is closed, and the
+  extension can't download.
 - Apple limits update frequency, so the bridge skips repeats and steps within 8 seconds of the last one.
 - Live Activities use the same APNs key with the topic `<bundle id>.push-type.liveactivity`.
 - Registrations are held in memory, so a bridge restart mid-turn stops that activity's updates. The app still

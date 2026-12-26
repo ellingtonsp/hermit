@@ -118,6 +118,7 @@ final class ChatModel {
     private(set) var liveIcon = ActivityIcon.thinking { didSet { liveApp = nil } }
     /// The site of the connector the current step calls, whose icon stands in for the step's symbol.
     private(set) var liveApp: String?
+    @ObservationIgnored private var browsedSite: String?
     /// The teammate being asked right now, shown as a second face while waiting.
     private(set) var liveTeammate: String?
     private(set) var isUploading = false
@@ -1231,6 +1232,7 @@ final class ChatModel {
         var phrases = ActivityNarrator.thinkingPhrases.shuffled()
         liveStatus = phrases.removeFirst()
         liveIcon = ActivityIcon.thinking
+        browsedSite = nil
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2.8))
@@ -1259,6 +1261,11 @@ final class ChatModel {
         liveTeammate = nil
         liveIcon = ActivityIcon.symbol(forTool: tool)
         liveApp = store?.site(forTool: tool, profile: bot.profile)
+        if liveApp == nil, ActivityIcon.isPageTool(tool) {
+            // A click or a scroll names no address, so it keeps the page the bot last opened.
+            browsedSite = ActivityIcon.pageSite(forTool: tool, detail: detail) ?? browsedSite
+            liveApp = browsedSite
+        }
         liveStatus = ActivityNarrator.fallback(forTool: tool)
         if isVisible { Haptics.step() }
         let previous = recentSteps
@@ -1304,7 +1311,7 @@ final class ChatModel {
             #if DEBUG
             // `HERMES_STEP=mcp__notion__search` holds the demo's step on that tool, to check its icon.
             if let tool = ProcessInfo.processInfo.environment["HERMES_STEP"] {
-                self?.narrate(tool: tool, detail: nil)
+                self?.narrate(tool: tool, detail: ProcessInfo.processInfo.environment["HERMES_STEP_DETAIL"])
                 try? await Task.sleep(for: .seconds(6))
             }
             #endif
