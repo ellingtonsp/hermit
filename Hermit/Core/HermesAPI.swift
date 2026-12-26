@@ -417,9 +417,11 @@ struct HermesAPI: Sendable {
         try await bridgePost("/inbox/read", body: JSONSerialization.data(withJSONObject: fields))
     }
 
-    func registerLiveActivity(session: String, token: String) async throws {
+    /// `started` says the Mac began this one by push, so it ends it if the turn is already over.
+    func registerLiveActivity(session: String, token: String, started: Bool = false) async throws {
         let sandbox = PushEnvironment.isSandbox
-        let fields: [String: Any] = ["profile": profile, "session": session, "token": token, "sandbox": sandbox, "topic": AppIdentity.id]
+        let fields: [String: Any] = ["profile": profile, "session": session, "token": token, "sandbox": sandbox,
+                                     "topic": AppIdentity.id, "started": started]
         try await bridgePost("/live/register", body: JSONSerialization.data(withJSONObject: fields))
     }
 
@@ -917,7 +919,7 @@ struct HermesAPI: Sendable {
 
     func registerDevice(token: String, sandbox: Bool, muted: [String], mutedRoutines: [String] = [],
                         mutedUntil: [String: Double] = [:], callToken: String? = nil, botsCanCall: Bool = false,
-                        ringingRoutines: [String] = []) async throws {
+                        ringingRoutines: [String] = [], liveToken: String? = nil) async throws {
         var request = try bridgeRequest("/devices")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -925,6 +927,7 @@ struct HermesAPI: Sendable {
                                      "muted_routines": mutedRoutines, "muted_until": mutedUntil, "push_key": PushKey.base64(),
                                      "rings": botsCanCall, "ringing_routines": ringingRoutines]
         if let callToken { fields["voip_token"] = callToken }
+        if let liveToken { fields["live_token"] = liveToken }
         request.httpBody = try JSONSerialization.data(withJSONObject: fields)
         _ = try await send(request)
     }

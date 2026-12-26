@@ -143,7 +143,7 @@ paired with its own key, for a test bridge whose `device_for` knows it (Watching
 as last seen thirty hours ago, for "Where we left off" (point `RECAPS`, `OVERVIEW` and `INTEGRATIONS` at scratch
 files too). `HERMES_CARD={"card": {...}}` shows that card at the end of the opened chat, `HERMES_REPLY=<text>`
 shows that text as a bot's reply there (`\n` for a new line, so `![a](https://…)` lines make pictures),
-`HERMES_DICTATION_LIVE=1` has any dictation engine write words as you speak, `HERMES_PHOTOS=3` shows that many photos as if you had sent them, and `HERMES_FILE=<full path>` opens that file
+`HERMES_DICTATION_LIVE=1` has any dictation engine write words as you speak, `HERMES_LIVE=needs` starts a Live Activity waiting on an approval (`steps` for one a few steps in), `HERMES_PHOTOS=3` shows that many photos as if you had sent them, and `HERMES_FILE=<full path>` opens that file
 over whatever screen is up.
 
 Hermes scans a plugin when it's installed or updated and blocks a "caution" verdict, which locks users out of
@@ -156,7 +156,7 @@ Card designs (kinds) live in each bot's `hermit/cards/` and in `~/.hermes/hermit
 a card button's `call` runs inside the bot's own turn through the plugin's `pre_llm_call`. A bot deep in a long
 session can hold a stale description of `hermes_card`; the phone guidance tells it to look the tool up again.
 
-Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.37). Run `scripts/fetch-webrtc.sh`
+Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.38). Run `scripts/fetch-webrtc.sh`
 once on a fresh clone, since `Vendor/` is gitignored and Xcode's package resolver hung on WebRTC.
 
 ## Connection facts

@@ -11,8 +11,18 @@ struct InboxSnapshot: Codable, Equatable, Sendable {
         /// What's waiting on you, such as "Needs your OK". Nil when nothing is.
         var need: String?
         var colorHex: String
+        /// An approval that can be answered on the widget, with the words to read first. Nil when there's
+        /// none, when it's private, or from a build that didn't save one.
+        var approval: Approval?
 
         var id: String { profile }
+    }
+
+    struct Approval: Codable, Equatable, Sendable {
+        var session: String
+        var prompt: String
+        var generation: Int
+        var detail: String
     }
 
     var items: [Item]

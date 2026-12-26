@@ -331,8 +331,23 @@ Why things are built the way they are, and the traps already hit. Check here bef
   Indeterminate `ProgressView` doesn't animate there either, so the compact view shows a timer.
 - `ChatModel.isVisible` also requires the app to be active. A chat left open when the phone locks stays
   open, and treating that as seen cleared Live Activities and unread counts the moment a reply landed.
-- Live Activities only show progress. Decisions go in notifications instead, so there's one place to act.
-  The push's `aps.category` picks the buttons: `hermit.approval`, `hermit.reply`, or `hermit.question`,
+- An approval can be answered on the activity and on the medium inbox widget, through `AnswerApprovalIntent`
+  in `Shared/`. It's a `LiveActivityIntent`, so iOS runs it in the app, which holds the keys: the app sets its
+  `answer` closure at launch and the extension only builds the buttons. It requires an unlocked phone, like the
+  notification's Allow. The bridge sends `prompt` and `generation` only for an approval whose words can be
+  shown, so a question or something private has no buttons anywhere. Other decisions stay in notifications.
+- The app can start an activity only while it's open. For a turn begun elsewhere the bridge sends a `start`
+  push to each device's `live_token` (the push-to-start token, sent with the device registration and left out
+  while Live Activities are off). It waits three seconds first and starts nothing if the app registered one
+  or the chat is on screen. iOS then wakes the app, `LiveActivities.listen` sends the new activity's own token
+  with `started`, and the bridge replies with the current step, or ends it if the turn is already over.
+  `attributes.started` is seconds since 2001, which is how ActivityKit reads a date. `colorHex` is empty and
+  the extension looks the color up in the saved inbox.
+- A session's entry in `live` holds `targets`, one per device, so a phone and an iPad both get updates. It
+  used to hold one token, and the last device to register took the updates from the other.
+- The bridge can't tell which routine a cron session belongs to until the run ends, when Hermes titles it. So
+  routine runs start no activity: with no name there's no way to leave out the ones that run every few minutes.
+- The push's `aps.category` picks the buttons: `hermit.approval`, `hermit.reply`, or `hermit.question`,
   which the Notification Service Extension turns into a category built for that question's choices.
 - A notification action runs in the app in the background, through `NotificationActions`.
 - Use the completion-handler form of `didReceive`, and call it on the main thread. The async form finished

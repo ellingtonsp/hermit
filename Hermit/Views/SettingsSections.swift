@@ -179,6 +179,7 @@ struct LiveActivitiesRow: View {
                   isOn: $liveActivities)
             .onChange(of: liveActivities) { _, isOn in
                 if !isOn { LiveActivities.endAll() }
+                Task { await AppStore.shared.liveStartChanged() }
             }
         #else
         EmptyView()

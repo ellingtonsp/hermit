@@ -7,14 +7,26 @@ import UIKit
 @MainActor
 enum LiveActivities {
     static func start(bot: Bot, api: HermesAPI) {}
+    static func listen() {}
+    static var startToken: String? { nil }
     static func chatSeen(session: String?) {}
     static func endAll() {}
 }
 #else
 /// Starts a bot's Live Activity when you send a message. iOS only lets the app start one while it's
-/// open, so after that the bridge updates it over push, even if the app is closed.
+/// open, so after that the bridge updates it over push, even if the app is closed. A turn begun away from
+/// the app, such as a reply typed on a notification, is started by the Mac with the token from `listen`.
 @MainActor
 enum LiveActivities {
+    private static let tokenKey = "liveStartToken"
+    /// Activities whose push tokens are already being sent to the Mac.
+    private static var followed: Set<String> = []
+
+    /// What the Mac starts an activity here with. Nil while Live Activities are off, so it starts none.
+    static var startToken: String? {
+        Integrations.isOn(Integrations.liveActivities) ? UserDefaults.standard.string(forKey: tokenKey) : nil
+    }
+
     static func start(bot: Bot, api: HermesAPI) {
         guard Integrations.isOn(Integrations.liveActivities), bot.usesBotChat, let session = bot.sessionId,
               ActivityAuthorizationInfo().areActivitiesEnabled,
@@ -24,11 +36,88 @@ enum LiveActivities {
         let state = BotActivityAttributes.ContentState(phase: .working, status: "Thinking", icon: ActivityIcon.thinking)
         guard let activity = try? Activity.request(attributes: attributes, content: .init(state: state, staleDate: nil),
                                                    pushType: .token) else { return }
+        followed.insert(activity.id)
         Task {
             for await token in activity.pushTokenUpdates {
                 let text = token.map { String(format: "%02x", $0) }.joined()
                 try? await api.registerLiveActivity(session: session, token: text)
             }
+        }
+    }
+
+    /// Run at launch, including a launch in the background: iOS wakes the app when the Mac starts an activity,
+    /// to hand over the token its updates go to.
+    static func listen() {
+        AnswerApprovalIntent.answer = { intent in await answer(intent) }
+        Task {
+            for await token in Activity<BotActivityAttributes>.pushToStartTokenUpdates {
+                let text = token.map { String(format: "%02x", $0) }.joined()
+                guard text != UserDefaults.standard.string(forKey: tokenKey) else { continue }
+                UserDefaults.standard.set(text, forKey: tokenKey)
+                await AppStore.shared.liveStartChanged()
+            }
+        }
+        Task {
+            for await activity in Activity<BotActivityAttributes>.activityUpdates {
+                let id = activity.id, session = activity.attributes.session
+                if activity.attributes.colorHex.isEmpty, await endIfDoubled(id: id, session: session) { continue }
+                follow(id: id, profile: activity.attributes.profile, session: session, tokens: activity.pushTokenUpdates)
+            }
+        }
+    }
+
+    /// The Mac waits before starting one, but a slow connection can still leave the app's own beside it.
+    /// Off the main actor, because `Activity` isn't Sendable.
+    private nonisolated static func endIfDoubled(id: String, session: String) async -> Bool {
+        let all = Activity<BotActivityAttributes>.activities
+        guard all.contains(where: { $0.id != id && $0.attributes.session == session }) else { return false }
+        for activity in all where activity.id == id { await activity.end(nil, dismissalPolicy: .immediate) }
+        return true
+    }
+
+    #if DEBUG
+    /// `HERMES_LIVE=needs` shows an activity waiting on an approval, and `steps` one a few steps in.
+    static func debugShow() {
+        guard let kind = ProcessInfo.processInfo.environment["HERMES_LIVE"],
+              let bot = AppStore.shared.sortedBots.first(where: { $0.usesBotChat }) else { return }
+        let state: BotActivityAttributes.ContentState = kind == "needs"
+            ? .init(phase: .needs, status: "Needs your OK", detail: "Run the export script in ~/reports", prompt: "debug", generation: 0)
+            : .init(phase: .working, status: "Checking your inbox", icon: "envelope", trail: ["magnifyingglass", "safari", "doc.on.doc"])
+        let attributes = BotActivityAttributes(profile: bot.profile, session: "debug", botName: bot.name, colorHex: "", started: .now)
+        Task {
+            await close(session: "debug", state: nil, dismissal: .immediate)
+            _ = try? Activity.request(attributes: attributes, content: .init(state: state, staleDate: nil), pushType: nil)
+        }
+    }
+    #endif
+
+    private static func follow(id: String, profile: String, session: String,
+                               tokens: Activity<BotActivityAttributes>.PushTokenUpdates) {
+        guard followed.insert(id).inserted else { return }
+        Task {
+            for await token in tokens {
+                let text = token.map { String(format: "%02x", $0) }.joined()
+                try? await AppStore.shared.api(for: profile)?.registerLiveActivity(session: session, token: text, started: true)
+            }
+        }
+    }
+
+    /// Allow or Deny from the Lock Screen, the island or the widget. The activity goes back to working at once,
+    /// and the Mac's next push says what the bot is really doing.
+    private static func answer(_ intent: AnswerApprovalIntent) async {
+        guard let api = AppStore.shared.api(for: intent.profile) else { return }
+        try? await api.respondToApproval(session: intent.session, prompt: intent.prompt, generation: intent.generation,
+                                         choice: intent.allow ? "once" : "deny")
+        await resume(session: intent.session, prompt: intent.prompt)
+        await AppStore.shared.refreshInbox()
+    }
+
+    private nonisolated static func resume(session: String, prompt: String) async {
+        for activity in Activity<BotActivityAttributes>.activities
+        where activity.attributes.session == session && activity.content.state.prompt == prompt {
+            let state = BotActivityAttributes.ContentState(phase: .working, status: "Thinking", icon: ActivityIcon.thinking,
+                                                           trail: activity.content.state.trail)
+            await activity.update(.init(state: state, staleDate: nil))
         }
     }
 

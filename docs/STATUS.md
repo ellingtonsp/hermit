@@ -45,6 +45,18 @@ Last updated 2026-12-25. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real phone; a notification or link landing in Tidings or a chat from another place;
   the smallest phones and the largest text sizes.
 
+## Allow and Deny on the Live Activity and widget, and activities the Mac starts (2026-12-25, bridge 0.75.38)
+
+- Simulator (iOS 27, demo data, `HERMES_LIVE`): the Lock Screen shows an approval's words with Deny and Allow,
+  and a working activity shows its trail of step icons ending on the current one, in the bot's color with no
+  color sent.
+- Bridge tests cover what an approval carries, no buttons for a question or something private, the trail, the
+  start push and when it's skipped, and the inbox's approval fields. App tests cover which approval a widget
+  may answer.
+- Not tested: tapping Allow or Deny against a real approval, the expanded Dynamic Island, the widget's
+  buttons on a Home Screen, and a start push reaching a real phone, which needs the bridge published. None of
+  it has run on a real phone or iPad.
+
 ## Saved logins in the bot browser (2026-12-25, bridge 0.75.37)
 
 - The live view's key and a password or code card list the logins the password manager on the computer has
