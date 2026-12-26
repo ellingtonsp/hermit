@@ -1214,7 +1214,7 @@ private struct TranscriptLive: View {
                 if let teammate = chat.liveTeammate {
                     TeammateActivity(bot: chat.bot, handle: teammate, text: chat.liveStatus)
                 } else {
-                    ActivityLine(bot: chat.bot, text: chat.liveStatus, icon: chat.liveIcon)
+                    ActivityLine(bot: chat.bot, text: chat.liveStatus, icon: chat.liveIcon, app: chat.liveApp)
                 }
             }
             // What a bot is doing away from this chat floats above the composer, not here. It often starts
@@ -1407,17 +1407,34 @@ private struct ActivityLine: View {
     let bot: Bot
     let text: String
     let icon: String
+    /// A connector's site. Its own icon replaces the symbol once it has been fetched.
+    var app: String?
+    @State private var icons = AppIconCache.shared
 
     var body: some View {
         HStack(spacing: 10) {
             BotFace(bot: bot, size: 26)
-            Image(systemName: icon)
-                .font(.system(size: scaled(15), weight: .medium))
-                .foregroundStyle(Theme.secondary)
-                .frame(width: 20)
-                .symbolEffect(.pulse, options: .repeating)
-                .contentTransition(.symbolEffect(.replace))
-                .accessibilityHidden(true)
+            Group {
+                if let app, let image = icons.image(for: app) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(2)
+                        .background(Color.white)
+                        .frame(width: 20, height: 20)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: scaled(15), weight: .medium))
+                        .foregroundStyle(Theme.secondary)
+                        .frame(width: 20)
+                        .symbolEffect(.pulse, options: .repeating)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+            }
+            .task(id: app) { if let app { icons.load(app) } }
+            .accessibilityHidden(true)
             ShimmerText(text: text)
             .id(text)
             .transition(.opacity)

@@ -84,6 +84,41 @@ struct AnswerButtons: View {
     }
 }
 
+/// A step's mark: a symbol, or a connector's own icon when the app has fetched it.
+struct StepMark: View {
+    /// An SF Symbol, or `app:<site>`.
+    let mark: String
+    /// The symbol to show for a site with no icon here.
+    var fallback = ActivityIcon.connector
+    var size: CGFloat = 16
+
+    private var site: String? {
+        mark.hasPrefix(ActivityIcon.appPrefix) ? String(mark.dropFirst(ActivityIcon.appPrefix.count)) : nil
+    }
+
+    /// Drawn small: a Live Activity that holds a large picture isn't shown at all.
+    private var image: UIImage? {
+        guard let site, let file = ActivityIcon.iconFile(host: site) else { return nil }
+        return UIImage(contentsOfFile: file.path())?.preparingThumbnail(of: CGSize(width: 60, height: 60))
+    }
+
+    var body: some View {
+        if let image {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .padding(size * 0.08)
+                .background(Color.white)
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+                .unredacted()
+        } else {
+            Image(systemName: site == nil ? mark : fallback)
+                .contentTransition(.symbolEffect(.replace))
+        }
+    }
+}
+
 /// The steps so far, as their icons, ending on the one it's doing now.
 private struct Trail: View {
     let state: BotActivityAttributes.ContentState
@@ -93,11 +128,10 @@ private struct Trail: View {
         if let trail = state.trail, !trail.isEmpty, state.phase == .working {
             HStack(spacing: 6) {
                 ForEach(Array(trail.enumerated()), id: \.offset) { _, icon in
-                    Image(systemName: icon).frame(width: 18)
+                    StepMark(mark: icon).frame(width: 18).opacity(icon.hasPrefix(ActivityIcon.appPrefix) ? 0.7 : 1)
                     Capsule().fill(.tertiary).frame(width: 8, height: 1.5)
                 }
-                Image(systemName: state.symbol).frame(width: 18).foregroundStyle(color)
-                    .contentTransition(.symbolEffect(.replace))
+                StepMark(mark: state.mark, fallback: state.symbol).frame(width: 18).foregroundStyle(color)
             }
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.tertiary)
@@ -125,6 +159,12 @@ private struct Waiting: View {
 
 extension BotActivityAttributes.ContentState {
     /// The step's icon, or one that fits the phase when the bridge didn't send one.
+    /// The connector's site when the step calls one, or the step's symbol.
+    var mark: String {
+        if phase == .working, let app { return ActivityIcon.appPrefix + app }
+        return symbol
+    }
+
     var symbol: String {
         switch phase {
         case .needs: ActivityIcon.needs
@@ -139,9 +179,8 @@ private struct StatusLine: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: state.symbol)
+            StepMark(mark: state.mark, fallback: state.symbol, size: 15)
                 .font(.system(size: 13, weight: .medium))
-                .contentTransition(.symbolEffect(.replace))
             Text(state.status).lineLimit(1)
         }
         .font(.system(size: 15))
@@ -213,9 +252,8 @@ struct BotActivityWidget: Widget {
                 case .working:
                     // What it's doing, then the running timer, which shows it's alive.
                     HStack(spacing: 4) {
-                        Image(systemName: context.state.symbol)
+                        StepMark(mark: context.state.mark, fallback: context.state.symbol, size: 15)
                             .font(.system(size: 12, weight: .semibold))
-                            .contentTransition(.symbolEffect(.replace))
                         Text(timerInterval: context.attributes.started...Date.distantFuture, countsDown: false)
                             .font(.system(size: 13, weight: .medium))
                             .monospacedDigit()

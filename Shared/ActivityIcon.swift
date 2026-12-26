@@ -9,6 +9,22 @@ enum ActivityIcon {
     static let done = "checkmark"
     static let stopping = "stop.circle"
     static let other = "gearshape"
+    /// A connector whose own icon hasn't been fetched, or that has no site to fetch one from.
+    static let connector = "puzzlepiece.extension"
+    /// A step in a Live Activity's trail that is a connector's site, not a symbol: `app:notion.com`.
+    static let appPrefix = "app:"
+
+    /// The connector a step calls, as Hermes spells it in a tool's name: `mcp__<connector>__<tool>`.
+    static func connector(forTool tool: String?) -> String? {
+        let parts = (tool ?? "").lowercased().components(separatedBy: "__")
+        return parts.count >= 3 && parts[0] == "mcp" && !parts[1].isEmpty ? parts[1] : nil
+    }
+
+    /// Where a site's icon is kept once the app has fetched it, in the folder the Live Activity reads too.
+    static func iconFile(host: String) -> URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppIdentity.group)?
+            .appending(path: "icon-\(host.replacingOccurrences(of: "/", with: "_"))")
+    }
 
     /// First match wins, so the more specific names come first.
     static let table: [(keys: [String], symbol: String)] = [

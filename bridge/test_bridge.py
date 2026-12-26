@@ -3077,6 +3077,28 @@ class LiveActivityTests(unittest.TestCase):
         self.assertEqual(self.sent()["event"], "update")
         self.assertEqual(bridge.live_phrase("frobnicate"), "Working on it")
 
+    def test_a_connector_step_carries_its_site(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = pathlib.Path(folder)
+            (home / "config.yaml").write_text(
+                "mcp_servers:\n  acme-notes:\n    url: https://mcp.acme.example/mcp\n"
+                "  local:\n    command: notes\n  off:\n    url: https://off.example\n    enabled: false\n")
+            with mock.patch.object(bridge, "homes", return_value={"family": home}):
+                self.assertEqual(bridge.connector_sites(home), {"acme_notes": "acme.example"})
+                bridge.live_tool("s1", "mcp__acme_notes__search")
+                self.assertEqual(self.sent()["content-state"]["app"], "acme.example")
+                bridge.live["s1"]["sent"] = 0
+                bridge.live_tool("s1", "web_search")
+                state = self.sent()["content-state"]
+                self.assertEqual((state.get("app"), state["trail"]), (None, ["app:acme.example"]))
+                self.assertIsNone(bridge.live_app("family", "mcp__local__read"))
+
+    def test_a_site_is_a_plain_host(self):
+        self.assertEqual(bridge.site_host("https://api.acme.example/v1"), "acme.example")
+        self.assertEqual(bridge.site_host("https://mcp.example"), "mcp.example")
+        for url in ("http://127.0.0.1:9000/mcp", "http://localhost:1/x", "", None, "notes --stdio"):
+            self.assertIsNone(bridge.site_host(url))
+
     def test_rapid_steps_are_skipped(self):
         bridge.live_tool("s1", "web_search")
         bridge.live_tool("s1", "read_file")
