@@ -693,7 +693,7 @@ struct ChatView: View {
             }
             .accessibilityLabel("Add attachment")
             ComposerField(text: $draft, isFocused: $composerFocused, placeholder: "Ask \(chat.bot.name)",
-                          returnSends: returnSends, onSend: { sendDraft() }) { image in
+                          returnSends: returnSends, flows: dictation.isBusy, onSend: { sendDraft() }) { image in
                 addImage(image, name: "Pasted.jpg")
             }
             .padding(.vertical, 8)

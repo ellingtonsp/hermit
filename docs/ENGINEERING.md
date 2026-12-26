@@ -812,6 +812,15 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   you" after 5 s with nothing above 0.007, and Stop's sequence. Stop tapped while the microphone is still
   starting waits for it. Send and Return mid-dictation call `stop(then:)`, so nothing is sent before the
   words are finished.
+- **Words flow in.** The composer's binding always holds the whole text, so `DictationDraft` and Send
+  see what they always did; `ComposerField` only colors it. When the text is replaced from outside while
+  `flows` (dictation busy), `WordFlow` finds where old and new part: new words at the end are painted
+  clear and revealed by a display link at 30 letters a second, faster when more than half a second
+  behind; a change more than 48 units back is a second pass or tidy and cross-fades. The height comes
+  from the revealed part (`flowHeight`), or a long stretch would open the box several empty lines at
+  once, and past six lines the offset is set by hand: `scrollRangeToVisible` did nothing there and the
+  flow ran on out of sight. Typing settles everything at once, so typing attributes never pick up the
+  clear color.
 - Hold to talk is in `ChatView.dictateButton`: a `DragGesture` held 0.35 s starts dictation, and letting go
   calls `stop(then:)` and sends. The button and its hold state share one branch of `trailingControls`, or
   the touch is lost when recording starts and the controls change. A touch taken away, such as by the first
