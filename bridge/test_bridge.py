@@ -3093,6 +3093,16 @@ class LiveActivityTests(unittest.TestCase):
                 self.assertEqual((state.get("app"), state["trail"]), (None, ["app:acme.example"]))
                 self.assertIsNone(bridge.live_app("family", "mcp__local__read"))
 
+    def test_a_page_a_bot_opens_carries_its_site(self):
+        bridge.live_tool("s1", "browser_navigate", "{'url': 'https://Docs.Acme.example/pricing?x=1'}")
+        self.assertEqual(self.sent()["content-state"]["app"], "docs.acme.example")
+        bridge.live_tool("s1", "browser_click", "{'ref': 'e12'}")
+        self.assertEqual(bridge.live["s1"]["app"], "docs.acme.example")
+        self.assertEqual(bridge.page_site("web_extract", "{'urls': ['http://acme.example/a']}"), "acme.example")
+        for tool, detail in (("web_search", "{'query': 'https://acme.example'}"), ("browser_navigate", "{'url': 'http://127.0.0.1:8080'}"),
+                             ("browser_snapshot", "{}"), ("terminal", "curl https://acme.example")):
+            self.assertIsNone(bridge.page_site(tool, detail))
+
     def test_a_site_is_a_plain_host(self):
         self.assertEqual(bridge.site_host("https://api.acme.example/v1"), "acme.example")
         self.assertEqual(bridge.site_host("https://mcp.example"), "mcp.example")
