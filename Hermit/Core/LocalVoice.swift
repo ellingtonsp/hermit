@@ -221,6 +221,17 @@ final class CallListener: @unchecked Sendable {
         }
     }
 
+    /// The stretch being said right now, without ending it, for writing words out as they're spoken. Nil when
+    /// nobody is mid-sentence. `settled` is true once the last few tenths of a second were quiet, so the last
+    /// word is whole.
+    func stretchSoFar() -> (wav: Data, range: Range<Int>, settled: Bool)? {
+        lock.withLock {
+            let end = allStart + all.count
+            guard keepsWholeSession, detector.inSpeech, cut >= allStart, end > cut else { return nil }
+            return (UtteranceDetector.wav(Array(all[(cut - allStart)...])), cut..<end, end - lastLoud > 16_000 * 3 / 10)
+        }
+    }
+
     /// Stops, and hands back the stretch in progress with its range, if anything in it was speech.
     func finishStretch() -> (Data, Range<Int>)? {
         #if DEBUG

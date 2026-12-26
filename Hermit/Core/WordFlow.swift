@@ -21,7 +21,8 @@ struct WordFlow: Equatable {
     enum Change: Equatable {
         /// New words at the end: they flow in from where the texts part.
         case flow
-        /// Words changed further back, by a second pass or the tidy: the whole text fades over.
+        /// Words changed further back, by a second pass or the tidy: what's showing fades over, and anything
+        /// after it still flows in.
         case fade
         /// Nothing to bring in, such as words taken away.
         case show
@@ -38,7 +39,9 @@ struct WordFlow: Equatable {
             return .show
         }
         guard before.length - common <= Self.rewrite else {
-            finish()
+            // What was showing fades over to its new wording, and anything not yet shown keeps flowing in.
+            shown = Double(min(visible, after.length))
+            isFlowing = shown < Double(after.length)
             return .fade
         }
         shown = Double(min(visible, common))

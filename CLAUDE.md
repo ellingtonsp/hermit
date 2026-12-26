@@ -143,7 +143,7 @@ paired with its own key, for a test bridge whose `device_for` knows it (Watching
 as last seen thirty hours ago, for "Where we left off" (point `RECAPS`, `OVERVIEW` and `INTEGRATIONS` at scratch
 files too). `HERMES_CARD={"card": {...}}` shows that card at the end of the opened chat, `HERMES_REPLY=<text>`
 shows that text as a bot's reply there (`\n` for a new line, so `![a](https://…)` lines make pictures),
-`HERMES_PHOTOS=3` shows that many photos as if you had sent them, and `HERMES_FILE=<full path>` opens that file
+`HERMES_DICTATION_LIVE=1` has any dictation engine write words as you speak, `HERMES_PHOTOS=3` shows that many photos as if you had sent them, and `HERMES_FILE=<full path>` opens that file
 over whatever screen is up.
 
 Hermes scans a plugin when it's installed or updated and blocks a "caution" verdict, which locks users out of

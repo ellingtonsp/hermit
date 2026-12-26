@@ -144,21 +144,16 @@ struct ComposerField: UIViewRepresentable {
         /// look at earlier ones fades over.
         func wrote(_ text: String, over old: String, in view: UITextView) {
             guard parent.flows, !UIAccessibility.isReduceMotionEnabled else { return settle(view) }
-            switch flow.change(from: old, to: text) {
-            case .show:
-                settle(view)
-            case .fade:
-                settle(view)
-                fade(view)
-            case .flow:
-                flowing = view
-                view.tintColor = .clear
-                paint(view, from: 0)
-                if link == nil {
-                    let link = CADisplayLink(target: self, selector: #selector(step))
-                    link.add(to: .main, forMode: .common)
-                    self.link = link
-                }
+            let change = flow.change(from: old, to: text)
+            if change == .fade { fade(view) }
+            guard flow.isFlowing else { return settle(view) }
+            flowing = view
+            view.tintColor = .clear
+            paint(view, from: 0)
+            if link == nil {
+                let link = CADisplayLink(target: self, selector: #selector(step))
+                link.add(to: .main, forMode: .common)
+                self.link = link
             }
         }
 

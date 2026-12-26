@@ -12,8 +12,13 @@ Last updated 2026-12-25. Update this when something is confirmed, breaks, or the
   flowed in, the box grew to six lines and then followed the writing, and the words turned full at Stop.
 - **Unit tests:** where a flow starts, its pace and catching up, a changed last word, a second look.
 - **Not tested:** a real phone, Apple's engine and Whisper, typing mid-flow, iPad and the Mac app.
-- The Mac and Whisper engines still hand words over at each pause, so they flow in after you stop
-  speaking, not as you speak.
+- **Words as you speak, with Whisper** (Dictation settings, on unless turned off): the sentence being said
+  is written out about once a second, so its words show while you're still talking, and the finished
+  stretch then takes their place. The Mac engine still hands words over at each pause.
+  **iPhone simulator, with the debug switch that lets the Mac engine do the same:** 17 looks over 17 s of
+  generated speech, 0.2 s each; words showed mid-sentence, a misheard phrase was put right by the next
+  look, and the finished stretches replaced them. **Not tested:** Whisper itself writing as you speak,
+  and what it costs a real phone.
 
 ## Bot browser and the computer's screen leave Hermit Dev (2026-12-25, build 53)
 

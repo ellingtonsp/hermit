@@ -72,6 +72,7 @@ struct DictationSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(DictationEngine.key) private var engine = DictationEngine.apple.rawValue
     @AppStorage(Integrations.macDictation) private var macDictation = true
+    @AppStorage(StretchDictation.liveKey) private var live = true
     @State private var library = WhisperLibrary.shared
     @State private var mac: DictationStatus?
     @State private var macUnknown: String?
@@ -91,6 +92,9 @@ struct DictationSettingsView: View {
                     option(.whisper, note: library.installed.isEmpty ? "Download a model below first" : whisperNote,
                            locked: library.installed.isEmpty)
                 }
+                SettingsCard {
+                    ToggleRow(title: "Words as you speak", subtitle: "With Whisper, what you're saying is written out about once a second, not only when you pause. Uses more battery on long dictations.", isOn: $live)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Whisper models").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
                         .padding(.horizontal, 4)
@@ -101,7 +105,7 @@ struct DictationSettingsView: View {
                         }
                     }
                 }
-                Text("Your \(Host.name) and Whisper write out what you say each time you pause, so words land a moment after you stop rather than as you speak, and read the last few sentences over together at a longer pause. With any of them, Stop reads the whole thing over once more, and Tidy dictation, under Voice in Settings, has the model calls use on your \(Host.name) fix punctuation and the corrections you said out loud. Typing while you dictate still works. Nothing downloads until you tap Download, models aren't included in iCloud backups, and they stay on this \(Device.name) until you delete them.")
+                Text("Your \(Host.name) writes out what you say each time you pause, so words land a moment after you stop. Whisper does too, and with Words as you speak on it also writes out the sentence you're in the middle of, so its last word or two can change. Both read the last few sentences over together at a longer pause. With any of them, Stop reads the whole thing over once more, and Tidy dictation, under Voice in Settings, has the model calls use on your \(Host.name) fix punctuation and the corrections you said out loud. Typing while you dictate still works. Nothing downloads until you tap Download, models aren't included in iCloud backups, and they stay on this \(Device.name) until you delete them.")
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Theme.secondary)
             }
