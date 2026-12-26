@@ -13,6 +13,12 @@ Last updated 2026-12-25. Update this when something is confirmed, breaks, or the
   Tidings (with its dot), and a round search button that opens the search field over them. Waiting and
   Tidings are pages with the bar under them instead of sheets, and the Chats/Projects switch under the
   header is gone. Routines stay under More.
+- On iOS 26 and later the bar is the system's own tab bar (a `TabView`), so the glass and the lens under a
+  finger are the system's; the bar drawn in the app remains for iOS 18 and a narrow Mac window. Search is
+  the app's own field over the keyboard, since the system's needs a navigation bar and Home has none.
+  **iPhone simulator (iOS 27), demo data:** each tab, Waiting's count, search with results, a chat opened
+  from the results covering the bar, and coming back to the results. Tidings no longer shows its dot for
+  news on the system bar, only on the drawn one. Not on a real phone yet.
 - **iPhone simulator, demo data:** each place opened from the bar, the count and dot showed, search opened
   with the keyboard and Cancel.
 - **Unit tests:** which places the bar holds, and falling back to the chats when a place leaves it.
