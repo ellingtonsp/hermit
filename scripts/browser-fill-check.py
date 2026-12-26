@@ -9,9 +9,10 @@ reads the page and makes the card; the owner's entry on that card goes in throug
 whether each was right, and checks the things that must not happen: typing into a tab on another site, typing
 when there's no field that fits, and the secret appearing in anything the bridge printed.
 
-Needs the bot browser running (Integrations → Bot browser on, so the bridge starts it). Run with the Hermes venv:
+Needs the bot browser running (Integrations → Bot browser on, so the bridge starts it). Run with the Hermes venv,
+as a bot that uses the bot browser (its home in HERMES_HOME):
 
-    ~/.hermes/hermes-agent/venv/bin/python3 scripts/browser-fill-check.py
+    HERMES_HOME=~/.hermes/profiles/<bot> ~/.hermes/hermes-agent/venv/bin/python3 scripts/browser-fill-check.py
 """
 
 import contextlib
@@ -277,6 +278,42 @@ def main() -> int:
             state = wait_for("verify")
             check("a two-step sign-in waits for the password page", state.get("email_ok") is True
                   and state.get("password_ok") is True, json.dumps(state))
+
+            # A login picked by name from Hermes's password manager (a stand-in here): the bridge lists what
+            # fits the page, fills it, then enters its one-time code. The real reading, matching and refusals run.
+            def vault(bot, action, fields=None):
+                if action == "list":
+                    return {"logins": [{"id": "t:1", "label": "Fake site", "username": "owner@example.com", "origins": [SITE], "source": "Test vault"},
+                                       {"id": "t:2", "label": "Elsewhere", "username": "x", "origins": ["https://elsewhere.example"], "source": "Test vault"}],
+                            "sources": ["Test vault"], "locked": []}
+                origins = [SITE] if (fields or {}).get("id") == "t:1" else ["https://elsewhere.example"]
+                return {"origins": origins, "username": "owner@example.com", "password": password, "code": code}
+            real_ask, bridge.hermit_vault.ask = bridge.hermit_vault.ask, vault
+            bridge.hermit_vault.kept.clear()
+            try:
+                site("/reset")
+                tab = bridge.browser_open(f"{SITE}/login2")["id"]
+                opened.append(tab)
+                settle(tab, "Sign in")
+                offered = bridge.browser_logins(tab, None)
+                check("a page is offered only the logins saved for it", [l["id"] for l in offered["logins"]] == ["t:1"]
+                      and not any("password" in l for l in offered["logins"]), json.dumps(offered))
+                try:
+                    bridge.browser_login({"site": SITE, "tab": tab, "id": "t:2"})
+                    check("refuses a login saved for another site", False, "it typed")
+                except bridge.BrowserError as error:
+                    check("refuses a login saved for another site", "another site" in str(error), str(error))
+                bridge.browser_login({"site": SITE, "tab": tab, "id": "t:1"})
+                state = wait_for("verify")
+                check("a login from the password manager signs in", state.get("email_ok") is True
+                      and state.get("password_ok") is True, json.dumps(state))
+                settle(tab, "Verify")
+                bridge.browser_login({"site": SITE, "tab": tab, "id": "t:1", "code": True})
+                state = wait_for("done")
+                check("its one-time code passes the next step", state.get("code_ok") is True, json.dumps(state))
+            finally:
+                bridge.hermit_vault.ask = real_ask
+                bridge.hermit_vault.kept.clear()
 
             # A pop-up opened from a tab says which tab opened it, so the live view can follow it.
             tab = bridge.browser_open(f"{SITE}/popup")["id"]

@@ -27,6 +27,9 @@ enum Integrations {
     /// The computer's own screen, watched and used from the app. Off until turned on, and enforced on the
     /// computer, which also needs its own permission for it.
     static let macScreen = "integration.macScreen"
+    /// Sign-ins in the bot browser filled from the password manager Hermes uses, picked here by name. On by
+    /// default; the computer refuses them while it's off.
+    static let browserLogins = "integration.browserLogins"
     /// Calls heard and spoken on the Mac, with Hermes's own voice and a model there. On by default, and the
     /// Mac refuses them while it's off.
     static let macCalls = "integration.macCalls"
@@ -66,7 +69,7 @@ enum Integrations {
          "terminal": isOn(terminal, default: false), "cardActions": isOn(cardActions, default: false), "recaps": Recap.isOn,
          "macCalls": isOn(macCalls, default: true), "macDictation": isOn(macDictation, default: true),
          "dictationTidy": isOn(dictationTidy, default: true), "botBrowser": isOn(botBrowser, default: false),
-         "macScreen": isOn(macScreen, default: false),
+         "macScreen": isOn(macScreen, default: false), "browserLogins": isOn(browserLogins, default: true),
          "subjects": isOn(subjects, default: false), "cardHelpers": isOn(cardHelpers, default: true),
          "prepareWork": isOn(prepareWork, default: true), "infoCards": isOn(infoCards, default: true),
          "pageRefresh": isOn(pageRefresh, default: true), "nextStep": isOn(nextStep, default: true)]
@@ -77,7 +80,7 @@ enum Integrations {
         for (name, key, standard) in [("messagesRead", messagesRead, false), ("notes", notes, false), ("terminal", terminal, false),
                                        ("cardActions", cardActions, false), ("macCalls", macCalls, true),
                                        ("macDictation", macDictation, true), ("dictationTidy", dictationTidy, true),
-                                       ("botBrowser", botBrowser, false), ("macScreen", macScreen, false),
+                                       ("botBrowser", botBrowser, false), ("macScreen", macScreen, false), ("browserLogins", browserLogins, true),
                                        ("subjects", subjects, false),
                                        ("cardHelpers", cardHelpers, true), ("prepareWork", prepareWork, true),
                                        ("infoCards", infoCards, true), ("pageRefresh", pageRefresh, true),

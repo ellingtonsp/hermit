@@ -98,7 +98,7 @@ scripts/release-mac.sh "What changed"   # notarizes, publishes to hermit-bridge 
 
 # Bot browser (the bridge runs it while Integrations → Bot browser is on): check card entries reach the right
 # fields on a fake sign-in site
-~/.hermes/hermes-agent/venv/bin/python3 scripts/browser-fill-check.py
+HERMES_HOME=~/.hermes/profiles/<bot> ~/.hermes/hermes-agent/venv/bin/python3 scripts/browser-fill-check.py
 python3 scripts/connect-bot-browser.py --list     # which bots use it; name bots to connect, --undo to put back
 
 # Morning brief: routine output to notification, offline. --from <bot> uses its latest real brief,
@@ -156,7 +156,7 @@ Card designs (kinds) live in each bot's `hermit/cards/` and in `~/.hermes/hermit
 a card button's `call` runs inside the bot's own turn through the plugin's `pre_llm_call`. A bot deep in a long
 session can hold a stale description of `hermes_card`; the phone guidance tells it to look the tool up again.
 
-Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.36). Run `scripts/fetch-webrtc.sh`
+Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.37). Run `scripts/fetch-webrtc.sh`
 once on a fresh clone, since `Vendor/` is gitignored and Xcode's package resolver hung on WebRTC.
 
 ## Connection facts

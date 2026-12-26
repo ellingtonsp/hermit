@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 target=${1:-~/Developer/hermit-bridge}
 cp plugin/hermes-cards/__init__.py "$target/"
 rm -rf "$target/skills" && cp -R plugin/hermes-cards/skills "$target/skills"
-cp bridge/hermes_app_bridge.py bridge/hermit_setup.py bridge/hermit_decisions.py bridge/hermit_screen.py bridge/render_faces.mjs "$target/bridge/"
+cp bridge/hermes_app_bridge.py bridge/hermit_setup.py bridge/hermit_decisions.py bridge/hermit_screen.py bridge/hermit_vault.py bridge/render_faces.mjs "$target/bridge/"
 rm -rf "$target/bridge/third_party" && cp -R bridge/third_party "$target/bridge/third_party"
 # Keep the public package identity while copying every tool and hook declaration.
 sed -e 's/^name:.*/name: hermit/' \
