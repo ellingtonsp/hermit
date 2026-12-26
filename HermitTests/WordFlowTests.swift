@@ -4,7 +4,8 @@ import Testing
 struct WordFlowTests {
     @Test func newWordsFlowFromWhereTheyStart() {
         var flow = WordFlow()
-        #expect(flow.change(from: "Type here. ", to: "Type here. I'm really fond") == .flow)
+        let step1 = flow.change(from: "Type here. ", to: "Type here. I'm really fond")
+        #expect(step1 == .flow)
         #expect(flow.shown == 11)
         #expect(flow.opacity(at: 5) == 1)
         #expect(flow.opacity(at: 11) == 1)
@@ -16,7 +17,8 @@ struct WordFlowTests {
     @Test func itKeepsPaceAndCatchesUp() {
         var flow = WordFlow()
         _ = flow.change(from: "", to: String(repeating: "a", count: 30))
-        #expect(flow.advance(0.1))
+        let step2 = flow.advance(0.1)
+        #expect(step2)
         #expect(flow.shown == 6)
         // A long stretch landing at once is mostly in within a second, not ten.
         _ = flow.change(from: "", to: String(repeating: "a", count: 300))
@@ -31,22 +33,27 @@ struct WordFlowTests {
         var flow = WordFlow()
         _ = flow.change(from: "", to: "one two three")
         _ = flow.advance(0.1)
-        #expect(flow.change(from: "one two three", to: "one two three four") == .flow)
+        let step3 = flow.change(from: "one two three", to: "one two three four")
+        #expect(step3 == .flow)
         #expect(flow.shown == 3)
     }
 
     @Test func aChangedLastWordFlowsAgainFromTheChange() {
         var flow = WordFlow()
-        #expect(flow.change(from: "I'm really fawn", to: "I'm really fond of") == .flow)
+        let step4 = flow.change(from: "I'm really fawn", to: "I'm really fond of")
+        #expect(step4 == .flow)
         #expect(flow.shown == 12)
     }
 
     @Test func aSecondLookFadesAndTakingWordsAwayJustShows() {
         var flow = WordFlow()
         let said = "so the thing I wanted to say is that we should probably meet on Tuesday afternoon"
-        #expect(flow.change(from: said, to: "So, the thing I wanted to say is that we should meet on Tuesday afternoon.") == .fade)
+        let step5 = flow.change(from: said, to: "So, the thing I wanted to say is that we should meet on Tuesday afternoon.")
+        #expect(step5 == .fade)
         #expect(!flow.isFlowing)
-        #expect(flow.change(from: said, to: "") == .show)
-        #expect(flow.change(from: said, to: String(said.dropLast(4))) == .show)
+        let step6 = flow.change(from: said, to: "")
+        #expect(step6 == .show)
+        let step7 = flow.change(from: said, to: String(said.dropLast(4)))
+        #expect(step7 == .show)
     }
 }
