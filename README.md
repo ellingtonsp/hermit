@@ -98,6 +98,10 @@ system's own tab bar.
   ring: red when it needs you, an open arc in its color while it works, a count when it has something new.
   **A Bot** is one bot you pick, with a microphone button that opens its chat already listening and a phone
   button that calls it.
+- **Pinned cards:** touch and hold a card in a chat and choose **Pin to Home Screen**, then add the **Pinned
+  Card** widget and pick it. The widget shows the card's heading, status, a progress bar and up to six values.
+  When the bot sends a newer version of that card, the widget changes with it the next time Hermit loads that
+  chat. A bot gives a card it means to update an `id`; a card without one is matched by its title.
 - **Controls:** **Ask a Bot** and **Call a Bot** go in Control Center, on the Lock Screen's corners and on the
   Action button. Each is for a bot you pick, and opens its chat listening or calling.
 

@@ -9,6 +9,7 @@ struct HermesLiveBundle: WidgetBundle {
         InboxWidget()
         BotsWidget()
         BotWidget()
+        PinnedCardWidget()
         AskBotControl()
         CallBotControl()
     }

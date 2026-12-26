@@ -108,6 +108,7 @@ final class ChatModel {
             MarkdownDocument.prepare(lines.compactMap {
                 if case .assistant(let text) = $0.kind { text } else { nil }
             })
+            Pins.follow(profile: bot.profile, lines: lines)
         }
     }
     private(set) var streamingText = "" { didSet { noteLive() } }

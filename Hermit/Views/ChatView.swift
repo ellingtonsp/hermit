@@ -1269,6 +1269,7 @@ private struct TranscriptRow: View {
             }, mail: chat, mailCard: line.id,
                          solo: chat.soloJobs[line.id], soloTaken: chat.soloTaken.contains(line.id),
                          onSoloTake: { talk in chat.takeSolo(onCard: line.id, talk: talk) })
+                .contextMenu { PinCardButton(card: card, bot: bot) }
         } else {
             LineView(line: line, accent: accent, onEdit: onEdit, onRead: onRead).equatable()
         }
@@ -1518,5 +1519,24 @@ private struct HiddenCardSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+
+/// On a card's menu: keeps it on the Home Screen as a widget, where the bot's newer one takes its place.
+struct PinCardButton: View {
+    let card: RichCard
+    let bot: Bot
+
+    var body: some View {
+        #if !targetEnvironment(macCatalyst)
+        if Pins.canPin(card) {
+            if Pins.isPinned(card, profile: bot.profile) {
+                Button("Unpin from Home Screen", systemImage: "pin.slash") { Pins.unpin(card, profile: bot.profile) }
+            } else {
+                Button("Pin to Home Screen", systemImage: "pin") { Pins.pin(card, bot: bot) }
+            }
+        }
+        #endif
     }
 }
