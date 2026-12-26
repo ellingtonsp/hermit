@@ -12,6 +12,7 @@ final class PushManager: NSObject, UIApplicationDelegate, UNUserNotificationCent
         NotificationActions.register()
         // First, so a bot's call that woke the app is delivered.
         IncomingCalls.shared.start()
+        Task { @MainActor in LiveActivities.listen() }
         // Health and Places wake the app in the background, and deliver only to an app that's listening again.
         Task { @MainActor in await AppStore.shared.startDeviceSources() }
         return true

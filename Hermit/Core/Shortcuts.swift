@@ -14,7 +14,8 @@ extension AppStore {
             let shown = entry.onWidgets(preview: summaries[bot.id]?.preview ?? "")
             return InboxSnapshot.Item(profile: bot.profile, name: bot.name, preview: shown.preview,
                                       unread: entry.unread, need: shown.need,
-                                      colorHex: Self.hex(AvatarStore.shared.accent(for: bot).fill))
+                                      colorHex: Self.hex(AvatarStore.shared.accent(for: bot).fill),
+                                      approval: entry.approval(session: bot.sessionId))
         }
         // Needs first, then unread, keeping the inbox's order within each.
         let ordered = items.filter { $0.need != nil } + items.filter { $0.need == nil && $0.unread > 0 }

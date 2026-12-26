@@ -41,6 +41,83 @@ private struct Face: View {
     }
 }
 
+extension BotActivityAttributes {
+    /// The bot's color. The Mac doesn't know it, so an activity it started looks it up in what the app saved.
+    var color: Color {
+        if !colorHex.isEmpty { return Color(hex: colorHex) }
+        return Color(hex: InboxSnapshot.load()?.items.first { $0.profile == profile }?.colorHex ?? "")
+    }
+}
+
+/// Allow and Deny for an approval, on the activity or the widget.
+struct AnswerButtons: View {
+    let profile: String
+    let session: String
+    let prompt: String
+    let generation: Int
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            button("Deny", allow: false)
+            button("Allow", allow: true)
+        }
+    }
+
+    private func button(_ title: String, allow: Bool) -> some View {
+        Button(intent: AnswerApprovalIntent(profile: profile, session: session, prompt: prompt,
+                                            generation: generation, allow: allow)) {
+            Text(title)
+                .font(.system(size: compact ? 12 : 15, weight: .semibold))
+                .frame(maxWidth: compact ? nil : .infinity)
+                .padding(.horizontal, compact ? 10 : 0)
+                .padding(.vertical, compact ? 5 : 9)
+                .foregroundStyle(allow ? Color.black : .white)
+                .background(allow ? Color.white : Color.white.opacity(0.16), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The steps so far, as their icons, ending on the one it's doing now.
+private struct Trail: View {
+    let state: BotActivityAttributes.ContentState
+    let color: Color
+
+    var body: some View {
+        if let trail = state.trail, !trail.isEmpty, state.phase == .working {
+            HStack(spacing: 6) {
+                ForEach(Array(trail.enumerated()), id: \.offset) { _, icon in
+                    Image(systemName: icon).frame(width: 18)
+                    Capsule().fill(.tertiary).frame(width: 8, height: 1.5)
+                }
+                Image(systemName: state.symbol).frame(width: 18).foregroundStyle(color)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.tertiary)
+        }
+    }
+}
+
+/// What waits on you, and Allow and Deny when it's an approval that can be read here.
+private struct Waiting: View {
+    let context: ActivityViewContext<BotActivityAttributes>
+
+    var body: some View {
+        let state = context.state
+        if state.phase != .working {
+            if let detail = state.detail {
+                Text(detail).font(.system(size: 14)).lineLimit(2)
+            }
+            if state.phase == .needs, state.detail != nil, let prompt = state.prompt, let generation = state.generation {
+                AnswerButtons(profile: context.attributes.profile, session: context.attributes.session,
+                              prompt: prompt, generation: generation)
+            }
+        }
+    }
+}
+
 extension BotActivityAttributes.ContentState {
     /// The step's icon, or one that fits the phase when the bridge didn't send one.
     var symbol: String {
@@ -75,7 +152,7 @@ private struct LockScreenView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Face(profile: context.attributes.profile, color: Color(hex: context.attributes.colorHex), size: 40)
+                Face(profile: context.attributes.profile, color: context.attributes.color, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(context.attributes.botName).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                     StatusLine(state: state)
@@ -90,9 +167,8 @@ private struct LockScreenView: View {
                         .frame(width: 52)
                 }
             }
-            if let detail = state.detail, state.phase != .working {
-                Text(detail).font(.system(size: 14)).lineLimit(2)
-            }
+            Trail(state: state, color: context.attributes.color)
+            Waiting(context: context)
         }
         .padding(14)
     }
@@ -104,7 +180,7 @@ struct BotActivityWidget: Widget {
             LockScreenView(context: context)
                 .activityBackgroundTint(nil)
         } dynamicIsland: { context in
-            let color = Color(hex: context.attributes.colorHex)
+            let color = context.attributes.color
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Face(profile: context.attributes.profile, color: color, size: 40).padding(.leading, 4)
@@ -118,10 +194,10 @@ struct BotActivityWidget: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 8) {
-                        if let detail = context.state.detail, context.state.phase != .working {
-                            Text(detail).font(.system(size: 14)).lineLimit(2)
-                        }
+                        Trail(state: context.state, color: color)
+                        Waiting(context: context)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
                 Face(profile: context.attributes.profile, color: color, size: 22)

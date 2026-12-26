@@ -960,8 +960,12 @@ final class AppStore {
                                       muted: defaults.stringArray(forKey: "mutedProfiles") ?? [],
                                       mutedRoutines: defaults.stringArray(forKey: "mutedRoutines") ?? [],
                                       mutedUntil: mutedUntil, callToken: callToken, botsCanCall: botsCanCall,
-                                      ringingRoutines: defaults.stringArray(forKey: "ringingRoutines") ?? [])
+                                      ringingRoutines: defaults.stringArray(forKey: "ringingRoutines") ?? [],
+                                      liveToken: LiveActivities.startToken)
     }
+
+    /// The token that lets the Mac start a Live Activity here, or its removal when they're switched off.
+    func liveStartChanged() async { await syncDevice() }
 
     /// Reloads every row. A call made while one is running waits for it rather than starting a second, unless
     /// `fresh`, which is for after the bot list itself changed, when the running one may have missed it.

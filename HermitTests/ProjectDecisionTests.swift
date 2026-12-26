@@ -57,4 +57,18 @@ struct ProjectDecisionTests {
         entry.needs = []
         #expect(entry.onWidgets(preview: "Knee is Friday").need == nil)
     }
+
+    @Test @MainActor func aWidgetAnswersOnlyAnApprovalItCanShow() throws {
+        let bot = Bot(profile: "family", name: "Family", shape: .triangle, color: .green)
+        let need = try JSONDecoder().decode(InboxState.Need.self, from: Data(
+            #"{"kind": "approval", "title": "Run the export", "prompt": "p1", "generation": 7}"#.utf8))
+        var entry = InboxEntry(item: .bot(bot), needs: [need])
+        #expect(entry.approval(session: "s1") == .init(session: "s1", prompt: "p1", generation: 7, detail: "Run the export"))
+        #expect(entry.approval(session: nil) == nil)
+        entry.isPrivate = true
+        #expect(entry.approval(session: "s1") == nil)
+        // A question, or an approval from a Mac that sends no ID, opens the app instead.
+        entry = InboxEntry(item: .bot(bot), needs: [.init(kind: "approval", title: "Run the export")])
+        #expect(entry.approval(session: "s1") == nil)
+    }
 }

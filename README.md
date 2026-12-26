@@ -169,8 +169,18 @@ a reply you're watching doesn't also buzz, and a locked phone always gets the pu
 ### Live Activities
 
 When you send a message, the bot appears on the Lock Screen and in the Dynamic Island with its face, what
-it's doing in plain words, and a timer. It keeps updating over push even if you close the app. It only
-tracks progress: when the job is done it disappears, and anything that needs you arrives as a notification.
+it's doing in plain words, and a timer. It keeps updating over push even if you close the app. Under the
+status, small icons trail the steps it has taken so far. When the job is done it disappears, and the reply
+arrives as a notification.
+
+When a bot needs your OK to run something, the activity shows what it wants to do with **Allow** and **Deny**,
+on the Lock Screen and in the expanded Dynamic Island. The phone has to be unlocked for either to count. The
+medium inbox widget has the same two buttons beside a bot that's waiting on an approval. A question that needs
+typing, or anything about a private project, has no buttons and opens the chat.
+
+A turn you start away from the open app gets one too: a reply typed on a notification, an answer from the Lock
+Screen, a shortcut. The Mac starts it by push, and only on devices where Live Activities are on. A routine's
+own run doesn't show one yet.
 
 ### Waiting on you
 

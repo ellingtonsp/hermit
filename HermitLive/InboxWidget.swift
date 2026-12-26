@@ -94,11 +94,16 @@ private struct InboxWidgetView: View {
             Circle().fill(Color(hex: item.colorHex)).frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                Text(item.need ?? item.preview).font(.system(size: 12))
+                // An approval that can be allowed here says what it's for, since that's what you'd be allowing.
+                Text(family == .systemMedium ? item.approval?.detail ?? item.need ?? item.preview : item.need ?? item.preview)
+                    .font(.system(size: 12))
                     .foregroundStyle(item.need?.hasPrefix("Needs your OK") == true ? .red : .gray).lineLimit(1)
             }
             Spacer(minLength: 0)
-            if item.unread > 0 {
+            if let approval = item.approval, family == .systemMedium {
+                AnswerButtons(profile: item.profile, session: approval.session, prompt: approval.prompt,
+                              generation: approval.generation, compact: true)
+            } else if item.unread > 0 {
                 Text("\(item.unread)").font(.system(size: 11, weight: .semibold)).foregroundStyle(.black)
                     .padding(.horizontal, 6).padding(.vertical, 2).background(Color(hex: item.colorHex), in: Capsule())
             }
@@ -120,6 +125,7 @@ private extension Color {
 extension InboxSnapshot {
     static let sample = InboxSnapshot(items: [
         .init(profile: "chief-of-staff", name: "Chief of Staff", preview: "Your 10:00 is confirmed", unread: 2, need: nil, colorHex: "8FE3D6"),
-        .init(profile: "legal", name: "Legal Desk", preview: "", unread: 0, need: "Needs your OK", colorHex: "E5484D"),
+        .init(profile: "legal", name: "Legal Desk", preview: "", unread: 0, need: "Needs your OK", colorHex: "E5484D",
+              approval: .init(session: "sample", prompt: "sample", generation: 0, detail: "Send the signed copy")),
     ], updated: .now)
 }

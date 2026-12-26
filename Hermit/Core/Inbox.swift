@@ -13,6 +13,9 @@ struct InboxState: Decodable, Equatable, Sendable {
         var full: RichCard? = nil
         /// The day it's for, as YYYY-MM-DD, when it has one. See `CardDay`.
         var due: String? = nil
+        /// An approval's ID and turn, for Allow and Deny on a widget. Nil for a question, or from an older Mac.
+        var prompt: String? = nil
+        var generation: Int? = nil
 
         init(kind: String, title: String, card: String? = nil, full: RichCard? = nil, due: String? = nil) {
             self.kind = kind
@@ -22,7 +25,7 @@ struct InboxState: Decodable, Equatable, Sendable {
             self.due = due
         }
 
-        private enum CodingKeys: String, CodingKey { case kind, title, card, full, due }
+        private enum CodingKeys: String, CodingKey { case kind, title, card, full, due, prompt, generation }
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -32,10 +35,13 @@ struct InboxState: Decodable, Equatable, Sendable {
             // A card this build can't read still waits, by its title.
             full = try? values.decodeIfPresent(RichCard.self, forKey: .full)
             due = try? values.decodeIfPresent(String.self, forKey: .due)
+            prompt = try? values.decodeIfPresent(String.self, forKey: .prompt)
+            generation = try? values.decodeIfPresent(Int.self, forKey: .generation)
         }
 
         static func == (lhs: Need, rhs: Need) -> Bool {
             lhs.kind == rhs.kind && lhs.title == rhs.title && lhs.card == rhs.card && lhs.full == rhs.full && lhs.due == rhs.due
+                && lhs.prompt == rhs.prompt && lhs.generation == rhs.generation
         }
 
         func hash(into hasher: inout Hasher) {
@@ -114,6 +120,14 @@ struct InboxEntry: Identifiable {
     func onWidgets(preview: String) -> (need: String?, preview: String) {
         guard isPrivate else { return (needs.first?.label, preview) }
         return (needs.first.map { $0.kind == "approval" ? $0.label : "Waiting on you" }, "Something private")
+    }
+
+    /// The approval a widget can answer: the first thing waiting, when its words can be shown there.
+    /// Only what can be read can be allowed, so a private one opens the app instead.
+    func approval(session: String?) -> InboxSnapshot.Approval? {
+        guard !isPrivate, let need = needs.first, need.kind == "approval", !need.title.isEmpty, let session,
+              let prompt = need.prompt, let generation = need.generation else { return nil }
+        return .init(session: session, prompt: prompt, generation: generation, detail: need.title)
     }
 
     var id: String {

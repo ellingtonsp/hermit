@@ -388,6 +388,14 @@ class InboxTests(unittest.TestCase):
         self.assertEqual(state["needs"][0], {"kind": "approval", "title": "Run the export"})
         self.assertTrue(state["working"])
 
+    def test_an_approval_carries_what_a_widget_needs_to_answer_it(self):
+        watcher = mock.Mock(running=True, generation=7, pending={"p1": {"prompt_id": "p1", "description": "Run the export"},
+                                                                 "p2": {"prompt_id": "p2", "question": "Which?"}})
+        with mock.patch.dict(bridge.watchers, {"s1": watcher}):
+            needs = self.state()["needs"]
+        self.assertEqual(needs[0], {"kind": "approval", "title": "Run the export", "prompt": "p1", "generation": 7})
+        self.assertEqual(needs[1], {"kind": "approval", "title": "Which?"})
+
     def test_unknown_profiles_are_skipped(self):
         self.assertEqual(bridge.inbox_state([{"profile": "nope", "session": "s1"}, {"profile": "family"}]), [])
 
@@ -3100,9 +3108,10 @@ class LiveActivityTests(unittest.TestCase):
     def finish(self):
         bridge.live_finish("s1", "All **done** here")
 
-    def test_an_approval_shows_on_the_activity_without_buttons(self):
+    def test_an_approval_carries_what_allow_and_deny_need(self):
         bridge.live_needs("s1", {"prompt_id": "p1", "description": "Run it"}, 7)
-        self.assertEqual(self.sent()["content-state"], {"phase": "needs", "status": "Needs your OK", "detail": "Run it"})
+        self.assertEqual(self.sent()["content-state"], {"phase": "needs", "status": "Needs your OK", "detail": "Run it",
+                                                        "prompt": "p1", "generation": 7})
         self.assertNotIn("alert", self.sent())
 
     def test_finishing_ends_it_once(self):
@@ -3114,6 +3123,64 @@ class LiveActivityTests(unittest.TestCase):
         self.post.reset_mock()
         self.finish()
         self.post.assert_not_called()
+
+    def test_a_question_or_something_private_gets_no_buttons(self):
+        bridge.live_needs("s1", {"prompt_id": "p1", "question": "Which one?"}, 7)
+        self.assertNotIn("prompt", self.sent()["content-state"])
+        with mock.patch.object(bridge, "about_private", return_value=True):
+            bridge.live_needs("s1", {"prompt_id": "p2", "description": "Run it"}, 7)
+        self.assertEqual(self.sent()["content-state"], {"phase": "needs", "status": "Needs your OK"})
+
+    def test_earlier_steps_trail_behind_the_current_one(self):
+        for tool in ("web_search", "read_file", "mcp_gmail_search"):
+            bridge.live["s1"]["sent"] = 0
+            bridge.live_tool("s1", tool)
+        self.assertEqual(self.sent()["content-state"]["trail"], ["magnifyingglass", "doc.on.doc"])
+        self.assertEqual(self.sent()["content-state"]["icon"], "envelope")
+
+    def test_a_step_too_quick_to_send_still_joins_the_trail(self):
+        bridge.live_tool("s1", "web_search")
+        bridge.live_tool("s1", "read_file")
+        bridge.live["s1"]["sent"] = 0
+        bridge.live_tool("s1", "mcp_gmail_search")
+        self.assertEqual(self.sent()["content-state"]["trail"], ["magnifyingglass", "doc.on.doc"])
+
+    def begin(self, devices, on_screen=False):
+        with mock.patch.object(bridge, "LIVE_START_SECONDS", 0), \
+                mock.patch.object(bridge, "session_owner", return_value=("family", "Bot Chat")), \
+                mock.patch.object(bridge, "on_screen", return_value=on_screen), \
+                mock.patch.object(bridge, "load_devices", return_value=devices), \
+                mock.patch.object(bridge, "homes", return_value={"family": pathlib.Path("/nowhere")}), \
+                mock.patch.object(bridge, "bot_info", return_value={"title": "Family"}):
+            bridge.live_begin("s2")
+
+    def test_a_turn_begun_away_from_the_app_starts_its_own_activity(self):
+        self.begin([{"token": "d1", "live_token": "aa", "sandbox": True, "topic": "app.dev"}, {"token": "d2"}])
+        self.assertEqual(self.post.call_count, 1)
+        target, payload = self.post.call_args.args[:2]
+        self.assertEqual(target, {"token": "aa", "sandbox": True, "topic": "app.dev"})
+        aps = payload["aps"]
+        self.assertEqual((aps["event"], aps["attributes-type"]), ("start", "BotActivityAttributes"))
+        self.assertEqual(aps["attributes"]["botName"], "Family")
+        self.assertEqual(aps["attributes"]["session"], "s2")
+        self.assertAlmostEqual(aps["attributes"]["started"] + bridge.APPLE_EPOCH, time.time(), delta=5)
+        self.assertEqual(aps["content-state"], {"phase": "working", "status": "Thinking", "icon": "brain"})
+        self.assertNotIn("sound", aps["alert"])
+        # Steps are kept until the phone sends the started activity's token, and nothing is sent to nowhere.
+        self.post.reset_mock()
+        bridge.live_tool("s2", "web_search")
+        self.post.assert_not_called()
+        self.assertEqual(bridge.live["s2"]["status"], "Looking that up")
+
+    def test_the_app_starting_one_first_or_watching_the_chat_means_no_second(self):
+        bridge.live["s2"] = {"token": "ab", "profile": "family"}
+        self.begin([{"token": "d1", "live_token": "aa"}])
+        self.begin([{"token": "d1", "live_token": "aa"}], on_screen=True)
+        bridge.live.pop("s2")
+        self.begin([{"token": "d1", "live_token": "aa"}], on_screen=True)
+        self.begin([{"token": "d1"}])
+        self.post.assert_not_called()
+        self.assertNotIn("s2", bridge.live)
 
     def test_chats_without_an_activity_send_nothing(self):
         bridge.live_tool("other", "web_search")

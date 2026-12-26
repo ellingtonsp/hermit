@@ -237,6 +237,9 @@ struct HomeView: View {
             #if DEBUG
             let env = ProcessInfo.processInfo.environment
             if let name = env["HERMES_OPEN"], let bot = store.bots.first(where: { $0.name == name }) { show(bot) }
+            #if DEBUG && !targetEnvironment(macCatalyst)
+            LiveActivities.debugShow()
+            #endif
             if env["HERMES_SCREEN"] == "settings" { showSettings = true }
             if env["HERMES_SCREEN"] == "tidings-settings" { showTidingsSettings = true }
             if env["HERMES_SCREEN"] == "watching" { showWatching = true }

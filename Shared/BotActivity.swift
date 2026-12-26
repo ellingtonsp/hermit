@@ -15,11 +15,17 @@ struct BotActivityAttributes: ActivityAttributes {
         var detail: String?
         /// An SF Symbol for the current step, from `ActivityIcon`. Optional so older pushes still decode.
         var icon: String?
+        /// An approval's ID and turn, which Allow and Deny send back. Nil for a question, or something private.
+        var prompt: String?
+        var generation: Int?
+        /// Icons of the steps before this one, oldest first.
+        var trail: [String]?
     }
 
     var profile: String
     var session: String
     var botName: String
+    /// Empty when the Mac started the activity, since only the phone knows the bot's color.
     var colorHex: String
     var started: Date
 }
