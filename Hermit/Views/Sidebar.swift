@@ -17,6 +17,20 @@ enum HomePlace: String, CaseIterable, Identifiable {
         }
     }
 
+    /// One word, for a phone's bar.
+    var short: String { self == .waiting ? "Waiting" : title }
+
+    /// The places in a phone's bar, in order: Projects while it's on, Tidings while the computer has it.
+    /// Routines stay under More, since five places and search crowd a phone.
+    static func bar(projects: Bool, tidings: Bool) -> [HomePlace] {
+        [.chats] + (projects ? [.projects] : []) + [.waiting] + (tidings ? [.tidings] : [])
+    }
+
+    /// The place a phone shows: the one picked, or the chats once that place has left the bar.
+    static func shown(_ picked: HomePlace, among places: [HomePlace]) -> HomePlace {
+        places.contains(picked) ? picked : .chats
+    }
+
     /// A page of its own rather than a list to open things from.
     var isFeed: Bool { self == .waiting || self == .tidings || self == .routines }
 
