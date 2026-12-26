@@ -61,6 +61,20 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
   one-time-code key if the bot should pass that step alone.
 - **The vault** fills saved logins and authenticator codes from 1Password in any browser a bot uses, so it
   needs nothing here. A bot asks the owner only for what the vault can't answer.
+- **Saved logins, picked by name.** The owner can fill from the same password manager without a bot: the
+  key in the live view, and a card that asks for a password or a code, list the logins saved for that
+  page's exact site (name, username, which manager). A tap has the bridge fill it, and the `#` beside it
+  enters the login's one-time code. The bridge asks Hermes's own vault code (`bridge/hermit_vault.py`, a
+  short program run under Hermes's Python with one bot's home, since Hermes keeps each bot's secrets apart),
+  so 1Password, Bitwarden and Hermes's own store all work and nothing is set up here. The password goes
+  from that program to the bridge over a pipe and into the page; it never reaches the phone, the chat, a
+  bot or a log, and a failure never quotes what the program printed. The site is checked twice: the tab
+  must still be on the site the sheet showed, and that site must be one saved on the login. When nothing
+  fits, the sheet says why: no login for that site in what the bots can see, the manager not open to this
+  bot, or none set up. `GET /browser/logins`, `POST /browser/login`, both behind a device's own key and
+  **Settings → Integrations → Saved logins** (on unless turned off). **Password manager** under it lists
+  each bot, how many logins it can see and, for 1Password, in which vaults (`GET /browser/vault`).
+  Passkeys still can't be used: see below.
 - **When a bot is stuck,** it calls `hermit_browser_help` with the page's address. Hermit reads the page
   itself (Chrome's view of its fields: `autocomplete`, type, label, a captcha's frame) and posts the card
   that fits: a password, a new password, a code, another answer, a captcha to do by hand, or else a look at

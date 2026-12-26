@@ -434,6 +434,7 @@ struct IntegrationsView: View {
     @AppStorage(Integrations.terminal) private var terminal = false
     @AppStorage(Integrations.botBrowser) private var botBrowser = false
     @AppStorage(Integrations.macScreen) private var macScreen = false
+    @AppStorage(Integrations.browserLogins) private var browserLogins = true
     @AppStorage(BrowserPiP.autoKey) private var browserTile = true
     @AppStorage(BrowserPiP.outsideKey) private var browserOutside = true
     @AppStorage(BrowserPiP.shareKey) private var browserShare = true
@@ -465,6 +466,7 @@ struct IntegrationsView: View {
         .onChange(of: terminal) { store.syncIntegrations(changed: ["terminal"]) }
         .onChange(of: botBrowser) { store.syncIntegrations(changed: ["botBrowser"]) }
         .onChange(of: macScreen) { store.syncIntegrations(changed: ["macScreen"]) }
+        .onChange(of: browserLogins) { store.syncIntegrations(changed: ["browserLogins"]) }
         .onChange(of: files) { AutoLinks.refresh() }
     }
 
@@ -586,6 +588,16 @@ struct IntegrationsView: View {
                 CardDivider()
                 ToggleRow(title: "Tell a bot which page you have up", subtitle: "A message sent with the small picture up names its page",
                           isOn: $browserShare)
+                CardDivider()
+                ToggleRow(title: "Saved logins", subtitle: "Sign in there from the password manager Hermes uses, picked by name",
+                          isOn: $browserLogins)
+                if browserLogins {
+                    CardDivider()
+                    NavigationLink { VaultStatusView() } label: {
+                        SettingsRow(title: "Password manager", subtitle: "Which bots have one, and what each can see")
+                    }
+                    .buttonStyle(.plain)
+                }
                 if BrowserVideo.supported {
                     CardDivider()
                     ToggleRow(title: "Keep the picture up outside Hermit", subtitle: "Picture in picture, over your other apps",

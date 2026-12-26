@@ -57,7 +57,8 @@ struct BrowserEntryCardBody: View {
                 typing = false
                 showingPage = true
             })
-            .presentationDetents([.height(280)])
+            .presentationDetents([.height(380), .large])
+            .environment(AppStore.shared)
             .presentationDragIndicator(.visible)
         }
     }
@@ -83,6 +84,11 @@ private struct BrowserEntrySheet: View {
                 .font(.system(size: scaled(18), weight: .semibold))
             Label("Typed into \(host) only. Your bot never sees it.", systemImage: "lock.fill")
                 .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+            // A password or a code the password manager on the computer already has, filled there by name.
+            if entry.secret == true || Self.isCode(entry) {
+                SavedLoginRows(site: entry.site, tab: entry.tab, profile: profile, code: entry.secret != true,
+                               decision: decision, session: session) { _ in onOutcome(.entered) }
+            }
             Group {
                 if entry.secret == true {
                     SecureField("", text: $text, prompt: Text(entry.label ?? "Password").foregroundStyle(Theme.tertiary))

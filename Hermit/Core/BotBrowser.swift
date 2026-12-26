@@ -158,3 +158,76 @@ extension HermesAPI {
     }
 }
 
+
+/// A login saved in the password manager Hermes uses, by name. Its password never comes to this device.
+struct SavedLogin: Decodable, Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    var username: String?
+    /// Which manager holds it, such as "1Password".
+    var source: String?
+
+    /// The username, and the manager when it's known: "ada@example.com · 1Password".
+    var detail: String {
+        [username, source].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
+    }
+}
+
+/// The saved logins that fit one page, or why there are none.
+struct SavedLogins: Decodable, Equatable, Sendable {
+    let site: String
+    let logins: [SavedLogin]
+    var note: String?
+}
+
+/// What one bot can reach in the password manager, for the owner's check in Settings.
+struct VaultBot: Decodable, Identifiable, Equatable, Sendable {
+    let profile: String
+    var sources: [String] = []
+    var locked: [String] = []
+    var vaults: [String] = []
+    var logins = 0
+    var failed: Bool?
+    var id: String { profile }
+
+    /// One line on what this bot has: "12 logins in Bots", "1Password isn't open to this bot", "No password manager".
+    var summary: String {
+        if failed == true { return "Couldn't be read" }
+        if sources.isEmpty { return locked.first.map { "\($0) isn't open to this bot" } ?? "No password manager" }
+        let count = logins == 1 ? "1 login" : "\(logins) logins"
+        return vaults.isEmpty ? "\(count) in \(sources.joined(separator: " and "))" : "\(count) in \(vaults.joined(separator: ", "))"
+    }
+}
+
+extension HermesAPI {
+    private static func escaped(_ text: String) -> String {
+        text.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+    }
+
+    /// The logins saved for the page a tab is on, or for a card's site when it names no tab.
+    func savedLogins(tab: String?, site: String, profile: String?) async throws -> SavedLogins {
+        var query = tab.map { "tab=\(Self.escaped($0))" } ?? "site=\(Self.escaped(site))"
+        if let profile { query += "&profile=\(Self.escaped(profile))" }
+        var request = try bridgeRequest("/browser/logins?" + query)
+        request.timeoutInterval = 60
+        return try JSONDecoder().decode(SavedLogins.self, from: await send(request))
+    }
+
+    /// Has the computer fill a saved login, or its one-time code, into the page. Nothing secret passes through here.
+    func fillSavedLogin(_ login: SavedLogin, site: String, tab: String?, profile: String?, code: Bool = false,
+                        decision: String? = nil, session: String? = nil) async throws {
+        var fields: [String: any Sendable] = ["site": site, "id": login.id, "code": code]
+        if let tab { fields["tab"] = tab }
+        if let profile { fields["profile"] = profile }
+        if let decision { fields["decision"] = decision }
+        if let session { fields["session"] = session }
+        _ = try await browserPost("/browser/login", fields)
+    }
+
+    func vaultStatus() async throws -> [VaultBot] {
+        struct Status: Decodable { let bots: [VaultBot] }
+        var request = try bridgeRequest("/browser/vault")
+        request.timeoutInterval = 90
+        return try JSONDecoder().decode(Status.self, from: await send(request)).bots
+    }
+}

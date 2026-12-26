@@ -1,11 +1,29 @@
 # Status
 
-Last updated 2026-12-24. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-25. Update this when something is confirmed, breaks, or the plan changes.
 
 ## Bot browser and the computer's screen leave Hermit Dev (2026-12-25, build 53)
 
 - Both show in the real app from build 53, each still off until turned on in Settings → Integrations. Until
   now they were tried only in Hermit Dev and the simulator. Not tested in a release build or the Mac app.
+
+## Saved logins in the bot browser (2026-12-25, bridge 0.75.37)
+
+- The live view's key and a password or code card list the logins the password manager on the computer has
+  for the page's site; a tap fills it there, and `#` enters its one-time code. Settings → Integrations has
+  **Saved logins** and a **Password manager** page. See `docs/BOT-BROWSER.md`.
+- **A real 1Password vault, from this tree's bridge code:** a bot's logins listed in under a second through
+  Hermes's own vault code, a fill for another site refused, a login with no one-time code saying so, a page
+  with no login saying which manager was looked in, and the status of every bot read in about four seconds.
+- **`scripts/browser-fill-check.py` on the live bot browser, with a stand-in vault:** 29 of 29, including
+  only the page's own logins offered, a login for another site refused, a two-step sign-in filled, its code
+  passing the next step, and the secret in nothing the bridge printed. It needs `HERMES_HOME` set to a bot
+  that uses the bot browser.
+- **iPhone simulator, this tree's bridge on a spare port, the fake site:** the sign-in sheet listed the
+  stand-in login, a tap signed in, and `#` entered the code (the site confirmed both).
+- **Not tested:** a real login filled on a real site (no real account was signed in to); the rows on a
+  password or code card in a chat; the Password manager page on a screen; Bitwarden or Hermes's own store;
+  a manager that needs its master password; a real phone; the Mac app.
 
 ## Screen permission picked up without a manual restart (2026-12-25, bridge 0.75.36)
 

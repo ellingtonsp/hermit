@@ -229,8 +229,8 @@ struct BotBrowserView: View {
         }
         .sheet(isPresented: $signingIn) {
             if let current {
-                BrowserSignInSheet(tab: current) { signingIn = false; show("Signed in from your passwords") }
-                    .presentationDetents([.height(340)])
+                BrowserSignInSheet(tab: current) { said in signingIn = false; show(said) }
+                    .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
         }
@@ -647,7 +647,8 @@ struct BotBrowserButton: View {
 /// tab's site, and no bot sees it.
 private struct BrowserSignInSheet: View {
     let tab: BrowserTab
-    let onDone: () -> Void
+    /// Called once the page has the login, with what to tell the owner.
+    let onDone: (String) -> Void
     @Environment(AppStore.self) private var store
     @State private var username = ""
     @State private var password = ""
@@ -665,6 +666,8 @@ private struct BrowserSignInSheet: View {
             Text("Sign in").font(.system(size: scaled(18), weight: .semibold))
             Label("Filled into \(URL(string: tab.url)?.host() ?? tab.url) only. No bot sees it.", systemImage: "lock.fill")
                 .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+            // Saved logins from the password manager on the computer, filled there. Below, the phone's own.
+            SavedLoginRows(site: site, tab: tab.id, profile: tab.bot ?? store.pairedProfiles.first, onFilled: onDone)
             TextField("", text: $username, prompt: Text("Username or email").foregroundStyle(Theme.tertiary))
                 .textContentType(.username).keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -698,7 +701,6 @@ private struct BrowserSignInSheet: View {
         .padding(20)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.surface)
-        .onAppear { focus = true }
     }
 
     private func send() async {
@@ -709,7 +711,7 @@ private struct BrowserSignInSheet: View {
         do {
             try await api.browserSignIn(site: site, tab: tab.id, username: username, password: password)
             password = ""
-            onDone()
+            onDone("Signed in from your passwords")
         } catch {
             errorText = AppStore.friendly(error)
         }

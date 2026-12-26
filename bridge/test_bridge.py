@@ -3152,7 +3152,7 @@ class IntegrationTests(unittest.TestCase):
                 bridge.Handler.do_POST(handler)
             # Calls on the Mac stay on until someone turns them off, so an app that doesn't know them leaves them on.
             self.assertEqual(json.loads(path.read_text()), {"messagesRead": True, "notes": False, "recaps": False, "macCalls": True,
-                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
 
     def test_calls_on_the_mac_are_on_until_turned_off(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -3197,10 +3197,10 @@ class SharedSwitchTests(unittest.TestCase):
     def test_an_app_changes_only_the_switch_it_names(self):
         saved = bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": False, "changed": ["notes"]}, "phone")
         # Calls on the Mac were never written, so they read as on.
-        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         # A sync that names nothing changes nothing, whatever that copy's own switches say.
         bridge.take_integrations({"messagesRead": False, "notes": True, "recaps": False, "macCalls": False, "changed": []}, "mac")
-        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         self.assertFalse(bridge.take_integrations({"macCalls": False, "changed": ["macCalls"]}, "mac")["macCalls"])
         self.assertFalse(bridge.mac_calls_on())
         self.assertTrue(bridge.take_integrations({"macCalls": True, "changed": ["macCalls"]}, "mac")["macCalls"])
@@ -3211,11 +3211,11 @@ class SharedSwitchTests(unittest.TestCase):
         for _ in range(3):
             bridge.take_integrations(dict(off), "old phone")
         self.assertEqual(bridge.integrations_view(), {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True,
-                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         # Its owner then switches Notes off there, and that is a change.
         bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": True}, "old mac")
         saved = bridge.take_integrations({"messagesRead": False, "notes": True}, "old phone")
-        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
         saved = bridge.take_integrations({"messagesRead": True, "notes": True}, "old phone")
         self.assertEqual(saved["messagesRead"], True)
         self.assertEqual(bridge.take_integrations({"messagesRead": True, "notes": False}, "old phone")["notes"], False)
@@ -8511,6 +8511,106 @@ class BotBrowserTests(unittest.TestCase):
                 screen.act({"kind": "tap", "x": 0.5, "y": 0.5})
             with self.assertRaises(screen.ScreenError):
                 screen.grab(640)
+
+    def test_saved_logins_fit_a_page_only_by_its_exact_site(self):
+        vault = bridge.hermit_vault
+        found = {"logins": [{"id": "op:1", "label": "Acme", "username": "ada@example.com", "source": "1Password",
+                             "origins": ["https://acme.example", "https://login.acme.example"]},
+                            {"id": "op:2", "label": "Other", "username": "", "source": "1Password", "origins": ["https://other.example"]}],
+                 "sources": ["1Password"], "locked": []}
+        self.assertEqual(vault.matching(found, "https://login.acme.example"),
+                         [{"id": "op:1", "label": "Acme", "username": "ada@example.com", "source": "1Password"}])
+        self.assertEqual(vault.matching(found, "https://evil.acme.example"), [])
+        self.assertEqual(vault.matching(found, "http://acme.example"), [])
+        bot = vault.Bot(pathlib.Path("/nowhere"), "python3", pathlib.Path("/agent"), {})
+        answer = {"origins": ["https://acme.example"], "username": "ada@example.com", "password": "hunter2", "code": ""}
+        with mock.patch.object(vault, "ask", return_value=answer):
+            self.assertEqual(vault.secret(bot, "op:1", "https://acme.example"), ("ada@example.com", "hunter2"))
+            with self.assertRaisesRegex(vault.VaultError, "another site"):
+                vault.secret(bot, "op:1", "https://other.example")
+            with self.assertRaisesRegex(vault.VaultError, "no one-time code"):
+                vault.code(bot, "op:1", "https://acme.example")
+            with self.assertRaisesRegex(vault.VaultError, "another site"):
+                vault.code(bot, "op:1", "https://other.example")
+
+    def test_a_vault_that_fails_never_quotes_what_it_printed(self):
+        vault = bridge.hermit_vault
+        bot = vault.Bot(pathlib.Path("/nowhere"), "python3", pathlib.Path("/agent"), {})
+        for done in (mock.Mock(returncode=1, stdout="hunter2", stderr="hunter2"), mock.Mock(returncode=0, stdout="hunter2 not json", stderr="")):
+            with mock.patch.object(vault.subprocess, "run", return_value=done):
+                with self.assertRaises(vault.VaultError) as raised:
+                    vault.ask(bot, "secret", {"id": "op:1"})
+            self.assertNotIn("hunter2", str(raised.exception))
+        with mock.patch.object(vault.subprocess, "run", return_value=mock.Mock(returncode=0, stdout='{"error": "That login isn\'t there any more"}')):
+            with self.assertRaisesRegex(vault.VaultError, "isn't there"):
+                vault.ask(bot, "secret", {"id": "op:9"})
+
+    def test_the_vault_lists_names_and_sites_and_never_a_password(self):
+        vault = bridge.hermit_vault
+        item = mock.Mock(id="op:1", kind="login", label="Acme", identifier="ada@example.com", origin="https://acme.example",
+                         allowed_origins=("https://acme.example",))
+        card = mock.Mock(id="op:3", kind="card", label="Visa", identifier=None, origin=None, allowed_origins=())
+        open_one = mock.Mock(display_name="1Password", is_unlocked=lambda: True, list_items=lambda: [item, card])
+        open_one.name = "onepassword"
+        shut = mock.Mock(display_name="Bitwarden", is_unlocked=lambda: False)
+        shut.name = "bitwarden"
+        empty = mock.Mock(display_name="", is_unlocked=lambda: True, list_items=lambda: [])
+        empty.name = "local"
+        listed = vault.listed([empty, open_one, shut])
+        self.assertEqual(listed, {"logins": [{"id": "op:1", "label": "Acme", "username": "ada@example.com",
+                                              "origins": ["https://acme.example"], "source": "1Password"}],
+                                  "sources": ["1Password"], "locked": ["Bitwarden"]})
+        open_one.resolve_password.assert_not_called()
+
+    def test_a_page_with_no_saved_login_says_why(self):
+        tabs = [{"id": "t1", "url": "https://acme.example/login", "title": "Sign in"}]
+        cases = (({"logins": [], "sources": ["1Password"], "locked": []}, "No login for acme.example in what your bots can see in 1Password"),
+                 ({"logins": [], "sources": [], "locked": ["1Password"]}, "1Password isn't open to this bot on the"),
+                 ({"logins": [], "sources": [], "locked": []}, "Hermes has no password manager set up"))
+        for found, note in cases:
+            with mock.patch.object(bridge, "browser_tabs", return_value=tabs), \
+                    mock.patch.object(bridge.hermit_vault, "logins", return_value=found):
+                answer = bridge.browser_logins("t1", "sales")
+            self.assertEqual((answer["site"], answer["logins"]), ("https://acme.example", []))
+            self.assertIn(note, answer["note"])
+        found = {"logins": [{"id": "op:1", "label": "Acme", "username": "ada@example.com", "source": "1Password",
+                             "origins": ["https://acme.example"]}], "sources": ["1Password"], "locked": []}
+        with mock.patch.object(bridge, "browser_tabs", return_value=tabs), mock.patch.object(bridge.hermit_vault, "logins", return_value=found):
+            self.assertIsNone(bridge.browser_logins("t1", "sales")["note"])
+            self.assertEqual(len(bridge.browser_logins("", "sales", "https://acme.example/else")["logins"]), 1)
+            with self.assertRaises(bridge.BrowserError):
+                bridge.browser_logins("gone", "sales")
+
+    def test_a_saved_login_is_filled_only_into_a_tab_on_its_own_site_and_only_while_on(self):
+        with mock.patch.object(bridge, "browser_allowed", return_value=True):
+            with mock.patch.object(bridge, "integration_on", return_value=False):
+                self.assertIn("Turn on Saved logins", bridge.logins_refusal("Bearer x"))
+            with mock.patch.object(bridge, "integration_on", return_value=True):
+                self.assertIsNone(bridge.logins_refusal("Bearer x"))
+        with mock.patch.object(bridge, "browser_allowed", return_value=False):
+            self.assertIn("own key", bridge.logins_refusal("Bearer x"))
+        self.assertIn("browserLogins", bridge.ON_UNLESS_OFF)
+        tabs = [{"id": "t1", "url": "https://acme.example/login", "title": "Sign in"}]
+        view = mock.Mock()
+        fields = {"site": "https://acme.example", "tab": "t1", "id": "op:1", "profile": "sales"}
+        with mock.patch.object(bridge, "browser_tabs", return_value=tabs), mock.patch.object(bridge, "browser_view", return_value=view), \
+                mock.patch.object(bridge.hermit_vault, "secret", return_value=("ada@example.com", "hunter2")) as secret, \
+                mock.patch.object(bridge.hermit_vault, "code", return_value="123456") as code:
+            bridge.browser_login(fields)
+            view.sign_in.assert_called_once_with("ada@example.com", "hunter2")
+            self.assertEqual(secret.call_args.args[1:], ("op:1", "https://acme.example"))
+            bridge.browser_login({**fields, "code": True})
+            view.fill.assert_called_once_with("123456", enter=True)
+            self.assertEqual(code.call_args.args[1:], ("op:1", "https://acme.example"))
+            # A tab that has moved to another site gets nothing, and the vault isn't asked.
+            secret.reset_mock()
+            with self.assertRaises(bridge.BrowserError):
+                bridge.browser_login({**fields, "site": "https://other.example"})
+            secret.assert_not_called()
+        with mock.patch.object(bridge, "browser_tabs", return_value=tabs), mock.patch.object(bridge, "browser_view", return_value=view), \
+                mock.patch.object(bridge.hermit_vault, "secret", side_effect=bridge.hermit_vault.VaultError("That login is saved for another site")):
+            with self.assertRaisesRegex(bridge.BrowserError, "another site"):
+                bridge.browser_login(fields)
 
     def test_recording_allowed_since_the_bridge_started_restarts_a_bridge_launchd_runs(self):
         screen = bridge.hermit_screen

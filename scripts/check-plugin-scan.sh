@@ -10,7 +10,7 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/hermit/bridge"
 cp plugin/hermes-cards/__init__.py plugin/hermes-cards/plugin.yaml "$stage/hermit/"
 cp -R plugin/hermes-cards/skills "$stage/hermit/skills"
-cp bridge/hermes_app_bridge.py bridge/hermit_setup.py bridge/hermit_decisions.py bridge/hermit_screen.py bridge/render_faces.mjs "$stage/hermit/bridge/"
+cp bridge/hermes_app_bridge.py bridge/hermit_setup.py bridge/hermit_decisions.py bridge/hermit_screen.py bridge/hermit_vault.py bridge/render_faces.mjs "$stage/hermit/bridge/"
 cp -R bridge/third_party "$stage/hermit/bridge/third_party"
 "$python" - "$stage/hermit" <<'PY'
 import pathlib, sys

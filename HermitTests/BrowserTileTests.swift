@@ -90,4 +90,18 @@ struct BrowserTileTests {
         #expect(BrowserTile.label(for: "https://mail.example.com") == "mail.example.com")
         #expect(BrowserTile.label(for: "about:blank") == "Bot browser")
     }
+
+    @Test func aSavedLoginSaysWhoseItIsAndWhereItsKept() {
+        #expect(SavedLogin(id: "op:1", label: "Acme", username: "ada@example.com", source: "1Password").detail == "ada@example.com · 1Password")
+        #expect(SavedLogin(id: "op:1", label: "Acme", username: "", source: "1Password").detail == "1Password")
+        #expect(SavedLogin(id: "op:1", label: "Acme").detail == "")
+    }
+
+    @Test func aBotsVaultIsSummedUpInOneLine() {
+        #expect(VaultBot(profile: "sales", sources: ["1Password"], vaults: ["Bots"], logins: 12).summary == "12 logins in Bots")
+        #expect(VaultBot(profile: "sales", sources: ["Bitwarden"], logins: 1).summary == "1 login in Bitwarden")
+        #expect(VaultBot(profile: "sales", locked: ["1Password"]).summary == "1Password isn't open to this bot")
+        #expect(VaultBot(profile: "sales").summary == "No password manager")
+        #expect(VaultBot(profile: "sales", failed: true).summary == "Couldn't be read")
+    }
 }
