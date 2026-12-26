@@ -2,6 +2,19 @@
 
 Last updated 2026-12-25. Update this when something is confirmed, breaks, or the plan changes.
 
+## Dictated words flow into the composer (2026-12-25, unreleased, app only)
+
+- Words dictation writes into the box now come in letter by letter behind a soft edge, and stay dimmed
+  until dictation is done with them. The box grows a line as the words reach it, and once it's full it
+  follows the line being written. A second pass or a tidy that changes earlier words fades over instead.
+  With Reduce Motion on, words appear at once as before.
+- **iPhone simulator (iOS 27), a real bot's computer writing out a generated recording:** two stretches
+  flowed in, the box grew to six lines and then followed the writing, and the words turned full at Stop.
+- **Unit tests:** where a flow starts, its pace and catching up, a changed last word, a second look.
+- **Not tested:** a real phone, Apple's engine and Whisper, typing mid-flow, iPad and the Mac app.
+- The Mac and Whisper engines still hand words over at each pause, so they flow in after you stop
+  speaking, not as you speak.
+
 ## Bot browser and the computer's screen leave Hermit Dev (2026-12-25, build 53)
 
 - Both show in the real app from build 53, each still off until turned on in Settings → Integrations. Until
