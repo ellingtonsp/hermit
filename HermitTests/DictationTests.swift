@@ -40,6 +40,27 @@ private actor FakeTranscriber: StretchTranscriber {
         #expect(dictation.pending == 0)
     }
 
+    @Test func wordsShowAsTheyAreSaidAndTheFinishedStretchTakesTheirPlace() async {
+        let dictation = StretchDictation()
+        var shown: [String] = []
+        let session = dictation.attach(FakeTranscriber()) { shown.append($0) }
+        dictation.heard(Data("First one.".utf8), range: 0..<100, session: session)
+        await dictation.settle()
+        // Still talking: the last word may be cut short, so it waits.
+        await dictation.look(Data("and then we went".utf8), range: 100..<200, settled: false, session: session)
+        #expect(shown.last == "First one. and then we")
+        // A pause: the last word is whole.
+        await dictation.look(Data("and then we went home".utf8), range: 100..<300, settled: true, session: session)
+        #expect(shown.last == "First one. and then we went home")
+        dictation.heard(Data("And then we went home.".utf8), range: 100..<320, session: session)
+        await dictation.settle()
+        #expect(shown.last == "First one. And then we went home.")
+        // A look that comes back after its stretch finished changes nothing.
+        await dictation.look(Data("and then we".utf8), range: 100..<180, settled: false, session: session)
+        #expect(shown.last == "First one. And then we went home.")
+        #expect(dictation.saying.isEmpty)
+    }
+
     @Test func aFailureStopsAndKeepsWhatWasWritten() async {
         let dictation = StretchDictation()
         let fake = FakeTranscriber(failOn: "for two")

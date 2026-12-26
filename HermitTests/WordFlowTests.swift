@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Hermit
 
@@ -51,6 +52,12 @@ struct WordFlowTests {
         let step5 = flow.change(from: said, to: "So, the thing I wanted to say is that we should meet on Tuesday afternoon.")
         #expect(step5 == .fade)
         #expect(!flow.isFlowing)
+        // A rewording that also brings more words: those still flow in.
+        let longer = flow.change(from: said, to: "So, the thing I wanted to say is that we should probably meet on Tuesday afternoon, at the usual place.")
+        #expect(longer == .fade)
+        #expect(flow.isFlowing)
+        #expect(flow.shown == Double((said as NSString).length))
+        flow.finish()
         let step6 = flow.change(from: said, to: "")
         #expect(step6 == .show)
         let step7 = flow.change(from: said, to: String(said.dropLast(4)))

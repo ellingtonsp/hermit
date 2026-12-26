@@ -279,6 +279,8 @@ actor WhisperEngine {
 /// Stretches written out by a Whisper model on this device.
 struct WhisperTranscriber: StretchTranscriber {
     let model: WhisperModel
+    /// On the device, so a look a second costs no network and no one else's computer.
+    var writesAsYouSpeak: Bool { true }
 
     func prepare() async {
         try? await WhisperEngine.shared.load(folder: WhisperLibrary.folder(for: model.id))

@@ -821,6 +821,15 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   once, and past six lines the offset is set by hand: `scrollRangeToVisible` did nothing there and the
   flow ran on out of sight. Typing settles everything at once, so typing attributes never pick up the
   clear color.
+- **Words as you speak** (Whisper only, `StretchTranscriber.writesAsYouSpeak`, setting `dictationLive`).
+  `CallListener.stretchSoFar()` hands over the stretch in progress without ending it, and
+  `StretchDictation.watchLive` has it written out once it holds 1.2 s, then again each 0.8 s of new sound,
+  one look at a time, never while a finished stretch waits. The result is `saying`, shown after the
+  pieces; the finished stretch replaces it. A look's last word is held back while the speaker is still
+  loud, since a word cut short is misheard, and shown once 0.3 s were quiet. A look that comes back after
+  its stretch finished is dropped (`finishedUpTo`). The Mac engine doesn't do it: a request a second over
+  the network to someone's computer. `HERMES_DICTATION_LIVE=1` (debug) turns it on for any engine. The
+  voice log has each look's time and a total at Stop.
 - Hold to talk is in `ChatView.dictateButton`: a `DragGesture` held 0.35 s starts dictation, and letting go
   calls `stop(then:)` and sends. The button and its hold state share one branch of `trailingControls`, or
   the touch is lost when recording starts and the controls change. A touch taken away, such as by the first
