@@ -19,12 +19,12 @@ struct WordFlowTests {
         _ = flow.change(from: "", to: String(repeating: "a", count: 30))
         let step2 = flow.advance(0.1)
         #expect(step2)
-        #expect(flow.shown == 6)
+        #expect(flow.shown == 10)
         // A long stretch landing at once is mostly in within a second, not ten.
         _ = flow.change(from: "", to: String(repeating: "a", count: 300))
         var seconds = 0.0
         while flow.advance(1.0 / 60) { seconds += 1.0 / 60 }
-        #expect(seconds > 0.8 && seconds < 2.5)
+        #expect(seconds > 0.6 && seconds < 2)
         #expect(!flow.isFlowing)
         #expect(flow.opacity(at: 299) == 1)
     }
@@ -35,7 +35,7 @@ struct WordFlowTests {
         _ = flow.advance(0.1)
         let step3 = flow.change(from: "one two three", to: "one two three four")
         #expect(step3 == .flow)
-        #expect(flow.shown == 3)
+        #expect(flow.shown == 4)
     }
 
     @Test func aChangedLastWordFlowsAgainFromTheChange() {

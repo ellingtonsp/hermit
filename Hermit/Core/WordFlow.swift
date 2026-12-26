@@ -12,9 +12,9 @@ struct WordFlow: Equatable {
     /// Letters fading in at the front.
     static let edge = 4
     /// The slowest it writes, in letters a second: about as fast as quick speech.
-    static let pace = 30.0
+    static let pace = 45.0
     /// A longer wait is caught up in about this long, so a whole stretch doesn't trail far behind the voice.
-    static let catchUp = 0.5
+    static let catchUp = 0.3
     /// A change this far back from the end is a second look at the words, not new ones.
     static let rewrite = 48
 

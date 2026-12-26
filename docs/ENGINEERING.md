@@ -815,7 +815,7 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
 - **Words flow in.** The composer's binding always holds the whole text, so `DictationDraft` and Send
   see what they always did; `ComposerField` only colors it. When the text is replaced from outside while
   `flows` (dictation busy), `WordFlow` finds where old and new part: new words at the end are painted
-  clear and revealed by a display link at 30 letters a second, faster when more than half a second
+  clear and revealed by a display link at 45 letters a second, faster when more than a third of a second
   behind; a change more than 48 units back is a second pass or tidy and cross-fades. The height comes
   from the revealed part (`flowHeight`), or a long stretch would open the box several empty lines at
   once, and past six lines the offset is set by hand: `scrollRangeToVisible` did nothing there and the
