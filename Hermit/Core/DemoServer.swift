@@ -651,6 +651,14 @@ enum DemoServer {
         switch (call.method, call.route) {
         case ("GET", "connectors"):
             return ["connectors": list]
+        case ("GET", "connectors/sites"):
+            let profiles = ["default", "product", "devops", "research", "marketing"]
+            return ["sites": Dictionary(uniqueKeysWithValues: profiles.map { profile in
+                (profile, Dictionary(uniqueKeysWithValues: memory.connectors(profile).compactMap { entry -> (String, String)? in
+                    guard let name = entry["name"] as? String, let site = ConnectorSites.site(ofURL: entry["url"] as? String) else { return nil }
+                    return (ConnectorSites.key(name), site)
+                }))
+            })]
         case ("GET", "connectors/catalog"):
             let installed = Set(list.compactMap { $0["name"] as? String })
             return ["catalog": DemoFixtures.catalog.map { entry -> [String: Any] in

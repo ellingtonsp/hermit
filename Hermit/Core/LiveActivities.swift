@@ -82,9 +82,14 @@ enum LiveActivities {
               let bot = AppStore.shared.sortedBots.first(where: { $0.usesBotChat }) else { return }
         let state: BotActivityAttributes.ContentState = kind == "needs"
             ? .init(phase: .needs, status: "Needs your OK", detail: "Run the export script in ~/reports", prompt: "debug", generation: 0)
+            : kind == "apps"
+            ? .init(phase: .working, status: "Checking Notion", icon: "doc.richtext", app: "notion.com",
+                    trail: ["magnifyingglass", "app:linear.app", "app:nowhere.example"])
             : .init(phase: .working, status: "Checking your inbox", icon: "envelope", trail: ["magnifyingglass", "safari", "doc.on.doc"])
         let attributes = BotActivityAttributes(profile: bot.profile, session: "debug", botName: bot.name, colorHex: "", started: .now)
         Task {
+            // Long enough for the icons to arrive, since the activity draws once.
+            if kind == "apps" { try? await Task.sleep(for: .seconds(6)) }
             await close(session: "debug", state: nil, dismissal: .immediate)
             _ = try? Activity.request(attributes: attributes, content: .init(state: state, staleDate: nil), pushType: nil)
         }

@@ -365,6 +365,14 @@ Why things are built the way they are, and the traps already hit. Check here bef
   off the main thread, and UIKit aborted when a notification was tapped.
 - Hermex, Conduit and Vory have their own Live Activities. They can't change Hermit's, but iOS shows a
   limited number in the island at once.
+- A step that calls a connector (`mcp__<connector>__<tool>`) shows the icon of the connector's site. The site
+  comes from the connector's address in the bot's config, by one rule the bridge (`site_host`) and the app
+  (`ConnectorSites.site`) share: mcp.notion.com is notion.com. A connector run on the Mac itself has no site
+  and keeps the step's symbol. The app asks `/connectors/sites` for every bot's at once and fetches the icons
+  then, because the activity can't: its extension only reads the file the app saved in the app group
+  (`ActivityIcon.iconFile`), and draws it as a thumbnail, since an activity holding a large picture isn't
+  shown at all. The current step's site travels as `app` beside `icon`, so a copy of the app that doesn't
+  know `app` still has a symbol. In the trail a connector's step is `app:<site>`.
 - Apple limits update frequency, so the bridge skips repeats and steps within 8 seconds of the last one.
 - Live Activities use the same APNs key with the topic `<bundle id>.push-type.liveactivity`.
 - Registrations are held in memory, so a bridge restart mid-turn stops that activity's updates. The app still

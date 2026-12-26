@@ -2,6 +2,16 @@
 
 Last updated 2026-12-25. Update this when something is confirmed, breaks, or the plan changes.
 
+## Connector icons on a step (2026-12-26, unreleased, bridge 0.75.39)
+
+- Simulator (iOS 27, demo data): with `HERMES_STEP=mcp__notion__search` the chat's step line shows Notion's
+  icon in place of the symbol. With `HERMES_LIVE=apps` the Lock Screen activity shows it beside the status and
+  in the trail, another connector's icon earlier in the trail, and a puzzle piece for a site with no icon.
+- Bridge tests cover a site read from a connector's address, a connector with no address or switched off, the
+  site on a step and in the trail. App tests cover the same site rule and reading a connector from a tool's name.
+- Not tested: the Dynamic Island, a real bot calling a real connector, and anything on a real phone. It needs
+  the bridge published and updated before a real bot's steps show an icon.
+
 ## Dictated words flow into the composer (2026-12-25, unreleased, app only)
 
 - Words dictation writes into the box now come in letter by letter behind a soft edge, and stay dimmed

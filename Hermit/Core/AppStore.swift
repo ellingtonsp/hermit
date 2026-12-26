@@ -22,6 +22,9 @@ final class AppStore {
     /// Paired with an API key on a Mac where Hermit's setup never ran.
     private(set) var bridgeMissing = false
     @ObservationIgnored private var askedPlatform = false
+    /// Each bot's connectors and the sites they live at, kept between launches. See `ConnectorSites`.
+    var connectorSites = UserDefaults.standard.dictionary(forKey: "connectorSites") as? [String: [String: String]] ?? [:]
+    @ObservationIgnored var connectorSitesAsked: Date?
     /// Bots that exist on the Mac without Hermit's plugin, so they chat but send no cards or notifications.
     private(set) var botsNeedingSetup: [String] = []
     private(set) var groups: [GroupRoom] = []
@@ -991,6 +994,7 @@ final class AppStore {
     @ObservationIgnored private var botChatChecked: [String: Date] = [:]
 
     private func reloadRows(only sessions: Set<String>? = nil) async {
+        if sessions == nil { Task { await loadConnectorSites() } }
         guard !isDemo else { return }
         // Kept until the end, so a standing error doesn't vanish and come back while each refresh runs.
         var failure: String?

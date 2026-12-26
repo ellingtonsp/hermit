@@ -180,7 +180,8 @@ a reply you're watching doesn't also buzz, and a locked phone always gets the pu
 
 When you send a message, the bot appears on the Lock Screen and in the Dynamic Island with its face, what
 it's doing in plain words, and a timer. It keeps updating over push even if you close the app. Under the
-status, small icons trail the steps it has taken so far. When the job is done it disappears, and the reply
+status, small icons trail the steps it has taken so far. A step that calls one of the bot's connectors shows
+that connector's own icon, here and beside the step in the chat. When the job is done it disappears, and the reply
 arrives as a notification.
 
 When a bot needs your OK to run something, the activity shows what it wants to do with **Allow** and **Deny**,
