@@ -68,7 +68,8 @@ the copy can't be replaced where it is, the disk image opens for you to drag Her
 
 Every paired Hermes profile is a bot in one list with your group chats, sorted by latest activity. The
 top has Settings, **Your Bots** (routines, tools and skills, connectors and usage) and **+** for a new bot
-or group. Beside the search field sit **Waiting on You** and **Tidings**.
+or group. On an iPhone, a bar at the bottom moves between **Chats**, **Projects**, **Waiting on You** and
+**Tidings** (Projects and Tidings while they're on), with a search button at its end.
 
 - Search shows when messages are loading, offers Retry after a failure, and says No matches only after
   a successful search with neither matching chats nor messages. The clear button resets the query.
@@ -81,12 +82,12 @@ or group. Beside the search field sit **Waiting on You** and **Tidings**.
   Counts live on the Mac, so they survive a reinstall. Groups show a dot, tracked on the phone.
 - **Live status:** a row shows "Working" while a bot is busy. What needs you replaces the latest message:
   "Needs your OK", "Waiting on your answer" or "Draft ready".
-- **Waiting on You:** a button with a count opens every waiting card from every bot in one view, as
+- **Waiting on You:** its place in the bar carries a count and shows every waiting card from every bot in one view, as
   described under [Waiting on you](#waiting-on-you).
 - **Swipe:** swipe right for read or unread. Swipe left for pin, mute and hide. Long-press has the same
   actions, plus customize and remove. Mute can be for an hour, until tomorrow morning, or until you unmute.
 - **Hidden:** hidden chats move to a section at the bottom.
-- **Inbox summary:** a thin strip above the search field says, in one line, what matters across your
+- **Inbox summary:** a thin strip above the bar says, in one line, what matters across your
   bots: what's waiting on you first, then what got done. Tap it for the whole summary, a play button and a
   way to ask for a new one. It's off until you switch it on in **Settings → Summaries**, where you also
   choose which chats it reads and whether it's told what's waiting on you. Until you choose, it reads the
@@ -187,7 +188,7 @@ card with buttons has a speech-bubble button beside them (**Chat about this**). 
 as swiping on a message does, so you can say what you'd rather. In Waiting on You and on project pages, it
 opens the card's chat with the card quoted.
 
-**Waiting on You**, beside the search field on Home, lists every bot's waiting cards in one view. A choice
+**Waiting on You**, in the bar at the bottom of Home, lists every bot's waiting cards in one view. A choice
 is answered right there and the bot carries on in its own chat, tapping a card opens its chat at that card,
 and **×** clears one after confirmation (unless disabled in Settings), including a card too far back for the view to show. Home, the tray and this view use
 the same rule, and the Mac keeps the answered and dismissed cards, so every device agrees.

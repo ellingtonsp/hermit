@@ -7,6 +7,18 @@ Last updated 2026-12-25. Update this when something is confirmed, breaks, or the
 - Both show in the real app from build 53, each still off until turned on in Settings → Integrations. Until
   now they were tried only in Hermit Dev and the simulator. Not tested in a release build or the Mac app.
 
+## A phone's places in a bar at the bottom (2026-12-25)
+
+- On an iPhone the bottom bar is now the places: Chats, Projects, Waiting on You (with its count) and
+  Tidings (with its dot), and a round search button that opens the search field over them. Waiting and
+  Tidings are pages with the bar under them instead of sheets, and the Chats/Projects switch under the
+  header is gone. Routines stay under More.
+- **iPhone simulator, demo data:** each place opened from the bar, the count and dot showed, search opened
+  with the keyboard and Cancel.
+- **Unit tests:** which places the bar holds, and falling back to the chats when a place leaves it.
+- **Not tested:** a real phone; a notification or link landing in Tidings or a chat from another place;
+  the smallest phones and the largest text sizes.
+
 ## Saved logins in the bot browser (2026-12-25, bridge 0.75.37)
 
 - The live view's key and a password or code card list the logins the password manager on the computer has
