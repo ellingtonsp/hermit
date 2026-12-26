@@ -17,8 +17,10 @@ Last updated 2026-12-25. Update this when something is confirmed, breaks, or the
   stretch then takes their place. The Mac engine still hands words over at each pause.
   **iPhone simulator, with the debug switch that lets the Mac engine do the same:** 17 looks over 17 s of
   generated speech, 0.2 s each; words showed mid-sentence, a misheard phrase was put right by the next
-  look, and the finished stretches replaced them. **Not tested:** Whisper itself writing as you speak,
-  and what it costs a real phone.
+  look, and the finished stretches replaced them.
+  **Real iPhone, Hermit Dev, Whisper:** the owner dictated and said it works. One short dictation logged
+  8 looks in about 9 s of speech, 0.23 to 0.29 s each, so Whisper was busy about a quarter of the time.
+  **Not tested:** a dictation of a minute or more, and its heat and battery.
 
 ## Bot browser and the computer's screen leave Hermit Dev (2026-12-25, build 53)
 
