@@ -93,7 +93,13 @@ system's own tab bar.
   way to ask for a new one. It's off until you switch it on in **Settings → Summaries**, where you also
   choose which chats it reads and whether it's told what's waiting on you. Until you choose, it reads the
   chats Tidings reads.
-- **Widget:** a Home Screen and Lock Screen widget shows what's waiting on you and unread counts.
+- **Widgets:** the inbox widget shows what's waiting on you and unread counts, on the Home Screen and Lock
+  Screen, with Allow and Deny beside an approval at medium size. **Bots** shows your bots as faces, each in a
+  ring: red when it needs you, an open arc in its color while it works, a count when it has something new.
+  **A Bot** is one bot you pick, with a microphone button that opens its chat already listening and a phone
+  button that calls it.
+- **Controls:** **Ask a Bot** and **Call a Bot** go in Control Center, on the Lock Screen's corners and on the
+  Action button. Each is for a bot you pick, and opens its chat listening or calling.
 
 ### Chat
 

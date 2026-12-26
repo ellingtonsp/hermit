@@ -29,7 +29,9 @@ struct InboxProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<InboxTimelineEntry>) -> Void) {
         // The app asks for a reload when the inbox changes, so this only re-reads now and then.
-        completion(Timeline(entries: [InboxTimelineEntry(date: .now, snapshot: InboxSnapshot.load())],
+        let snapshot = InboxSnapshot.load()
+        let moments = snapshot?.moments(from: .now) ?? [.now]
+        completion(Timeline(entries: moments.map { InboxTimelineEntry(date: $0, snapshot: snapshot?.at($0)) },
                             policy: .after(.now.addingTimeInterval(30 * 60))))
     }
 }
@@ -115,17 +117,12 @@ private struct InboxWidgetView: View {
     }
 }
 
-private extension Color {
-    init(hex: String) {
-        let value = UInt64(hex, radix: 16) ?? 0x8E8E93
-        self.init(red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
-    }
-}
-
 extension InboxSnapshot {
     static let sample = InboxSnapshot(items: [
         .init(profile: "chief-of-staff", name: "Chief of Staff", preview: "Your 10:00 is confirmed", unread: 2, need: nil, colorHex: "8FE3D6"),
         .init(profile: "legal", name: "Legal Desk", preview: "", unread: 0, need: "Needs your OK", colorHex: "E5484D",
               approval: .init(session: "sample", prompt: "sample", generation: 0, detail: "Send the signed copy")),
+        .init(profile: "research", name: "Research", preview: "Reading the filings", unread: 0, need: nil, colorHex: "F2C14E", working: true),
+        .init(profile: "family", name: "Family", preview: "Dinner is at seven", unread: 0, need: nil, colorHex: "9B8CFF"),
     ], updated: .now)
 }

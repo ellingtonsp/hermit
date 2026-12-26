@@ -123,11 +123,13 @@ struct ChatView: View {
                 // A shortcut can connect using the saved conversation while fresh messages load.
                 isLoaded = true
                 takePendingCall()
+                takePendingDictation()
             }
             await chat.load()
             // Without saved context, wait for the first load before connecting.
             isLoaded = true
             takePendingCall()
+            takePendingDictation()
             // Rows are measured as they appear, so settle on the true end once they have been. Not when opened
             // from search, which scrolls to the message instead; settling here pulled it back to the end.
             if !openingSearchHit { scroller.scrollToBottom() }
@@ -263,6 +265,7 @@ struct ChatView: View {
         .task(id: scenePhase == .active) { await watchHelpers() }
         // From the Call Bot shortcut, when this chat was already open.
         .onChange(of: store.pendingCall) { takePendingCall() }
+        .onChange(of: store.pendingDictation) { takePendingDictation() }
         // From the Ask Bot shortcut: send its message once, in this bot's chat.
         .onChange(of: store.pendingAsk, initial: true) { _, ask in
             guard let ask, ask.profile == chat.bot.profile, chat.bot.usesBotChat else { return }
@@ -1013,6 +1016,13 @@ struct ChatView: View {
         store.pendingCall = nil
         guard !store.isDemo, !call.isActive, store.voicePrefs(for: chat.bot.profile).calls else { return }
         startCall()
+    }
+
+    /// Starts the dictation a widget or a control asked for, once, in the chat it named.
+    private func takePendingDictation() {
+        guard isLoaded, store.pendingDictation == chat.bot.profile, chat.bot.usesBotChat else { return }
+        store.pendingDictation = nil
+        if !dictation.isRecording { toggleDictation() }
     }
 
     private func startCall() {

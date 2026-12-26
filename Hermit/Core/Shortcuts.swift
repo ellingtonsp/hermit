@@ -15,14 +15,17 @@ extension AppStore {
             return InboxSnapshot.Item(profile: bot.profile, name: bot.name, preview: shown.preview,
                                       unread: entry.unread, need: shown.need,
                                       colorHex: Self.hex(AvatarStore.shared.accent(for: bot).fill),
-                                      approval: entry.approval(session: bot.sessionId))
+                                      approval: entry.approval(session: bot.sessionId), working: entry.working)
         }
         // Needs first, then unread, keeping the inbox's order within each.
         let ordered = items.filter { $0.need != nil } + items.filter { $0.need == nil && $0.unread > 0 }
             + items.filter { $0.need == nil && $0.unread == 0 }
         guard InboxSnapshot(items: ordered, updated: .now).save() else { return }
         #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadTimelines(ofKind: "Inbox")
+        WidgetCenter.shared.reloadAllTimelines()
+        #if !targetEnvironment(macCatalyst)
+        ControlCenter.shared.reloadAllControls()
+        #endif
         #endif
     }
 
@@ -138,6 +141,20 @@ struct PendingAsk: Equatable {
 }
 
 extension AppStore {
+    /// Opens a bot's chat listening or calling, as a widget's button or a control asked.
+    func act(_ action: BotAction, profile: String) {
+        switch action {
+        case .dictate: pendingDictation = profile
+        case .call: pendingCall = profile
+        }
+        pendingProfile = profile
+    }
+
+    /// What a control left for the app, if anything.
+    func takeBotAction() {
+        if let request = BotAction.take() { act(request.action, profile: request.profile) }
+    }
+
     /// Tells Siri the bots' names. Without this it never learns them, and a phrase with a bot's name in
     /// it, such as "Ask Family in Hermit", isn't recognised at all.
     func publishShortcutNames() { HermitShortcuts.updateAppShortcutParameters() }

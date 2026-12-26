@@ -343,6 +343,12 @@ Why things are built the way they are, and the traps already hit. Check here bef
   with `started`, and the bridge replies with the current step, or ends it if the turn is already over.
   `attributes.started` is seconds since 2001, which is how ActivityKit reads a date. `colorHex` is empty and
   the extension looks the color up in the saved inbox.
+- Widgets and controls run without the app, so they know only what's in `InboxSnapshot`: `WidgetBot` lists
+  bots from it, and "working" is believed for ten minutes after it was saved (`InboxSnapshot.at`), with a
+  second timeline entry at that moment so a ring doesn't stay open for hours.
+- A widget's mic and phone buttons are links (`hermit://dictate/<profile>`, `hermit://call/<profile>`). A
+  control can't open a link, so `BotActionIntent` opens the app and leaves the request in the app group, which
+  the app takes when it becomes active. The intent is in `Shared/` because it has to be in both targets.
 - A session's entry in `live` holds `targets`, one per device, so a phone and an iPad both get updates. It
   used to hold one token, and the last device to register took the updates from the other.
 - The bridge can't tell which routine a cron session belongs to until the run ends, when Hermes titles it. So

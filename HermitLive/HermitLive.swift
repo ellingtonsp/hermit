@@ -7,10 +7,14 @@ struct HermesLiveBundle: WidgetBundle {
     var body: some Widget {
         BotActivityWidget()
         InboxWidget()
+        BotsWidget()
+        BotWidget()
+        AskBotControl()
+        CallBotControl()
     }
 }
 
-private extension Color {
+extension Color {
     init(hex: String) {
         let value = UInt64(hex, radix: 16) ?? 0x8E8E93
         self.init(red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
@@ -18,7 +22,7 @@ private extension Color {
 }
 
 /// The app saves a small copy of each face here, because the Dynamic Island won't draw large images.
-private struct Face: View {
+struct Face: View {
     let profile: String
     let color: Color
     var size: CGFloat

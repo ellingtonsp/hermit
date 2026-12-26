@@ -25,7 +25,11 @@ struct HermitApp: App {
             }
             .onOpenURL { url in
                 // From a Live Activity: hermit://chat/<profile>
+                // From a widget: hermit://dictate/<profile> or hermit://call/<profile>
                 if url.host() == "chat", let profile = url.pathComponents.last { store.pendingProfile = profile }
+                if let action = BotAction(rawValue: url.host() ?? ""), let profile = url.pathComponents.last {
+                    store.act(action, profile: profile)
+                }
             }
             .environment(\.openURL, AppLinks.action)
             .preferredColorScheme(appearance.scheme)
@@ -35,6 +39,8 @@ struct HermitApp: App {
             .overlay { if lock.isLocked || (lock.isEnabled && scenePhase != .active && !Device.isMac) { LockView(lock: lock) } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { lock.lock() }
+                // A control's tap opens the app and leaves what it was for.
+                if phase == .active { store.takeBotAction() }
             }
             // The bot browser's small picture is in a window of its own, over this one, so it's told to hide.
             .onChange(of: lock.isLocked || (lock.isEnabled && scenePhase != .active && !Device.isMac), initial: true) { _, covered in
