@@ -45,6 +45,15 @@ Last updated 2026-12-25. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real phone; a notification or link landing in Tidings or a chat from another place;
   the smallest phones and the largest text sizes.
 
+## Pinned cards (2026-12-26)
+
+- Simulator (iOS 27, demo data, a card from `HERMES_CARD`): touch and hold showed Pin to Home Screen, the
+  Pinned Card widget on a Home Screen showed that card's heading, status, progress and values, and after a
+  newer card with the same id the widget read "Signed" with the new values.
+- App tests cover what a card is known by, how it flattens, and a pinned copy following the newest card.
+- Not tested: the small size on a Home Screen, picking between several pinned cards, Unpin, a real bot
+  updating a real card, and anything on a real phone or iPad.
+
 ## Bot widgets and controls (2026-12-25)
 
 - Simulator (iOS 27), widget gallery: the inbox widget at medium shows Deny and Allow beside an approval with

@@ -346,6 +346,11 @@ Why things are built the way they are, and the traps already hit. Check here bef
 - Widgets and controls run without the app, so they know only what's in `InboxSnapshot`: `WidgetBot` lists
   bots from it, and "working" is believed for ten minutes after it was saved (`InboxSnapshot.at`), with a
   second timeline entry at that moment so a ring doesn't stay open for hours.
+- A pinned card is a flat copy (`PinnedCard`, in the app group) of what a widget can draw. `Pins.follow` runs
+  when a chat's lines change and replaces a pinned copy with the newest card of the same id, or the same
+  title when it has none. So a pinned card only moves when the app has loaded that chat: the widget doesn't
+  ask the Mac itself. It keeps the bot profiles that have a pin in memory, since lines change with every
+  streamed word.
 - A widget's mic and phone buttons are links (`hermit://dictate/<profile>`, `hermit://call/<profile>`). A
   control can't open a link, so `BotActionIntent` opens the app and leaves the request in the app group, which
   the app takes when it becomes active. The intent is in `Shared/` because it has to be in both targets.
