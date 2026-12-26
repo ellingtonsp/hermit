@@ -264,8 +264,11 @@ struct ChatView: View {
         // Helpers at work, and those that finished in the last ten minutes.
         .task(id: scenePhase == .active) { await watchHelpers() }
         // From the Call Bot shortcut, when this chat was already open.
-        .onChange(of: store.pendingCall) { takePendingCall() }
-        .onChange(of: store.pendingDictation) { takePendingDictation() }
+        // One modifier for both: this body is as long a chain as the compiler will type-check on a slow Mac.
+        .onChange(of: store.pendingStart) {
+            takePendingCall()
+            takePendingDictation()
+        }
         // From the Ask Bot shortcut: send its message once, in this bot's chat.
         .onChange(of: store.pendingAsk, initial: true) { _, ask in
             guard let ask, ask.profile == chat.bot.profile, chat.bot.usesBotChat else { return }

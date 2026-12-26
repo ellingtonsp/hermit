@@ -233,6 +233,8 @@ final class AppStore {
     var pendingCall: String?
     /// From a widget or a control: the bot to start dictating to once its chat is open and loaded.
     var pendingDictation: String?
+    /// Both, for a view that watches for either.
+    var pendingStart: [String?] { [pendingCall, pendingDictation] }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private var chats: [UUID: ChatModel] = [:]
