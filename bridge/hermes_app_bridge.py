@@ -165,7 +165,11 @@ NEEDS_DAYS = 7
 MAX_INBOX_SESSIONS = 100
 MAIL_ACCOUNT_SECONDS = 600
 MAX_MAIL_BODY = 100_000
+# A whole address, for checking one that was typed or drafted.
 EMAIL = re.compile(r"[^@\s,<>]+@[^@\s,<>]+\.[^@\s,<>]+")
+# Addresses inside a header or a sentence. An apostrophe belongs to the name (pat.o'brien@example.com), but one
+# in front of it is a quotation mark. Without the apostrophe a reply to that address was drafted to brien@.
+EMAIL_IN_TEXT = re.compile(r"[\w+][\w.+'-]*@[\w-]+(?:\.[\w-]+)+")
 MAX_PUSH_IMAGE = 2_400
 # Hermes Desktop's own copy when it's installed, so faces match it exactly. A Hermes with no Desktop,
 # as on a server, has none, and the copy kept beside the bridge draws the same faces.
@@ -3235,7 +3239,7 @@ def archived_sessions(profile: str) -> list[dict]:
 # report that asks every bot for theirs. Archived, not deleted, so they wait under Archived and in Desktop.
 # By name, like ringing routines, since that's what the run's title carries.
 TIDY_ROUTINES = STATE / "tidy-routines.json"
-TIDY_SECONDS = 300
+ROUTINE_TIDY_SECONDS = 300
 # Turning one on tidies its runs from this far back too.
 TIDY_DAYS = 30
 tidy_lock = threading.Lock()
@@ -3341,7 +3345,7 @@ def tidy_once() -> None:
 def tidy_loop() -> None:
     while True:
         tidy_once()
-        time.sleep(TIDY_SECONDS)
+        time.sleep(ROUTINE_TIDY_SECONDS)
 
 
 # ---- Card buttons that run on their own. A button marked "solo" carries a whole instruction, so it doesn't need
@@ -3922,7 +3926,7 @@ def mail_message(account: str, message: str, now: float | None = None) -> dict:
     headers, body = data.get("headers") or {}, data.get("message") or {}
     sender = str(headers.get("from") or "")
     name = re.sub(r"\s*<[^>]*>\s*$", "", sender).strip().strip('"') or sender
-    preview = {"from": name[:80], "address": (EMAIL.findall(sender) or [""])[0][:120],
+    preview = {"from": name[:80], "address": (EMAIL_IN_TEXT.findall(sender) or [""])[0][:120],
                "subject": str(headers.get("subject") or "")[:200],
                "says": html.unescape(str(body.get("snippet") or ""))[:300],
                "at": int(body.get("internalDate") or 0) / 1000}
@@ -4040,8 +4044,8 @@ def mail_note(account: str, message: str, post=None) -> dict:
             "reply": answer.get("reply") is True, "at_noted": time.time()}
     if note["reply"] and str(answer.get("draft") or "").strip():
         subject = str(headers.get("subject") or "")
-        reply_to = (EMAIL.findall(str(headers.get("reply_to") or "")) or [preview.get("address") or ""])[0]
-        cc = [a for a in EMAIL.findall(str(headers.get("cc") or "")) if a.lower() != account.lower()]
+        reply_to = (EMAIL_IN_TEXT.findall(str(headers.get("reply_to") or "")) or [preview.get("address") or ""])[0]
+        cc = [a for a in EMAIL_IN_TEXT.findall(str(headers.get("cc") or "")) if a.lower() != account.lower()]
         note["draft"] = {"from": account, "to": reply_to, "cc": ", ".join(cc[:6]),
                          "subject": subject if subject.lower().startswith("re:") else f"Re: {subject}",
                          "body": str(answer["draft"]).strip()[:6000], "reply_to_message_id": message}
@@ -4087,7 +4091,7 @@ def draft_to(card: dict) -> str | None:
         return None
     for field in card.get("fields") or []:
         if isinstance(field, dict) and str(field.get("label") or "").lower() == "to":
-            found = re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]+", str(field.get("value") or ""))
+            found = EMAIL_IN_TEXT.findall(str(field.get("value") or ""))
             return found[0].lower() if len(found) == 1 else None
     return None
 
@@ -4108,7 +4112,7 @@ def thread_messages(account: str, message: str, cache: dict) -> list[dict]:
                 headers = {h.get("name"): str(h.get("value") or "") for h in (m.get("payload") or {}).get("headers") or []}
                 found.append({"id": m.get("id"), "at": int(m.get("internalDate") or 0) / 1000,
                               "sent": "SENT" in (m.get("labelIds") or []),
-                              "to": [a.lower() for a in EMAIL.findall(headers.get("To", ""))]})
+                              "to": [a.lower() for a in EMAIL_IN_TEXT.findall(headers.get("To", ""))]})
             break
         thread = (data.get("message") or data).get("threadId") if isinstance(data, dict) else None
         if thread and thread != message:
@@ -5448,7 +5452,6 @@ BRIEF_PEOPLE = 4
 BRIEF_THREADS = 6
 BRIEF_MAIL_DAYS = 45
 BRIEF_ITEMS = 5
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 briefing: set[str] = set()
 BRIEF_INSTRUCTIONS = """You keep a project's brief for its owner, from the evidence listed: cards their assistants sent
 (c1, c2, ...), mail with the people involved (m1, m2, ...), and notes a bot found in the owner's other apps, such
@@ -5788,16 +5791,16 @@ def thread_read(account: str, thread: str, cache: dict) -> dict:
         for message in (data.get("thread") or {}).get("messages") or []:
             headers = {h.get("name"): str(h.get("value") or "") for h in (message.get("payload") or {}).get("headers") or []}
             for name in ("From", "To", "Cc"):
-                people += [a.lower() for a in EMAIL.findall(headers.get(name, ""))]
+                people += [a.lower() for a in EMAIL_IN_TEXT.findall(headers.get(name, ""))]
             at = int(message.get("internalDate") or 0) / 1000
             if newest is None or at >= newest["at"]:
                 newest = {"at": at, "from": headers.get("From", "")[:120], "sent": "SENT" in (message.get("labelIds") or []),
                           # What it says, in Gmail's own snippet: a subject alone hid that a promised video went out.
                           "says": html.unescape(str(message.get("snippet") or ""))[:240],
                           "id": str(message.get("id") or ""),
-                          "reply": [a.lower() for a in EMAIL.findall(headers.get("Reply-To") or headers.get("From", ""))][:1],
-                          "to": [a.lower() for a in EMAIL.findall(headers.get("To", ""))],
-                          "cc": [a.lower() for a in EMAIL.findall(headers.get("Cc", ""))]}
+                          "reply": [a.lower() for a in EMAIL_IN_TEXT.findall(headers.get("Reply-To") or headers.get("From", ""))][:1],
+                          "to": [a.lower() for a in EMAIL_IN_TEXT.findall(headers.get("To", ""))],
+                          "cc": [a.lower() for a in EMAIL_IN_TEXT.findall(headers.get("Cc", ""))]}
         cache[key] = {"people": people, "newest": newest}
     return cache[key]
 
@@ -5817,7 +5820,7 @@ def project_people(cards: list[dict], accounts: set[str], cache: dict) -> tuple[
             used.add(ref[0])
             counts.update(thread_people(ref[0], ref[1], cache))
         text = " ".join(str(f.get("value") or "") for f in card.get("fields") or [] if isinstance(f, dict))
-        counts.update(a.lower() for a in EMAIL.findall(text))
+        counts.update(a.lower() for a in EMAIL_IN_TEXT.findall(text))
     people = [a for a, _ in counts.most_common() if a.split("@")[1] not in own_domains
               and not a.startswith(("noreply", "no-reply", "notifications", "calendar-notification"))]
     return people[:BRIEF_PEOPLE], used or set(accounts)
@@ -6661,7 +6664,7 @@ def write_drafts(slug: str, cards: list[dict], mail: list[dict], shown: list[dic
     # Anyone written to for the first time is somebody the project's mail, cards or owner named, not an address
     # that only turned up inside an email.
     named = " ".join(json.dumps(e, ensure_ascii=False) for e in shown if e["id"][0] in "ocr")
-    people = {a.lower() for a in [*(brief.get("people") or []), *EMAIL.findall(named)]} - own
+    people = {a.lower() for a in [*(brief.get("people") or []), *EMAIL_IN_TEXT.findall(named)]} - own
     try:
         busy = busy_times(account)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
@@ -9708,7 +9711,7 @@ def dictate(audio: bytes, hear=None) -> dict:
 # never adds, drops or sums up, and an answer that loses or adds too many of the words is set aside, since a
 # rougher transcript is better than one with words you didn't say.
 TIDY_MAX_CHARS = 6000
-TIDY_SECONDS = 12
+DICTATION_TIDY_SECONDS = 12
 TIDY_INSTRUCTIONS = """You clean up dictated text. The user spoke it aloud and speech-to-text wrote it down.
 Return the same message, in the same words and the same language, with only these fixes:
 - punctuation, capital letters and sentence breaks, so it reads as the speaker meant it
@@ -9765,7 +9768,7 @@ def tidy_dictation(text: str, post=None) -> dict:
     messages = [{"role": "system", "content": TIDY_INSTRUCTIONS},
                 {"role": "user", "content": f"<dictation>\n{text}\n</dictation>"}]
     response = front_request(model, messages, None, max_tokens=min(2000, 64 + len(text) // 2), post=post,
-                             temperature=0, seconds=TIDY_SECONDS)
+                             temperature=0, seconds=DICTATION_TIDY_SECONDS)
     # Not front_answer, which shapes text to be spoken and would drop characters a message can hold.
     choice = ((response.get("choices") or [{}])[0] or {}).get("message") or {}
     said = re.sub(r"<think>.*?(</think>|$)", "", str(choice.get("content") or ""), flags=re.S)

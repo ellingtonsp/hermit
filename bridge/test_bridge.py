@@ -1,4 +1,5 @@
 """Tests for mail sending. Run with a Python that has jwt and yaml, such as the Hermes venv."""
+import ast
 import asyncio
 import base64
 import io
@@ -39,6 +40,50 @@ def draft(**changes):
 
 def finished(code=0, stdout='{"messageId": "m1"}'):
     return subprocess.CompletedProcess([], code, stdout=stdout, stderr="")
+
+
+class NameTests(unittest.TestCase):
+    """In a file this long, a second use of a name quietly takes over the first one everywhere."""
+
+    def test_no_module_level_name_is_defined_twice(self):
+        for name in ("hermes_app_bridge.py", "hermit_setup.py", "hermit_decisions.py", "hermit_screen.py", "hermit_vault.py"):
+            seen, twice = set(), []
+            for node in ast.parse(pathlib.Path(bridge.__file__).with_name(name).read_text()).body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    names = [node.name]
+                elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    names = [part.id for part in ast.walk(node) if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Store)]
+                else:
+                    continue
+                twice += [f"{one} (line {node.lineno})" for one in names if one in seen]
+                seen.update(names)
+            self.assertEqual(twice, [], name)
+
+    def test_routines_and_dictation_each_keep_their_own_pace(self):
+        self.assertEqual((bridge.ROUTINE_TIDY_SECONDS, bridge.DICTATION_TIDY_SECONDS), (300, 12))
+
+
+class AddressTests(unittest.TestCase):
+    def test_an_apostrophe_is_part_of_the_name(self):
+        found = bridge.EMAIL_IN_TEXT.findall
+        for text in ("pat.o'brien@example.com", "Pat O'Brien <pat.o'brien@example.com>", "'pat.o'brien@example.com'",
+                     "\"pat.o'brien@example.com\"", "(pat.o'brien@example.com).", "write to pat.o'brien@example.com, please"):
+            self.assertEqual(found(text), ["pat.o'brien@example.com"], text)
+        self.assertEqual(found("'sam@example.com' and \"ana+x@mail.example.co\" <ana+x@mail.example.co>; 'x' @ y"),
+                         ["sam@example.com", "ana+x@mail.example.co", "ana+x@mail.example.co"])
+
+    def test_it_reaches_drafts_threads_senders_and_what_is_sent(self):
+        address = "pat.o'brien@example.com"
+        self.assertEqual(bridge.draft_to({"app": "Mail", "fields": [{"label": "To", "value": f"Pat <{address}>"}]}), address)
+        self.assertEqual(bridge.sender_address(f"Pat <{address}>"), address)
+        self.assertEqual(bridge.mail_addresses(f"{address}, sam@example.com"), [address, "sam@example.com"])
+        thread = {"thread": {"messages": [{"id": "m1", "internalDate": "1000", "payload": {"headers": [
+            {"name": "From", "value": f"Pat O'Brien <{address}>"}, {"name": "To", "value": "me@example.com"},
+            {"name": "Cc", "value": f"\"{address}\" <{address}>"}]}}]}}
+        with mock.patch.object(bridge, "run_gog", return_value=finished(stdout=json.dumps(thread))):
+            newest = bridge.thread_read("me@example.com", "t1", {})["newest"]
+        self.assertEqual((newest["reply"], newest["to"]), ([address], ["me@example.com"]))
+        self.assertEqual(set(newest["cc"]), {address})
 
 
 class InviteTests(unittest.TestCase):
