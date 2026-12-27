@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 
 /// What a tap on one of a message's pictures opens, and how a picture sits in the viewer. Kept apart
 /// from the screens, so it can be checked without one.
@@ -8,6 +8,8 @@ enum MediaViewing {
         case viewer([MediaRef], start: Int)
         /// A picture that can't be shown opens as a file, which says why.
         case file(MessageMedia.Item)
+        /// A web picture waiting for a tap. This was the tap, so its site's pictures load.
+        case load(URL)
     }
 
     /// The viewer pages through the pictures that can be shown, in the order the bot sent them. One that
@@ -15,7 +17,8 @@ enum MediaViewing {
     static func opening(_ refs: [MediaRef], tapped: Int, state: (MediaRef) -> MediaLayout.State) -> Opening? {
         guard refs.indices.contains(tapped) else { return nil }
         if state(refs[tapped]) == .unavailable { return .file(refs[tapped].item) }
-        let shown = refs.indices.filter { state(refs[$0]) != .unavailable }
+        if state(refs[tapped]) == .held, case .remote(let url) = refs[tapped].item.source { return .load(url) }
+        let shown = refs.indices.filter { ![.unavailable, .held].contains(state(refs[$0])) }
         return .viewer(shown.map { refs[$0] }, start: shown.firstIndex(of: tapped) ?? 0)
     }
 

@@ -25,6 +25,7 @@ enum FilePresenter {
         switch MediaViewing.opening(refs, tapped: index, state: { MediaSizes.shared.state($0.id) }) {
         case .viewer(let shown, let start): view(shown, start: start)
         case .file(let item): show(item, bot: bot)
+        case .load(let url): PictureGate.allow(url)
         case nil: break
         }
     }
