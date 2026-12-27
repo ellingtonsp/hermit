@@ -479,6 +479,11 @@ Why things are built the way they are, and the traps already hit. Check here bef
 
 ## Waiting cards
 
+- Going through several of a bot's cards, hold one connection with `DecisionStore(home).keep()`: a page that opened
+  the database for each card took over a second. Reads use `db(write=False)`, so they never queue behind a bot that's
+  writing. Any change to the tables raises `SCHEMA_VERSION`, or existing databases won't get it.
+- `card_rows` keeps each bot's card messages until `state.db` or its `-wal` file changes. Finding them reads every
+  message, so go through it rather than querying `messages` for cards again.
 - `bridge/hermit_decisions.py` owns profile-local durable state in `hermit/decisions.sqlite3`; the
   plugin and bridge share the same transactions. See `DECISION-CARDS.md` for the lifecycle contract.
 - Message rows are aliases to immutable revisions. New cards include a namespaced decision token;

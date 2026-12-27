@@ -1,9 +1,13 @@
 """Durable decisions: all storage is confined to temporary bot homes."""
 import datetime
 import pathlib
+import sqlite3
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
+import hermit_decisions
 from hermit_decisions import DecisionStore
 
 
@@ -21,6 +25,61 @@ class DecisionStoreTests(unittest.TestCase):
         again = DecisionStore(self.home).publish('s', self.card)
         self.assertEqual(first, again)
         self.assertEqual(len(self.store.list('s')), 1)
+
+    def opened(self, work):
+        """How many times the database is opened while `work` runs."""
+        real, count = sqlite3.connect, []
+        with mock.patch.object(hermit_decisions.sqlite3, 'connect', side_effect=lambda *a, **k: count.append(1) or real(*a, **k)):
+            work()
+        return len(count)
+
+    def test_one_connection_serves_everything_done_together(self):
+        token = self.store.publish('s', self.card)['decision']['token']
+
+        def work():
+            with self.store.keep() as store:
+                store.list('s')
+                store.answers('s')
+                store.close('s', token, 'answered', 'A')
+                with self.assertRaises(ValueError):
+                    store.get('s', 'missing')
+                self.assertEqual(store.get('s', token)['state'], 'answered')
+        self.assertEqual(self.opened(work), 1)
+        self.assertIsNone(self.store._kept)
+        self.assertEqual(self.opened(lambda: (self.store.list('s'), self.store.list('s'))), 2)
+        self.assertEqual(self.store.get('s', token)['state'], 'answered')
+
+    def test_looking_does_not_wait_for_a_bot_that_is_writing(self):
+        token = self.store.publish('s', self.card)['decision']['token']
+        with DecisionStore(self.home).db():
+            started = time.monotonic()
+            self.assertEqual(self.store.get('s', token)['state'], 'open')
+            self.store.answers('s')
+            self.store.dismiss('s', {'gone'})
+            self.assertLess(time.monotonic() - started, 5)
+
+    def test_a_database_from_an_earlier_version_gets_what_it_lacks(self):
+        token = self.store.publish('s', self.card)['decision']['token']
+        db = sqlite3.connect(self.store.path)
+        db.executescript('DROP TABLE moves; DROP TABLE told; DROP INDEX aliases_by_card; PRAGMA user_version=0')
+        db.close()
+        again = DecisionStore(self.home)
+        self.assertEqual(again.get('s', token)['state'], 'open')
+        again.move('s', token, self.day(2))
+        self.assertTrue(again.get('s', token)['held'])
+
+    def test_putting_cards_away_leaves_the_settled_and_revised_ones(self):
+        cards = {name: self.store.publish('s', {**self.card, 'id': name})['decision']['token']
+                 for name in ('open', 'answered', 'working', 'revised', 'other')}
+        self.store.close('s', cards['answered'], 'answered', 'A')
+        self.store.claim('s', cards['working'], 'A')
+        self.store.publish('s', {**self.card, 'id': 'revised', 'title': 'Changed'})
+        self.store.ingest('s', 7, {**self.card, 'id': 'legacy'}, time.time())
+        self.store.dismiss('s', {*(cards[n] for n in ('open', 'answered', 'working', 'revised')), '7', 'unknown'})
+        self.assertEqual({r['id']: r['state'] for r in self.store.list('s')},
+                         {'open': 'dismissed', 'answered': 'answered', 'working': 'working', 'revised': 'open',
+                          'other': 'open', 'legacy': 'dismissed'})
+        self.assertEqual(self.store.answers('s')['7'], 'Not needed')
 
     def at(self, days, hour=12):
         day = datetime.date.today() + datetime.timedelta(days=days)

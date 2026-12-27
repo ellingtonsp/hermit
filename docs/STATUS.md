@@ -2,6 +2,16 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
+## Faster inbox checks, Projects and Areas (2026-12-27, bridge 0.75.42, unpublished)
+
+- The bridge opened a bot's decisions database again for every card ever put away, and made its tables each time.
+  It now opens it once per chat, looks without making a writing bot wait, and keeps each bot's list of card
+  messages until that bot's chats change.
+- **Measured on a Mac with several busy bots, against a copy of their decisions, best of three:** an inbox check (16 chats)
+  went from 126 to 40 ms, Projects from 720 to 290 ms, an area from 1,427 to 369 ms and a project from 292 to
+  65 ms. Every page's answer was the same before and after.
+- **Not tested:** the published bridge on a Mac with a phone, and Linux.
+
 ## Actions that fail say so (2026-12-27, unreleased, app only)
 
 - Allow and Deny on the Live Activity and widget, notification answers, terminal keys, mail cards, group messages,
@@ -26,7 +36,7 @@ Last updated 2026-12-27. Update this when something is confirmed, breaks, or the
   command with no session.
 - **Not tested:** a real phone, iPad, the Mac app or a real Hermes. A late steer handed back as `pending_steer` hasn't been seen from a real Hermes.
 
-## Bridge security pass (2026-12-27, bridge 0.75.41, unpublished)
+## Bridge security pass (2026-12-27, bridge 0.75.41)
 
 - A connection whose request body wasn't read is closed, and unclear lengths are refused. The computer's screen,
   bot browser, saved logins and turning on Watching take a device that's been allowed, chosen first with
