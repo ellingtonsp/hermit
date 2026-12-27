@@ -39,22 +39,27 @@ extension InboxSnapshot {
     /// The app saves this when it looks, so "working" is only believed for a while after.
     static let workingLasts: TimeInterval = 10 * 60
 
-    /// As it should read at `date`: a bot that was working long ago is shown as quiet.
+    /// As it should read at `date`: a bot that was working long ago is shown as quiet, and an answer that
+    /// failed a while ago isn't mentioned any more.
     func at(_ date: Date) -> InboxSnapshot {
-        guard date.timeIntervalSince(updated) >= Self.workingLasts else { return self }
         var copy = self
+        let old = date.timeIntervalSince(updated) >= Self.workingLasts
         copy.items = items.map { item in
             var item = item
-            item.working = false
+            if old { item.working = false }
+            if let failed = item.approval?.failedAt, date.timeIntervalSince(failed) >= Self.problemLasts {
+                item.approval?.problem = nil
+            }
             return item
         }
         return copy
     }
 
-    /// When a widget should draw: now, and again when "working" stops being believed.
+    /// When a widget should draw: now, and again when "working" or a failed answer stops being shown.
     func moments(from now: Date) -> [Date] {
-        let ends = updated.addingTimeInterval(Self.workingLasts)
-        return items.contains { $0.working == true } && ends > now ? [now, ends] : [now]
+        var ends = items.compactMap { $0.approval?.failedAt?.addingTimeInterval(Self.problemLasts) }
+        if items.contains(where: { $0.working == true }) { ends.append(updated.addingTimeInterval(Self.workingLasts)) }
+        return [now] + Set(ends.filter { $0 > now }).sorted()
     }
 }
 

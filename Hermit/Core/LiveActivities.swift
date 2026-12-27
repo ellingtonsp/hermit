@@ -1,6 +1,7 @@
 import ActivityKit
 import SwiftUI
 import UIKit
+import WidgetKit
 
 #if targetEnvironment(macCatalyst)
 /// The Mac has no Live Activities, so these do nothing there.
@@ -107,21 +108,52 @@ enum LiveActivities {
         }
     }
 
-    /// Allow or Deny from the Lock Screen, the island or the widget. The activity goes back to working at once,
-    /// and the Mac's next push says what the bot is really doing.
+    /// Allow or Deny from the Lock Screen, the island or the widget. Only once the Mac has taken it does the
+    /// activity go back to working, and the Mac's next push says what the bot is really doing. Otherwise the
+    /// buttons stay and it says why, or, for an approval that's no longer waiting, says that and drops them.
     private static func answer(_ intent: AnswerApprovalIntent) async {
-        guard let api = AppStore.shared.api(for: intent.profile) else { return }
-        try? await api.respondToApproval(session: intent.session, prompt: intent.prompt, generation: intent.generation,
-                                         choice: intent.allow ? "once" : "deny")
-        await resume(session: intent.session, prompt: intent.prompt)
+        let prompt = intent.prompt, session = intent.session
+        var outcome = ApprovalAnswer.failed(.notSent)
+        if let api = AppStore.shared.api(for: intent.profile) {
+            outcome = await .send(allow: intent.allow, session: session, prompt: prompt, generation: intent.generation, api: api)
+        }
+        let problem = outcome.problem
+        switch outcome {
+        case .answered:
+            await settle(session: session, prompt: prompt, saying: "Thinking", working: true)
+        case .expired(let running):
+            await settle(session: session, prompt: prompt, saying: problem ?? "", working: running)
+        case .failed:
+            await note(problem, session: session, prompt: prompt)
+        }
+        // The Mac's own word first, since a fresh copy of the inbox would write over the note.
         await AppStore.shared.refreshInbox()
+        guard let saved = InboxSnapshot.load() else { return }
+        let changed = if case .failed = outcome, let problem { saved.noting(problem, prompt: prompt, at: .now) } else { saved.settling(prompt: prompt) }
+        if changed.save() { WidgetCenter.shared.reloadTimelines(ofKind: "Inbox") }
     }
 
-    private nonisolated static func resume(session: String, prompt: String) async {
+    /// The approval is dealt with: back to working, or ended when its turn is over.
+    private nonisolated static func settle(session: String, prompt: String, saying status: String, working: Bool) async {
         for activity in Activity<BotActivityAttributes>.activities
         where activity.attributes.session == session && activity.content.state.prompt == prompt {
-            let state = BotActivityAttributes.ContentState(phase: .working, status: "Thinking", icon: ActivityIcon.thinking,
+            let state = BotActivityAttributes.ContentState(phase: working ? .working : .done, status: status,
+                                                           icon: working ? ActivityIcon.thinking : nil,
                                                            trail: activity.content.state.trail)
+            if working {
+                await activity.update(.init(state: state, staleDate: nil))
+            } else {
+                await activity.end(.init(state: state, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(120)))
+            }
+        }
+    }
+
+    /// Says why the answer didn't go through, with the approval and its buttons as they were.
+    private nonisolated static func note(_ problem: String?, session: String, prompt: String) async {
+        for activity in Activity<BotActivityAttributes>.activities
+        where activity.attributes.session == session && activity.content.state.prompt == prompt {
+            var state = activity.content.state
+            state.problem = problem
             await activity.update(.init(state: state, staleDate: nil))
         }
     }

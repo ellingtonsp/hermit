@@ -22,6 +22,9 @@ struct BotActivityAttributes: ActivityAttributes {
         var generation: Int?
         /// Icons of the steps before this one, oldest first. A connector's step is `app:<site>`.
         var trail: [String]?
+        /// Why Allow or Deny didn't go through, shown over the buttons. Only the app sets it, and the Mac's next
+        /// update clears it.
+        var problem: String?
     }
 
     var profile: String

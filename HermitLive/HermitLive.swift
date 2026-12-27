@@ -149,6 +149,10 @@ private struct Waiting: View {
             if let detail = state.detail {
                 Text(detail).font(.system(size: 14)).lineLimit(2)
             }
+            // Allow or Deny didn't go through. The buttons stay, to try again.
+            if state.phase == .needs, let problem = state.problem {
+                Text(problem).font(.system(size: 13, weight: .medium)).foregroundStyle(.orange).lineLimit(1).minimumScaleFactor(0.8)
+            }
             if state.phase == .needs, state.detail != nil, let prompt = state.prompt, let generation = state.generation {
                 AnswerButtons(profile: context.attributes.profile, session: context.attributes.session,
                               prompt: prompt, generation: generation)

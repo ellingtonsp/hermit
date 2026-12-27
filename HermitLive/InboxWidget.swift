@@ -100,6 +100,10 @@ private struct InboxWidgetView: View {
                 Text(family == .systemMedium ? item.approval?.detail ?? item.need ?? item.preview : item.need ?? item.preview)
                     .font(.system(size: 12))
                     .foregroundStyle(item.need?.hasPrefix("Needs your OK") == true ? .red : .gray).lineLimit(1)
+                // Allow or Deny here didn't go through. The buttons stay, to try again.
+                if let problem = item.approval?.problem, family == .systemMedium {
+                    Text(problem).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(1).minimumScaleFactor(0.8)
+                }
             }
             Spacer(minLength: 0)
             if let approval = item.approval, family == .systemMedium {
