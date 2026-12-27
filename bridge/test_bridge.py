@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import datetime
+import email.message
 import json
 import os
 import pathlib
@@ -46,7 +47,8 @@ class NameTests(unittest.TestCase):
     """In a file this long, a second use of a name quietly takes over the first one everywhere."""
 
     def test_no_module_level_name_is_defined_twice(self):
-        for name in ("hermes_app_bridge.py", "hermit_setup.py", "hermit_decisions.py", "hermit_screen.py", "hermit_vault.py"):
+        for name in ("hermes_app_bridge.py", "hermit_setup.py", "hermit_decisions.py", "hermit_screen.py", "hermit_vault.py",
+                     "test_bridge.py"):
             seen, twice = set(), []
             for node in ast.parse(pathlib.Path(bridge.__file__).with_name(name).read_text()).body:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -6646,10 +6648,54 @@ class TidingPictureTests(unittest.TestCase):
 
     def test_photos_never_come_from_this_mac_or_the_home_network(self):
         with mock.patch.object(bridge.socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("192.168.1.4", 443))]):
-            self.assertFalse(bridge.public_url("https://router.example/"))
-        self.assertFalse(bridge.public_url("http://example.com/"))
+            self.assertFalse(bridge.feed_address_ok("https://router.example/"))
+        self.assertFalse(bridge.feed_address_ok("http://example.com/"))
         with mock.patch.object(bridge.socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("93.184.216.34", 443))]):
-            self.assertTrue(bridge.public_url("https://example.com/"))
+            self.assertTrue(bridge.feed_address_ok("https://example.com/"))
+
+    def fetched(self, answers, url="https://example.com/a", names=None):
+        """fetch_small against made-up sites: what it answers, and the (address, host, path) of each request."""
+        names = {"example.com": "93.184.216.34", "cdn.example.net": "93.184.216.35", "router.example": "192.168.1.4", **(names or {})}
+        asked = []
+
+        class Connection:
+            def __init__(self, host, pinned, port):
+                self.host, self.pinned = host, pinned
+
+            def request(self, method, path, headers=None):
+                asked.append((self.pinned, self.host, path))
+
+            def getresponse(self):
+                status, headers, data = answers[f"https://{self.host}{asked[-1][2]}"]
+                message = email.message.Message()
+                for name, value in headers.items():
+                    message[name] = value
+                return mock.Mock(status=status, headers=message, getheader=message.get, read=lambda most: data[:most])
+
+            def close(self):
+                pass
+
+        with mock.patch.object(bridge, "PinnedConnection", Connection), \
+                mock.patch.object(bridge.socket, "getaddrinfo", side_effect=lambda host, port, **_: [(2, 1, 6, "", (names[host], port))]):
+            return bridge.fetch_small(url, 10), asked
+
+    def test_every_redirect_is_checked_before_it_is_followed(self):
+        photo = (200, {"Content-Type": "image/png"}, b"0123456789more")
+        got, asked = self.fetched({"https://example.com/a": (302, {"Location": "//cdn.example.net/b c.png?s=1"}, b""),
+                                   "https://cdn.example.net/b%20c.png?s=1": photo})
+        self.assertEqual(got, (b"0123456789", "image/png"))
+        self.assertEqual(asked, [("93.184.216.34", "example.com", "/a"), ("93.184.216.35", "cdn.example.net", "/b%20c.png?s=1")])
+        # The home network, a plain http address and this Mac are never even asked, though the page names them.
+        for place in ("https://router.example/admin", "http://cdn.example.net/x", "https://127.0.0.1/x", "file:///etc/hosts"):
+            got, asked = self.fetched({"https://example.com/a": (301, {"Location": place}, b"")}, names={"127.0.0.1": "127.0.0.1"})
+            self.assertIsNone(got, place)
+            self.assertEqual(len(asked), 1, place)
+
+    def test_redirects_end_and_an_error_is_no_picture(self):
+        got, asked = self.fetched({"https://example.com/a": (302, {"Location": "/a"}, b"")})
+        self.assertIsNone(got)
+        self.assertEqual(len(asked), bridge.FETCH_REDIRECTS + 1)
+        self.assertIsNone(self.fetched({"https://example.com/a": (404, {"Content-Type": "image/png"}, b"no")})[0])
 
     def test_a_link_photo_that_cant_be_had_falls_back_to_the_place(self):
         cards = [{"kind": "trip", "link": "https://example.com", "place": "Civic Center", "image": {"of": "link"}},
@@ -8062,6 +8108,97 @@ class ServerTests(unittest.TestCase):
             for caller in callers:
                 caller.join()
         self.assertEqual(answers, [200] * 120)
+
+
+class KeptAliveTests(unittest.TestCase):
+    """One request's body must never be read as the next request, over a real socket."""
+
+    def setUp(self):
+        folder = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(bridge, "ACCESS", folder / "access.json"))
+        self.enterContext(mock.patch.object(bridge, "STATE", folder))
+        self.enterContext(mock.patch.object(bridge, "homes", return_value={"default": folder}))
+        self.ran = []
+        real = bridge.Handler.parse_request
+
+        def noted(handler):
+            done = real(handler)
+            self.ran.append(getattr(handler, "path", None))
+            return done
+        self.enterContext(mock.patch.object(bridge.Handler, "parse_request", noted))
+        server = bridge.Server(("127.0.0.1", 0), bridge.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.port = server.server_address[1]
+
+    def send(self, data):
+        """Everything the bridge says back until it closes, or goes quiet for a moment."""
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as caller:
+            caller.sendall(data)
+            caller.settimeout(1.5)
+            said = b""
+            try:
+                while piece := caller.recv(65536):
+                    said += piece
+            except TimeoutError:
+                return said, False
+            return said, True
+
+    INNER = b"GET /health?inner HTTP/1.1\r\nHost: x\r\n\r\n"
+
+    def alone(self, first):
+        """The outer request is answered, once, and the connection ends there."""
+        self.ran.clear()
+        said, closed = self.send(first + self.INNER)
+        self.assertTrue(closed, first)
+        self.assertEqual(said.count(b"HTTP/1.1 "), 1, said)
+        self.assertEqual(said.lower().count(b"connection: close"), 1, said)
+        self.assertNotIn("/health?inner", self.ran)
+        return said
+
+    def test_a_body_nobody_reads_never_becomes_a_request(self):
+        length = b"Content-Length: %d\r\n\r\n" % len(self.INNER)
+        self.assertIn(b"200 OK", self.alone(b"GET /health HTTP/1.1\r\nHost: x\r\n" + length))
+        for start in (b"GET /nowhere", b"PUT /nowhere", b"DELETE /nowhere", b"POST /nowhere", b"BREW /nowhere", b"GET /apps/" + b"x" * 30 + b"/api/a",
+                      b"GET /hermes/default/v1/runs", b"POST /pair/new", b"POST /uploads", b"POST /dictation", b"POST /updates/bridge"):
+            self.alone(start + b" HTTP/1.1\r\nHost: x\r\n" + length)
+
+    def test_a_body_over_the_limit_leaves_nothing_behind(self):
+        body = b"x" * 5000
+        said, closed = self.send(b"POST /access/enroll HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % (len(body) + len(self.INNER))
+                                 + body + self.INNER)
+        self.assertTrue(closed)
+        self.assertIn(b"401", said.split(b"\r\n")[0])
+        self.assertEqual(self.ran, ["/access/enroll"])
+
+    def test_a_length_that_could_be_read_two_ways_is_refused(self):
+        size = b"%d" % len(self.INNER)
+        for headers in (b"Transfer-Encoding: chunked", b"Transfer-Encoding: chunked\r\nContent-Length: " + size,
+                        b"Content-Length: 0\r\nContent-Length: " + size, b"Content-Length: 0\r\nContent-Length: 0",
+                        b"Content-Length: 0, " + size, b"Content-Length: -1", b"Content-Length: +0", b"Content-Length: 1_0",
+                        b"Content-Length:", b"Content-Length: x", b"Content-Length : " + size, b"Content-Length: 0\r\n " + size,
+                        b"X-Note: a\r\n Content-Length: " + size):
+            said = self.alone(b"POST /presence HTTP/1.1\r\nHost: x\r\n" + headers + b"\r\n\r\n")
+            self.assertIn(b"400", said.split(b"\r\n")[0], headers)
+
+    def test_an_ordinary_connection_still_carries_one_request_after_another(self):
+        caller = bridge.http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        self.addCleanup(caller.close)
+        caller.connect()
+        kept = caller.sock
+        with mock.patch.object(bridge, "authorized", return_value=True):
+            for method, path, body, status in (("GET", "/health", None, 200), ("POST", "/presence", b'{"session": ""}', 200),
+                                               ("GET", "/nowhere", None, 404), ("POST", "/presence", b"[", 400),
+                                               ("POST", "/presence", b"{}", 200), ("GET", "/health", None, 200)):
+                caller.request(method, path, body, {"Content-Type": "application/json"})
+                answer = caller.getresponse()
+                answer.read()
+                self.assertEqual((answer.status, answer.getheader("Connection")), (status, None), path)
+                self.assertIs(caller.sock, kept, path)
+        # Two sent together are two requests, as they always were.
+        said, closed = self.send(self.INNER * 2)
+        self.assertEqual((said.count(b"200 OK"), closed), (2, False))
 
 
 MESSAGES_PAGE = json.dumps({"next": "c2", "data": [

@@ -11,6 +11,7 @@ import base64
 import collections
 import contextlib
 import datetime
+import email.errors
 import fcntl
 import glob
 import functools
@@ -33,6 +34,7 @@ import socket
 import ssl
 import sqlite3
 import signal
+import string
 import subprocess
 import tempfile
 import termios
@@ -10809,30 +10811,36 @@ def tiding_image_file(name: str) -> pathlib.Path | None:
     return path if re.fullmatch(r"[0-9a-f]{20}\.jpg", name) and path.is_file() else None
 
 
-def public_url(url: str) -> bool:
-    """Only an https address on the open internet: never this Mac, the tailnet or the home network."""
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname:
-        return False
-    try:
-        addresses = {info[4][0] for info in socket.getaddrinfo(parsed.hostname, 443)}
-    except OSError:
-        return False
-    return bool(addresses) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses)
+FETCH_REDIRECTS = 5
 
 
 def fetch_small(url: str, most: int) -> tuple[bytes, str] | None:
-    """Up to `most` bytes of a public page or picture, and its type, or None."""
-    if not public_url(url):
-        return None
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Hermit)", "Accept": "*/*"})
+    """Up to `most` bytes of a public page or picture, and its type, or None. Each redirect is checked like the
+    first address, before anything is asked of it, and each connection goes to the address that was checked."""
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            if not public_url(response.geturl()):
+        for _ in range(FETCH_REDIRECTS + 1):
+            where = feed_address(url)
+            if where is None:
                 return None
-            return response.read(most + 1)[:most], response.headers.get_content_type()
-    except (OSError, ValueError, urllib.error.URLError):
+            parts = urlparse(url)
+            connection = PinnedConnection(*where)
+            try:
+                connection.request("GET", (parts.path or "/") + ("?" + parts.query if parts.query else ""),
+                                   headers={"User-Agent": "Mozilla/5.0 (Hermit)", "Accept": "*/*"})
+                reply = connection.getresponse()
+                if reply.status in (301, 302, 303, 307, 308) and reply.getheader("Location"):
+                    # Quoted as urllib does, since some sites send a bare space or accent here.
+                    url = urllib.parse.urljoin(url, urllib.parse.quote(reply.getheader("Location"), safe=string.punctuation,
+                                                                       encoding="iso-8859-1"))
+                    continue
+                if reply.status != 200:
+                    return None
+                return reply.read(most + 1)[:most], reply.headers.get_content_type()
+            finally:
+                connection.close()
+    except (OSError, ValueError, http.client.HTTPException):
         return None
+    return None
 
 
 OG_IMAGE = re.compile(r"<meta[^>]+(?:property|name)=[\"'](?:og:image(?::secure_url)?|twitter:image)[\"'][^>]*>", re.I)
@@ -14051,11 +14059,28 @@ PROXY_BODY = 8_000_000
 PROXY_HEADERS = ("Content-Type", "Accept", "Idempotency-Key")
 
 
+def body_length(headers) -> int | None:
+    """How long a request's body is, or None when its headers leave that open: chunked, given twice, not a plain
+    number, or written so that two readers could take them differently."""
+    broken = (email.errors.MissingHeaderBodySeparatorDefect, email.errors.FirstHeaderLineIsContinuationDefect,
+              email.errors.InvalidHeaderDefect)
+    if any(isinstance(defect, broken) for defect in headers.defects) or "Transfer-Encoding" in headers:
+        return None
+    if any("\n" in value or "\r" in value for value in headers.values()):  # one header folded over two lines
+        return None
+    lengths = headers.get_all("Content-Length") or []
+    if not lengths:
+        return 0
+    return int(lengths[0]) if len(lengths) == 1 and re.fullmatch(r"[0-9]{1,15}", lengths[0].strip(" \t")) else None
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     # A peer that stops mid-request, or a kept-alive connection gone quiet, frees its thread after this long.
     # Streams aren't cut by it: they write a ping well inside it.
     timeout = 60
+    # Bytes of the current request's body nobody has read yet.
+    unread = 0
 
     def log_message(self, *_args):
         pass
@@ -14065,12 +14090,49 @@ class Handler(BaseHTTPRequestHandler):
         request from outside arrives through a proxy here, which says where it came from. The last address
         in that list is the one the proxy itself saw, and the only one a sender can't make up."""
         request_state.client = None
+        self.unread = 0
         if not super().parse_request():
             return False
+        length = body_length(self.headers)
+        if length is None:
+            # Where this request ends is a guess, so nothing after it on this connection can be trusted.
+            self.unread = 65536
+            self.json(400, {"error": {"message": "That request couldn't be read"}})
+            return False
+        self.unread = length
         forwarded = [part.strip() for part in (self.headers.get("X-Forwarded-For") or "").split(",") if part.strip()]
         if forwarded and ipaddress.ip_address(self.client_address[0]).is_loopback:
             request_state.client = forwarded[-1][:64]
         return True
+
+    def handle_one_request(self) -> None:
+        super().handle_one_request()
+        if self.unread:
+            # Left on the connection, the rest of the body would be read as the next request.
+            self.close_connection = True
+            self.discard_body()
+
+    def discard_body(self) -> None:
+        """Takes in a little of what's still arriving, so the reply isn't lost to a reset connection."""
+        try:
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            self.connection.settimeout(1)
+            deadline = time.monotonic() + 3
+            while self.unread > 0 and time.monotonic() < deadline:
+                data = self.rfile.read1(min(self.unread, 65536))
+                if not data:
+                    break
+                self.unread -= len(data)
+        except (OSError, ValueError):
+            pass
+
+    def end_headers(self) -> None:
+        # Every reply passes here, whichever way it's written. One sent with the body still unread says the
+        # connection ends with it.
+        if self.unread and not self.close_connection:
+            self.send_header("Connection", "close")
+        super().end_headers()
 
     def hermes_proxy(self) -> bool:
         """Passes a request under /hermes/<profile>/ to that profile's own API, with its real key put in.
@@ -14832,7 +14894,9 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             length = 0
         # Never a negative length, which would mean "read until the connection closes".
-        return self.rfile.read(max(0, min(length, limit + 1)))
+        data = self.rfile.read(max(0, min(length, limit + 1)))
+        self.unread = max(0, self.unread - len(data))
+        return data
 
     def do_POST(self):
         path = urlparse(self.path).path
