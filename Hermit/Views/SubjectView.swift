@@ -594,9 +594,7 @@ struct SubjectView: View {
             } else if let profile = evidence.profile, let message = evidence.message,
                       let bot = store.bots.first(where: { $0.profile == profile }) {
                 dismiss()
-                store.pendingJump = .init(profile: bot.profile, message: message)
-                if let session = evidence.session, session != bot.sessionId { store.pendingSession = session }
-                store.pendingChat = bot
+                store.openChat(bot, session: evidence.session, message: message)
             }
         } label: {
             HStack(spacing: 5) {
@@ -628,9 +626,7 @@ struct SubjectView: View {
         guard let bot = store.bots.first(where: { $0.profile == card.profile }) else { return }
         Haptics.step()
         dismiss()
-        store.pendingJump = .init(profile: bot.profile, message: card.message)
-        if let session = card.session, session != bot.sessionId { store.pendingSession = session }
-        store.pendingChat = bot
+        store.openChat(bot, session: card.session, message: card.message)
     }
 
     private func correct(_ text: String, _ how: String) {
@@ -956,7 +952,12 @@ struct SubjectView: View {
         Haptics.step()
         guard let api = store.bridgeAPI else { return }
         Task {
-            _ = try? await api.changeProject(page?.subject ?? name, change)
+            do {
+                _ = try await api.changeProject(page?.subject ?? name, change)
+                note = nil
+            } catch {
+                note = AppStore.friendly(error)
+            }
             await load()
         }
     }
@@ -1086,9 +1087,7 @@ struct SubjectView: View {
         if item.kind == "task" { return }
         guard let bot = bot(item.profile), let message = item.message else { return }
         dismiss()
-        store.pendingJump = .init(profile: bot.profile, message: message)
-        if let session = item.session, session != bot.sessionId { store.pendingSession = session }
-        store.pendingChat = bot
+        store.openChat(bot, session: item.session, message: message)
     }
 
     private func load() async {
