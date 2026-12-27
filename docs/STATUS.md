@@ -1,6 +1,16 @@
 # Status
 
-Last updated 2026-12-25. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
+
+## Web pictures that wait for a tap (2026-12-27, unreleased, app only)
+
+- A web picture whose address looks like it carries text shows "Tap to load picture from …" in a reply or on a
+  card. The tap loads it and allows that site from then on. Other pictures load as before.
+- **iPhone simulator (iOS 27, demo data):** one held in a reply and one on a card each loaded on a tap, and a
+  plain address beside them loaded at once.
+- **Unit tests:** which addresses wait, one site allowed and not its neighbour, and that a held picture is
+  never asked for by the chat or the viewer.
+- **Not tested:** a grid with a held picture in it, VoiceOver, a real phone, a real bot.
 
 ## Connector icons on a step (2026-12-26, unreleased, bridge 0.75.39)
 

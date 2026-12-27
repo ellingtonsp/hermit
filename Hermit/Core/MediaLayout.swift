@@ -10,6 +10,8 @@ enum MediaLayout {
         case unknown
         /// The Mac wouldn't hand it over, or it isn't a picture.
         case unavailable
+        /// Its address looks like it carries something, so it waits for a tap (`PictureGate`).
+        case held
     }
 
     struct Frames: Equatable, Sendable {
@@ -62,7 +64,7 @@ enum MediaLayout {
     private static func one(_ state: State, width: CGFloat) -> Frames {
         let size: CGSize
         switch state {
-        case .unavailable:
+        case .unavailable, .held:
             size = CGSize(width: width, height: unavailableHeight)
         case .unknown:
             size = CGSize(width: width, height: min(tallest, ceil(width * guess.height / guess.width)))

@@ -1120,6 +1120,13 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
   0.4 seconds for its pictures before it replaces the streamed one (`MediaStore.settle`), so it's drawn once.
   A view that waits on `MediaSizes.changed` has to read the counter it bumps in every branch of its body, or
   the branch showing nothing never redraws.
+- **A web picture can carry text out.** Showing a picture sends its address to its site, so a bot talked into
+  writing private text into one would leak it with no tap. `PictureGate.carriesData` holds an address with a
+  long or wordy query, an `@` in one, a sign-in, or a very long path or host part. `MediaSizes.state` answers
+  `.held` for it, which stops prefetching, the viewer and `MediaStore.load` alike, and the tile says "Tap to
+  load picture from …". The tap remembers that exact host. Pictures on cards use the same rule
+  (`CardPicture`). It's a light check chosen over asking for every new site: short or disguised text can still
+  pass, and a chart or signed address is sometimes held for nothing. A picture already fetched is never held.
 - **Never full size.** `MediaStore.decode` uses ImageIO's thumbnail call at 1024 pixels (1440 on a wide
   column), away from the main thread, so a 4K screenshot is never decoded whole. Three fetches run at once,
   a second request for the same picture joins the first, the small copy is kept in memory (48 MB) and on

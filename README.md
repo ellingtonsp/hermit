@@ -135,7 +135,8 @@ history carries across surfaces. An open chat also picks up new messages from ot
   wide as the screen and scrolls. A bot
   sends a picture by writing `MEDIA:` and the file's path, by naming an image file, or with a markdown image
   (`![chart](https://…)`). Pictures from the Mac come from the bot's own folder, like file links, and one
-  from anywhere else shows as a line with its name. **Settings → Features → Images in chat** turns it off,
+  from anywhere else shows as a line with its name. A web picture whose address looks like it carries text,
+  such as a long string after the `?`, waits for a tap, which also allows that site from then on. **Settings → Features → Images in chat** turns it off,
   and the text reads as the bot wrote it. Video isn't shown yet.
 - **Tables:** markdown tables render as tables, and scroll sideways when wide.
 - **Code:** code blocks wrap long lines, with wrapped parts indented, and copy with the button in their corner.
