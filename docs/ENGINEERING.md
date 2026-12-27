@@ -163,11 +163,36 @@ Why things are built the way they are, and the traps already hit. Check here bef
   under "How a reply streams". A turn guard stops late events from an old turn creating stray bubbles.
 - **Sending while a bot works** queues, steers or interrupts, by the owner's setting (`BusySend`). Steer
   and redirect go through the bridge's `/controls/correct`.
+- **Lines the Mac doesn't have yet:** a reload builds the chat from the Mac's rows alone, so a queued message, one
+  just steered in, one uploading, one that failed and the half of a stopped reply all used to vanish when a turn
+  ended. Each is an `UnsavedLine` in `ChatModel.unsaved`, and `UnsavedLine.merge` puts them back on every reload
+  until their own rows arrive. Add a local bubble with `show` or `add`, never by appending to `lines`. A row is
+  matched by its words, only among rows that weren't there when the message was handed over, and a row is used
+  once, so the same words sent twice keep both bubbles. Several steers can share one row, a card call's row is
+  `withheldPrompt`, and a message Hermes reworded goes once its turn has been answered. A message still waiting
+  matches nothing, since the Mac has never had it.
+- **Messages below the live row:** what the bot hasn't read yet is drawn under the reply it's writing
+  (`linesBelowLive`), where its row will be. Above it, the finished reply changed places with it. A steer moves up
+  after the step that was running when it arrived, and an accepted interrupt moves up at once, with what the reply
+  had said committed above it, the order Hermes saves.
+- **A stopped reply** may be saved by Hermes after the reload that follows the stop, so `run()` keeps what was on
+  screen as an unsaved line first. A finished reply whose reload failed stays the same way.
+- **A steer that came too late:** a run's end can carry `pending_steer`, and `sendLateSteer` sends it once as the
+  next turn. By Hermes's code a Bot Chat run doesn't carry it: the gateway answers the leftover itself, in the same
+  run. It's for a Hermes that runs the agent directly, and hasn't been seen from a real one.
+- **A card's mark comes off if its answer never went.** The Mac hears the card is dealt with (`/inbox/close`) only
+  once the turn has started or the steer was accepted, since nothing reopens a closed card.
+- **The box** is `ChatModel.composer`, one for each session and in memory only. The transcript must never read it, or
+  every keystroke would redraw the chat. A failed upload, a refused edit and a command with no session go back
+  through `giveBack`, ahead of anything typed since. Capture the composer before an await: another session may be
+  open after it.
 - **Replying to a message** is a leftward drag, since a rightward one goes back to the inbox. The quote
   travels as a hidden `replyPrefix` line, and a Tidings quote starts with `tidingQuotePrefix`.
 - **Composer:** `ComposerField` is a native text view, because SwiftUI's field kept sent text.
 - **Hidden message text:** `ChatModel.split` hides everything agent-only. That covers attachment lines, the
   `finalDraftMarker` and `alreadySentMarker` blocks, and the `[Spoken summary]` tag that `clean` removes.
+  Hermes saves a steer inside an `[OUT-OF-BAND USER MESSAGE …]` wrapper, which `SteerText.words` takes off
+  wherever a row becomes text. It knows the opening line by its start, since the wording has changed before.
   Add new agent-only text the same way, and test it after a reload as well as live.
 - **Image messages** use a plain instruction with hidden lines. An earlier wording was read by the agent
   as a system notice.
@@ -210,6 +235,8 @@ Why things are built the way they are, and the traps already hit. Check here bef
   over 0.4 seconds. `update()` sets the live row to a point when `ChatModel.liveIsBare`, and the layout
   refuses a height over 60 from that row while it's bare. `liveIsBare` is kept beside the values it's made
   from and isn't watched, so reading it doesn't redraw the chat for every word.
+  With a message queued, the next turn starts in that same step, so the row is never bare. `liveIsShort` covers
+  that: the row drops to a working line's height, and a taller report in the next 0.3 seconds is refused.
 - **The chat screen's body is expensive:** it rebuilds the header, composer and transcript. Anything that
   depends on the inbox, which every poll replaces, goes in a small view of its own (`WaitingTray`,
   `AwayLine`). `updateUIView` returns at once when the rows, width, top and pending set are unchanged,
@@ -303,7 +330,8 @@ Why things are built the way they are, and the traps already hit. Check here bef
   itself; one of the eight gave up. Listing it in the bot's `env_passthrough` fixes that, outside this repo.
 - Taps never wait on a busy bot (`Triage.route`). With the bot free, a tap goes to its chat as always. While it
   works: a card from the running turn steers it; a simple choice (an option, a question card, or a label such as
-  Approve, Skip, Later) is queued for when the turn ends; anything that asks for work goes to a helper, the solo
+  Approve, Skip, Later) is queued for when the turn ends, and so are a card's connector call and an edited
+  card's own button (a call is never steered, since the plugin runs one only as a turn starts); anything that asks for work goes to a helper, the solo
   path above with `helper: true`, so the bridge accepts any button with a message unless the bot pinned it with
   `solo: false`. Taps about one project take turns (the card's `subject` is the helper's `about`). A helper the
   bridge refuses (Card helpers off, an older bridge) falls back to the queue, pinned so it can't loop. Waiting
@@ -1354,7 +1382,9 @@ bot worked. Now `leaveTurn()` cancels the run's task, the pacer and the ticker, 
 Chat's live feed drops out. The run itself keeps going on the Mac, the same as when the app is backgrounded.
 `run()` returns early when cancelled, before it would set an error or reload the session now on screen.
 Switching waits for `turnSubmitted`: before `startRun` returns, cancelling would lose the message. A message
-queued behind the turn also keeps the chat where it is, since it belongs to that session. Coming back, the
+queued behind the turn or still uploading also keeps the chat where it is, since it belongs to that session.
+The box and any unsent message are set aside with their session (`parked`) and come back with it. A load checks
+the session after every await, since one started for the old session could publish over the new one. Coming back, the
 session's working state comes from the inbox (`awayActivity`), like a turn started on another device.
 
 `turnSubmitted` goes false again the moment `run()` passes its cancellation check, not at the very end. The

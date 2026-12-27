@@ -201,8 +201,8 @@ private struct NewCardDesignView: View {
                         guard let bot else { return }
                         let typed = idea.trimmingCharacters(in: .whitespacesAndNewlines)
                         let what = typed.prefix(1).lowercased() + typed.dropFirst()
-                        store.pendingDraft = "Make me a card design for \(what.isEmpty ? "something I check often" : what). "
-                            + "Read the card-designs skill first, show me a preview with my real data, and tell me how to ask for it."
+                        store.pendingDraft = PendingAsk(profile: bot, text: "Make me a card design for \(what.isEmpty ? "something I check often" : what). "
+                            + "Read the card-designs skill first, show me a preview with my real data, and tell me how to ask for it.")
                         store.pendingProfile = bot
                         dismiss()
                     }
