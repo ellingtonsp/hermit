@@ -370,6 +370,7 @@ final class AppStore {
         }
         let device = code.device
         let code = PairingCode(url: code.url, bots: ready)
+        let first = isDemo || !isPaired
         if isDemo { disconnect() }
         let moved = !serverURL.isEmpty && !Self.isSameServer(serverURL, url)
         let held = hasDeviceKey ? bridgeAPI : nil, heldID = defaults.string(forKey: "deviceKeyID")
@@ -407,6 +408,8 @@ final class AppStore {
         removedProfiles.subtract(code.bots.map(\.profile))
         serverURL = code.url
         defaults.set(serverURL, forKey: "serverURL")
+        // Before the bots are there, since Home opens with the first of them and would ask about notifications.
+        if first { Welcome.shared.begin() }
         for entry in code.bots {
             if !bots.contains(where: { $0.profile == entry.profile }) {
                 let index = bots.count
@@ -560,6 +563,8 @@ final class AppStore {
         // The demo's name is for show. Your own comes back when you leave.
         nameBeforeDemo = userName
         userName = "Alex Rivera"
+        // The first thing to try is the thing to see: decisions from several bots, answered in one place.
+        pendingScreen = "waiting"
     }
 
     func disconnect() {
@@ -567,6 +572,7 @@ final class AppStore {
         let restored = isDemo ? nameBeforeDemo : nil
         nameBeforeDemo = nil
         isDemo = false
+        Welcome.shared.cancel()
         if let restored { userName = restored }
         running.values.forEach { $0.cancel() }
         // The demo's bots share names with real ones, such as `default`, and never had keys of their own.

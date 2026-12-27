@@ -10,7 +10,7 @@ struct SettingsView: View {
     @State private var enabledTools: Int?
     @State private var confirmDisconnect = false
     @State private var showPairing = false
-    @State private var showQuickStart = false
+    @State private var showGetMore = false
     @AppStorage("typingHaptics") private var typingHaptics = true
     @AppStorage("haptics") private var haptics = true
     @AppStorage("returnSends") private var returnSends = Device.isMac
@@ -143,8 +143,8 @@ struct SettingsView: View {
 
                     sectionTitle("Help")
                     SettingsCard {
-                        Button { showQuickStart = true } label: {
-                            SettingsRow(title: "Quick start", subtitle: "What your agent can do, and how Hermes is set up")
+                        Button { showGetMore = true } label: {
+                            SettingsRow(title: "Get more from Hermit", subtitle: "What it can do for you, and what's set up")
                         }
                         CardDivider()
                         NavigationLink { ReportProblemView() } label: {
@@ -179,7 +179,7 @@ struct SettingsView: View {
                 Text("Saved chats, pinned cards and what the widgets show are removed too.")
             }
             .sheet(isPresented: $showPairing) { PairView().environment(store) }
-            .sheet(isPresented: $showQuickStart) { QuickStartView() }
+            .sheet(isPresented: $showGetMore) { GetMoreView().environment(store) }
         }
         .presentationCornerRadius(40)
         .task { await loadSummary() }

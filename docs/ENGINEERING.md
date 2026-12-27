@@ -1901,3 +1901,19 @@ mark without its background, as a template image.
   another trigger has to be added to a policy first, or it fails to start with an annotation naming the policy.
 - Anything specific to one machine or person stays out of git: `local.env` for settings scripts read
   (`HERMIT_DEVICE`, `HERMES_BASE`), and `CLAUDE.local.md` for notes. Both are in `.gitignore`.
+
+## The first few minutes
+
+- `Welcome` holds the steps after a first pairing and saves each change, since a look can outlast the app being
+  open. `AppStore.pair` starts it before it adds the first bot: adding one is what swaps in Home, whose first act
+  is to ask about notifications, and iOS only ever asks once. `holdsNotifications` keeps that for the brief's step.
+- The first look is a plain message to the bot, not Tidings. Tidings has nothing to read on a fresh install until
+  sources are allowed at the computer, and its cards don't wait in Waiting on You. A bot already has its own
+  access, and a card with buttons is a real decision. The request always allows a card that asks what to help with,
+  so there's something to answer even with nothing connected.
+- Only a card that wasn't waiting before counts, and Home watches for it to leave, so answering it in the chat or
+  on another device also moves on. A bot that looks idle in the first 20 seconds is still starting.
+- Turning on a source needs the device allowed with `hermes hermit setup --computer`, so that step comes last and
+  shows the command instead of failing.
+- `HERMES_WELCOME=1` starts it in a debug build, `look`, `rhythm` or `watch` from there, and
+  `HERMES_SCREEN=get-more` opens the guide. The step is saved, so it stays for the next launch.

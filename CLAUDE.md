@@ -193,7 +193,7 @@ no microphone, or `fake` anywhere for a call held open with no voice, to check t
 run it on a copy of the app, never the one in `build/`). Claude can't press keys or click in the Mac app
 here, so keyboard shortcuts need a person to try them.
 
-`scripts/fake-oidc-proxy.py` stands up an OIDC provider and sign-in proxy in front of a Hermes address for proxy sign-in tests. `HERMES_QUICKSTART=1` opens the quick start guide over the pairing screen. `HERMES_DEMO=1` runs with fictional data and no server, and `HERMES_MARKETING=1` with it leaves off the demo banner
+`scripts/fake-oidc-proxy.py` stands up an OIDC provider and sign-in proxy in front of a Hermes address for proxy sign-in tests. `HERMES_QUICKSTART=1` opens setup for someone new to Hermes. `HERMES_WELCOME=1` starts the first few minutes after pairing (`look`, `rhythm` or `watch` from there), and `HERMES_SCREEN=get-more` opens Get more from Hermit. `HERMES_DEMO=1` runs with fictional data and no server, and `HERMES_MARKETING=1` with it leaves off the demo banner
 for screenshots. `simctl ui appearance` doesn't change Home Screen
 icon style. State carries over between launches: the debug card keeps one id, so its answered or sent
 state sticks, and so does a changed text size. Clear the app's preferences when a check depends on them,

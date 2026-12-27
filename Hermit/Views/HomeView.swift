@@ -28,6 +28,8 @@ struct HomeView: View {
     @State private var showWatchGuide = false
     @State private var showBrief = false
     @State private var showReport = false
+    @State private var showGetMore = false
+    @State private var welcome = Welcome.shared
     @State private var showCardDesigns = false
     @AppStorage("sidebarHidden") private var sidebarHidden = false
     @State private var hasRoom = true
@@ -201,11 +203,15 @@ struct HomeView: View {
     private var activeHome: some View {
         navigationHome
         .onChange(of: store.pendingScreen, initial: true) { _, screen in
-            guard screen == "watch-guide" || screen == "tidings" else { return }
+            guard let screen, ["watch-guide", "tidings", "waiting"].contains(screen) else { return }
             store.pendingScreen = nil
             closeEverything()
             // A bot's proposal opens the guide; a meeting prep card opens the feed it's in.
-            if screen == "watch-guide" { showWatchGuide = true } else { go(.tidings) }
+            switch screen {
+            case "watch-guide": showWatchGuide = true
+            case "tidings": go(.tidings)
+            default: go(.waiting)
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             hasRoom = $0 >= Self.splitWidth
@@ -221,8 +227,9 @@ struct HomeView: View {
             }
         }
         .task {
-            // Asked once there's a real bot to hear from, not in a demo.
-            if !store.isDemo { PushManager.requestPermission() }
+            // Asked once there's a real bot to hear from, not in a demo. Someone new is asked by the step that
+            // says what for.
+            if !store.isDemo, !welcome.holdsNotifications { PushManager.requestPermission() }
             // Unread counts are one quick request, so they don't wait behind every row's reload.
             async let counts: Void = store.refreshInbox()
             await store.refresh()
@@ -247,6 +254,9 @@ struct HomeView: View {
             if env["HERMES_SCREEN"] == "watch-guide" { showWatchGuide = true }
             if env["HERMES_SCREEN"] == "morning-brief" { showBrief = true }
             if env["HERMES_SCREEN"] == "tidings" { go(.tidings) }
+            if env["HERMES_SCREEN"] == "get-more" { showGetMore = true }
+            // HERMES_WELCOME=1 goes through the first few minutes again, or =look, =rhythm, =watch from there.
+            if let start = env["HERMES_WELCOME"] { welcome.debugBegin(at: start) }
             if env["HERMES_SCREEN"] == "report" { showReport = true }
             if env["HERMES_SCREEN"] == "card-designs" { showCardDesigns = true }
             // HERMES_FILE=<full path> opens that file a moment after launch, over whatever screen is up.
@@ -372,7 +382,7 @@ struct HomeView: View {
         .task {
             // A moment after opening, so it doesn't land on top of a chat a notification is opening.
             try? await Task.sleep(for: .seconds(1))
-            guard !store.isDemo, store.pendingOpen == nil else { return }
+            guard !store.isDemo, store.pendingOpen == nil, !welcome.isShown else { return }
             whatsNew = WhatsNew.pending(paired: !store.bots.isEmpty)
         }
         // So the button's dot shows sessions already running on the Mac.
@@ -384,6 +394,22 @@ struct HomeView: View {
 
     private var presentedHome: some View {
         dialogsHome
+        .sheet(isPresented: Binding(get: { welcome.isShown }, set: { if !$0, welcome.isShown { welcome.postpone() } })) {
+            WelcomeView().environment(store).followsCall(always: true)
+        }
+        // Just paired, or opened again partway through. Whatever paired it closes first.
+        .task(id: welcome.isWaitingToShow) {
+            guard welcome.isWaitingToShow else { return }
+            closeEverything()
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { welcome.show() }
+        }
+        .onChange(of: welcome.holdsNotifications) { _, holds in
+            if !holds, !store.isDemo, store.isPaired { PushManager.requestPermission() }
+        }
+        // Answered here, in its chat or on another device: the first look is done either way.
+        .onChange(of: store.inbox) { welcome.follow(needs: store.needs(of: welcome.profile)) }
+        .sheet(isPresented: $showGetMore) { GetMoreView().environment(store).followsCall(always: true) }
         .sheet(isPresented: $showTidingsSettings) { NavigationStack { TidingsSettingsView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showWatching) { NavigationStack { WatchingView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showPlaces) { NavigationStack { PlacesView() }.environment(store).followsCall(always: true) }
@@ -524,12 +550,22 @@ struct HomeView: View {
                 #if targetEnvironment(macCatalyst)
                 MacUpdateBanner()
                 #endif
+                if welcome.step != nil {
+                    HomeOfferCard(symbol: "eye.fill", title: "Finish getting started", detail: "A few minutes, and your bots start coming to you.",
+                                  button: "Continue", open: { welcome.show() }, close: { welcome.leave() })
+                } else if welcome.offersGuide, !store.isDemo {
+                    HomeOfferCard(symbol: "sparkles", title: "Get more from Hermit", detail: "Start with a card designed for something you check often.",
+                                  button: "Look", open: {
+                                      welcome.offersGuide = false
+                                      showGetMore = true
+                                  }, close: { welcome.offersGuide = false })
+                }
                 if showsTidingsOffer {
-                    TidingsOfferCard {
-                        store.tidingsOfferSeen = true
-                        showTidingsSettings = true
-                    }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    HomeOfferCard(symbol: "sparkles", title: "Try Tidings",
+                                  detail: "Suggestions from the chats you choose. It's off until you switch it on.", button: "Set Up", open: {
+                                      store.tidingsOfferSeen = true
+                                      showTidingsSettings = true
+                                  }, close: { store.tidingsOfferSeen = true })
                 }
                 if let unlocked {
                     UnlockBanner(badge: unlocked) {
@@ -776,6 +812,8 @@ struct HomeView: View {
         showModels = false
         showVoices = false
         showReport = false
+        showGetMore = false
+        if welcome.isShown { welcome.postpone() }
         showCardDesigns = false
         showTidingsSettings = false
         showWatching = false
@@ -1128,7 +1166,7 @@ struct HomeView: View {
 
     private var showsTidingsOffer: Bool {
         HomeNotices.showsTidingsOffer(tidingsOn: store.tidings?.on, seen: store.tidingsOfferSeen, demo: store.isDemo,
-                                      busy: store.bridgeMissing || !store.botsNeedingSetup.isEmpty || showsPluginUpdate)
+                                      busy: welcome.step != nil || welcome.offersGuide || store.bridgeMissing || !store.botsNeedingSetup.isEmpty || showsPluginUpdate)
     }
 
     /// Every card and approval waiting, across bots.
@@ -1527,22 +1565,26 @@ private struct PluginUpdateBanner: View {
     }
 }
 
-/// Tidings is off until it's switched on, and easy to never find. Shown once, and closing it is an answer.
-private struct TidingsOfferCard: View {
-    @Environment(AppStore.self) private var store
-    let setUp: () -> Void
+/// Something worth setting up, over the bar until it's opened or put away.
+private struct HomeOfferCard: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    let button: String
+    let open: () -> Void
+    let close: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "sparkles").font(.system(size: scaled(20))).foregroundStyle(Theme.primary)
+            Image(systemName: symbol).font(.system(size: scaled(20))).foregroundStyle(Theme.primary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Try Tidings").font(.system(size: scaled(15), weight: .semibold)).lineLimit(1)
-                Text("Suggestions from the chats you choose. It's off until you switch it on.")
-                    .font(.system(size: scaled(12))).foregroundStyle(Theme.secondary)
+                Text(title).font(.system(size: scaled(15), weight: .semibold)).lineLimit(1)
+                Text(detail).font(.system(size: scaled(12))).foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
-            Button("Set Up", action: setUp).buttonStyle(.prominent)
-            Button { withAnimation(.snappy) { store.tidingsOfferSeen = true } } label: {
+            Button(button, action: open).buttonStyle(.prominent)
+            Button { withAnimation(.snappy, close) } label: {
                 Image(systemName: "xmark").font(.system(size: scaled(13), weight: .semibold))
                     .foregroundStyle(Theme.secondary).frame(width: 30, height: 30)
             }
@@ -1552,6 +1594,7 @@ private struct TidingsOfferCard: View {
         .padding(14)
         .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .padding(.horizontal, 14)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 

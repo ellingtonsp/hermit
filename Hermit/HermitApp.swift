@@ -18,7 +18,7 @@ struct HermitApp: App {
                 if store.isPaired {
                     HomeView()
                 } else {
-                    PairView()
+                    FirstScreenView()
                 }
             }
             .environment(store)

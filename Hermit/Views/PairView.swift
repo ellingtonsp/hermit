@@ -1,7 +1,11 @@
 import SwiftUI
 
-/// First-run pairing, also reused from Settings to add more profiles.
+/// Pairing, from the first screen and from Settings to add more profiles.
 struct PairView: View {
+    /// Set on the first screen, which this is a page of.
+    var back: (() -> Void)?
+    /// They've just run setup on the computer themselves, so there's no prompt to send to a bot.
+    var fromSetup = false
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
@@ -12,11 +16,6 @@ struct PairView: View {
     @State private var showManual = false
     @State private var showProxy = false
     @State private var showOther = false
-    #if DEBUG
-    @State private var showQuickStart = ProcessInfo.processInfo.environment["HERMES_QUICKSTART"] != nil
-    #else
-    @State private var showQuickStart = false
-    #endif
     @State private var address = ""
     @State private var setupCode = ""
     @State private var copied = false
@@ -56,14 +55,18 @@ struct PairView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
+                if let back {
+                    GlassCircleButton(systemName: "chevron.left", label: "Back", action: back)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Image("HermitMark")
                     .resizable()
                     .frame(width: 96, height: 96)
                     .foregroundStyle(Theme.primary)
-                    .padding(.top, 24)
+                    .padding(.top, back == nil ? 24 : 0)
                     .accessibilityLabel("Hermit")
                 Text("Connect to Hermes").font(.system(size: scaled(26), weight: .semibold))
-                VStack(spacing: 4) {
+                if !fromSetup { VStack(spacing: 4) {
                     Text("Hermit needs Hermes running on your Mac or a Linux machine, and a way to reach it, such as Tailscale on both.")
                         .font(.system(size: scaled(15)))
                         .foregroundStyle(Theme.secondary)
@@ -72,27 +75,35 @@ struct PairView: View {
                     if let tailscale = URL(string: "https://tailscale.com/download") {
                         Link("Get Tailscale", destination: tailscale).font(.system(size: scaled(15), weight: .medium))
                     }
-                }
-                if !store.isPaired { QuickStartCard { showQuickStart = true } }
+                } }
                 VStack(alignment: .leading, spacing: 14) {
-                    step(1, "Send this setup prompt to your Hermes bot, wherever you already talk to it. Your bots may restart and be offline for a few minutes.")
-                    Button {
-                        UIPasteboard.general.string = SetupPrompt.text
-                        Haptics.step()
-                        copied = true
-                    } label: {
-                        Label(copied ? "Copied" : "Copy Setup Prompt", systemImage: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: scaled(17), weight: .medium))
-                            .foregroundStyle(Theme.pillText)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 50)
-                            .background(Theme.pill, in: Capsule())
+                    if !fromSetup {
+                        step(1, "Send this setup prompt to your Hermes bot, wherever you already talk to it. Your bots may restart and be offline for a few minutes.")
+                        Button {
+                            UIPasteboard.general.string = SetupPrompt.text
+                            Haptics.step()
+                            copied = true
+                        } label: {
+                            Label(copied ? "Copied" : "Copy Setup Prompt", systemImage: copied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: scaled(17), weight: .medium))
+                                .foregroundStyle(Theme.pillText)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 50)
+                                .background(Theme.pill, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                    step(2, "When your bot sends an address and a code, copy its whole reply, then tap Paste. The code lasts 10 minutes.")
+                    if fromSetup {
+                        Text("Type the address and code setup showed on your computer, or copy them there and tap Paste. The code lasts 10 minutes.")
+                            .font(.system(size: scaled(16))).foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        typed
+                    } else {
+                        step(2, "When your bot sends an address and a code, copy its whole reply, then tap Paste. The code lasts 10 minutes.")
+                    }
                     HStack {
                         Spacer()
-                        if working && !showOther {
+                        if working && !showOther && !fromSetup {
                             ProgressView().frame(height: 44)
                         } else {
                             PasteButton(payloadType: String.self) { strings in
@@ -107,15 +118,7 @@ struct PairView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if !showOther { errorLine }
-                if !store.isPaired {
-                    Button("Try a Demo") {
-                        store.enterDemo()
-                        dismiss()
-                    }
-                    .font(.system(size: scaled(15), weight: .medium))
-                    .foregroundStyle(Theme.secondary)
-                }
+                if !showOther, !fromSetup { errorLine }
                 Button(showOther ? "Hide other ways" : "Other ways to connect") {
                     withAnimation(.snappy) { showOther.toggle() }
                 }
@@ -131,7 +134,6 @@ struct PairView: View {
         .foregroundStyle(Theme.primary)
         .background(Theme.background.ignoresSafeArea())
         .sheet(isPresented: $showDashboard) { DashboardSignInView().environment(store) }
-        .sheet(isPresented: $showQuickStart) { QuickStartView() }
         .sheet(isPresented: $showProxy, onDismiss: pairThroughProxy) { NavigationStack { ProxySettingsView(pairingAddress: $address) }.environment(store) }
         .alert("Connect to \(confirmingHost ?? "")?", isPresented: Binding(get: { confirmingHost != nil }, set: { if !$0 { confirmingHost = nil } })) {
             Button("Connect") { claim() }
@@ -151,7 +153,8 @@ struct PairView: View {
         }
     }
 
-    @ViewBuilder private var otherWays: some View {
+    /// The address and code from setup, typed.
+    @ViewBuilder private var typed: some View {
         field("Address, like https://your-mac.ts.net:8444", text: $address, secure: false)
             .onChange(of: address) { _, new in absorb(new) }
         field("Code, like ABCD-2345", text: $setupCode, secure: false)
@@ -181,6 +184,10 @@ struct PairView: View {
         .buttonStyle(.plain)
         .disabled(!canClaim || working || needsHTTPApproval)
         errorLine
+    }
+
+    @ViewBuilder private var otherWays: some View {
+        if !fromSetup { typed }
         Button("Sign In with Hermes Dashboard") { showDashboard = true }
             .font(.system(size: scaled(15), weight: .medium))
             .foregroundStyle(Theme.secondary)
@@ -250,7 +257,9 @@ struct PairView: View {
             // The usual setup gives a Tailscale name, which only the owner's devices can reach.
             if SetupReply.isTailscale(foundAddress) { claim() } else { confirmingHost = SetupReply.host(foundAddress) }
         } else {
-            errorText = "No address and code found yet. Wait for your bot to finish setup, then copy its whole reply and tap Paste again."
+            errorText = fromSetup
+                ? "No address and code found yet. Copy both lines from the end of setup, or type them above."
+                : "No address and code found yet. Wait for your bot to finish setup, then copy its whole reply and tap Paste again."
         }
     }
 
