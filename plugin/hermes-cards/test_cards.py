@@ -760,8 +760,9 @@ class ProjectToolTests(unittest.TestCase):
             self.assertIn(f"`{kind}`", (folder / "project-design" / "SKILL.md").read_text())
 
     def test_a_bot_changes_whats_worth_raising_in_an_area_that_is_there(self):
-        saved = {"areas": {"trips": {"name": "Trips", "raising": "Only refunds.", "finished": ["Home"]}}}
-        with mock.patch.object(cards, "_read_state", return_value=saved), mock.patch.object(cards, "_write_json") as write, \
+        saved = {"areas": {"trips": {"name": "Trips", "raising": "Only refunds.", "finished": ["Home"], "bots": ["family"]}}}
+        with mock.patch.object(cards, "_bot_home", return_value=pathlib.Path("/x/profiles/family")), \
+                mock.patch.object(cards, "_read_state", return_value=saved), mock.patch.object(cards, "_write_json") as write, \
                 mock.patch.object(cards, "_integrations", return_value={"subjects": True}):
             [area] = json.loads(cards.handle_project({"action": "list"}))["areas"]
             self.assertEqual((area["what's worth raising"], area["finished stages"]), ("Only refunds.", ["Home"]))
@@ -770,6 +771,23 @@ class ProjectToolTests(unittest.TestCase):
             write.assert_not_called()
             self.assertIn("saved", json.loads(cards.handle_project({"action": "raising", "area": "trips", "text": " Refunds and visas. "})))
             self.assertEqual(write.call_args[0][1], {"area": "Trips", "raising": "Refunds and visas."})
+            with mock.patch.object(cards, "_bot_home", return_value=pathlib.Path("/x/profiles/cfo")):
+                self.assertIn("until they say yes", json.loads(cards.handle_project({"action": "raising", "area": "trips", "text": "All"}))["note"])
+
+    def test_a_private_projects_details_reach_only_bots_that_work_on_it(self):
+        saved = {"areas": {"home": {"name": "Home", "bots": ["family"], "record": "Sheet", "record_bot": "clerk"}}, "projects": {
+            "taxes": {"name": "Taxes", "area": "home", "seems_private": True, "outcome": "Refund in", "sources": [{"title": "Return", "url": "https://x.example/1", "primary": True}]},
+            "rehab": {"name": "Rehab", "private": True, "outcome": "Walking", "by": "fitness"},
+            "patio": {"name": "Patio", "area": "home", "private": False, "seems_private": True, "outcome": "Built"}}}
+        with mock.patch.object(cards, "_read_state", return_value=saved), mock.patch.object(cards, "_integrations", return_value={"subjects": True}):
+            for bot, sees in (("family", {"Taxes", "Patio"}), ("clerk", {"Taxes", "Patio"}), ("fitness", {"Rehab", "Patio"}), ("cfo", {"Patio"})):
+                with mock.patch.object(cards, "_bot_home", return_value=pathlib.Path(f"/x/profiles/{bot}")):
+                    listed = json.loads(cards.handle_project({"action": "list"}))["projects"]
+                    self.assertEqual({p["name"] for p in listed if p != {"name": p["name"], "private": True}}, sees, bot)
+                    self.assertEqual(len(listed), 3)
+                    for name in ("Taxes", "Rehab", "Patio"):
+                        said = cards.handle_project({"action": "list", "project": name})
+                        self.assertEqual("outcome" in said, name in sees, (bot, name))
 
     def test_list_shows_each_area_and_where_projects_sit(self):
         state = {"areas": {"sales": {"name": "Sales", "about": "Selling", "stages": ["Lead", "Won"],

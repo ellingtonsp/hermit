@@ -1290,7 +1290,7 @@ class FinishedStageTests(RecordTests):
         self.assertEqual(bridge.load_projects()["areas"]["releases"]["finished"], ["Shipped"])
 
     def test_a_bot_can_change_whats_worth_raising_and_the_owner_can_undo_it(self):
-        self.rules(raising="Only bugs.")
+        self.rules(raising="Only bugs.", bots=["sales-lead"])
         folder = self.home / bridge.PROJECT_SOURCES
         folder.mkdir(parents=True)
         bridge.page_tried["birch"] = 1.0
@@ -1739,7 +1739,7 @@ class AreaTests(SubjectTests):
 
     def test_a_bot_fills_a_projects_blanks_and_asks_before_changing_what_the_owner_set(self):
         bridge.shape_project({"name": "Globex", "area": "Acme sales", "due": "2027-03-01"})
-        [offer] = self.propose(kind="project", name="globex", outcome="Signed", due="2027-04-01", dashboard="figures")
+        [offer] = self.propose(by="family", kind="project", name="globex", outcome="Signed", due="2027-04-01", dashboard="figures")
         project = bridge.load_projects()["projects"]["globex"]
         self.assertEqual((project["outcome"], project["dashboard"], project["due"]), ("Signed", "figures", {"date": "2027-03-01"}))
         self.assertEqual(offer["design"], [{"label": "Due", "value": "2027-04-01", "was": "2027-03-01"}])
@@ -1748,12 +1748,103 @@ class AreaTests(SubjectTests):
         self.assertEqual(bridge.load_projects()["projects"]["globex"]["outcome"], "Signed and paid")
         # Once the owner chooses, it's theirs.
         bridge.shape_project({"name": "Globex", "dashboard": "checklist"})
-        self.propose(kind="project", name="Globex", dashboard="trend")
+        self.propose(by="family", kind="project", name="Globex", dashboard="trend")
         self.assertEqual(bridge.load_projects()["projects"]["globex"]["dashboard"], "checklist")
         [offer] = bridge.projects_view()["suggestions"]
         bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
         project = bridge.load_projects()["projects"]["globex"]
         self.assertEqual((project["dashboard"], sorted(project["filled"])), ("trend", ["outcome"]))
+
+    def test_a_yes_counts_only_for_the_version_on_screen(self):
+        def yes(offer): bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        for kind, name, first, second in (("area", "Travel", {"raising": "Only refunds."}, {"raising": "Everything."}),
+                                          ("area", "Garden", {"about": "Plants"}, {"about": "Plants and tools"}),
+                                          ("project", "Lisbon trip", {"outcome": "Home again"}, {"outcome": "Moved there"})):
+            [old] = self.propose(kind=kind, name=name, **first)
+            self.assertEqual(self.propose(kind=kind, name=name, **first)[0]["id"], old["id"])  # sent again, the same card
+            [new] = self.propose(kind=kind, name=name, **second)
+            for stale in (old, {"id": old["id"].split(".")[0]}):
+                with self.assertRaisesRegex(bridge.VoiceError, "changed after it was shown"):
+                    yes(stale)
+            self.assertNotIn(bridge.subject_slug(name), bridge.load_projects()[kind + "s"])
+            with mock.patch.object(bridge, "build_project"):
+                yes(new)
+            self.assertEqual(bridge.load_projects()[kind + "s"][bridge.subject_slug(name)][next(iter(second))], next(iter(second.values())))
+        # The area changed under a change already on screen.
+        [old] = self.propose(kind="area", name="Travel", about="Trips")
+        bridge.change_area({"name": "Travel", "about": "Work trips"})
+        with self.assertRaises(bridge.VoiceError):
+            yes(old)
+        # No is no to all its versions.
+        old = next(x for x in self.propose(kind="area", name="Boats", about="Sailing") if x["name"] == "Boats")
+        self.assertIn("Boats", [x["name"] for x in self.propose(kind="area", name="Boats", about="Rowing")])
+        bridge.answer_suggestion({"suggestion": old["id"], "answer": "decline"})
+        self.assertNotIn("Boats", [x["name"] for x in self.propose(kind="area", name="Boats", about="Rafting")])
+
+    def test_only_an_areas_own_bots_change_it_without_a_yes(self):
+        bridge.change_area({"name": "Acme sales", "raising": "Only dated follow-ups.", "record_bot": "crm"})
+        bridge.shape_project({"name": "Globex", "area": "Acme sales"})
+        def ask(by, words):
+            store = bridge.load_projects()
+            bridge.set_raising(store, {"area": "Acme sales", "raising": words}, by)
+            bridge.write_json(bridge.PROJECTS, store)
+            return store["areas"]["acme sales"]["raising"]
+        self.assertEqual(ask("chief", "Everything."), "Only dated follow-ups.")
+        [offer] = self.propose(by="chief", kind="project", name="Globex")
+        self.assertEqual(offer["design"], [{"label": "What's worth raising", "value": "Everything.", "was": "Only dated follow-ups."}])
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        self.assertEqual(bridge.load_projects()["areas"]["acme sales"]["raising"], "Everything.")
+        self.assertEqual((ask("family", "Refunds."), ask("crm", "Renewals.")), ("Refunds.", "Renewals."))
+        [offer] = self.propose(by="chief", kind="project", name="Globex", outcome="Signed")
+        self.assertNotIn("outcome", bridge.load_projects()["projects"]["globex"])
+        self.assertEqual(offer["design"], [{"label": "Done looks like", "value": "Signed"}])
+        self.propose(by="family", kind="project", name="Globex", outcome="Signed")
+        self.assertEqual(bridge.load_projects()["projects"]["globex"]["outcome"], "Signed")
+
+    def test_with_no_area_any_bot_fills_a_project_unless_its_private(self):
+        for private in (False, True):
+            name = f"Plan {private}"
+            bridge.shape_project({"name": name, "private": private})
+            self.propose(by="chief", kind="project", name=name, outcome="Done")
+            self.assertEqual("outcome" in bridge.load_projects()["projects"][name.lower()], not private)
+        store = bridge.load_projects()
+        store["projects"]["plan true"]["by"] = "chief"  # it brought it
+        bridge.write_json(bridge.PROJECTS, store)
+        self.propose(by="chief", kind="project", name="Plan True", outcome="Done")
+        self.assertEqual(bridge.load_projects()["projects"]["plan true"]["outcome"], "Done")
+
+    def test_what_the_owner_took_off_stays_off_until_they_say(self):
+        bridge.shape_project({"name": "Globex", "area": "Acme sales", "due": "2027-03-01", "dashboard": "trend"})
+        bridge.shape_project({"name": "Globex", "due": "", "stage": ""})
+        self.assertEqual(bridge.load_projects()["projects"]["globex"]["cleared"], ["due"])  # it never had a stage
+        bridge.shape_project({"name": "Globex", "state": "focus"})
+        [offer] = self.propose(by="family", kind="project", name="Globex", due="2027-04-01", stage="Demo")
+        project = bridge.load_projects()["projects"]["globex"]
+        self.assertEqual((project.get("due"), project["stage"]), (None, "Demo"))
+        self.assertEqual(offer["design"], [{"label": "Due", "value": "2027-04-01"}])
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        project = bridge.load_projects()["projects"]["globex"]
+        self.assertEqual((project["due"], project["cleared"]), ({"date": "2027-04-01"}, []))
+        bridge.shape_project({"name": "Globex", "due": ""})
+        bridge.shape_project({"name": "Globex", "due": "2027-05-01"})
+        self.assertEqual(bridge.load_projects()["projects"]["globex"]["cleared"], [])
+
+    def test_a_renamed_stage_still_means_its_over(self):
+        for was, now, finished, new in ((["Lead", "Lost"], ["Lead", "Closed Lost"], ["Lost"], ["Closed Lost"]),
+                                        (["Lead", "Won", "Lost"], ["New", "Lead", "Closed won", "Closed lost"], ["Won", "Lost"], ["Closed won", "Closed lost"]),
+                                        (["Lead", "Lost"], ["Lead", "Dead"], ["Lost"], ["Dead"]),
+                                        (["Lead", "Lost"], ["Lead", "Demo", "Dead"], ["Lost"], []),  # can't tell which
+                                        (["Lead", "Lost"], ["Lost", "Lead"], ["Lost"], []), (["Lead", "Lost"], ["Prospect", "Lost"], ["Lost"], [])):
+            self.assertEqual(bridge.renamed_stages(was, now, finished), new, now)
+        bridge.change_area({"name": "Acme sales", "stages": ["Lead", "Lost"], "finished": ["Lost"]})
+        [offer] = self.propose(kind="area", name="Acme sales", stages=["Lead", "Closed Lost"])
+        self.assertEqual(offer["design"][1], {"label": "Finished stages", "value": "Lost, Closed Lost", "was": "Lost"})
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        area = bridge.load_projects()["areas"]["acme sales"]
+        for stage in ("Lost", "Closed Lost"):
+            self.assertTrue(bridge.project_finished({"stage": stage}, area))
+        self.assertEqual([x["label"] for x in self.propose(kind="area", name="Acme sales", stages=["Lead", "Gone"], finished=["Gone"])[0]["design"]],
+                         ["Stages", "Finished stages"])
 
     def test_a_new_project_comes_set_up_and_never_with_a_stage_its_record_keeps(self):
         with mock.patch.object(bridge, "build_project"):

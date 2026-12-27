@@ -31,7 +31,7 @@ Projects → **New area**, or the **⚙︎** on an area's page to change one.
 | **A project here is** | One line, such as "a deal with one customer". Bots use it to tell a project from a one-off. |
 | **Stages** | The order your pipeline runs in, separated by commas. They label and order the stage strip. With a source of truth, the stages come from it (see below). |
 | **Finished stages** | The stages that mean a project is over, such as *Shipped* or *Enrolled*. Pick from the area's stages and any others its records use. Until you pick, Hermit judges from the project's stage and what the area is about. Turn it on and pick none if no stage means that. |
-| **What's worth raising** | A few lines in your own words, up to 500 characters, such as "Once a release has shipped, only raise bugs people reported and follow-ups with a date." It comes before the usual advice on what to list. You can ask a bot to change it; the editor says which bot did, with **Undo**. |
+| **What's worth raising** | A few lines in your own words, up to 500 characters, such as "Once a release has shipped, only raise bugs people reported and follow-ups with a date." It comes before the usual advice on what to list. You can ask a bot in the area to change it; the editor says which bot did, with **Undo**. From any other bot it waits for your yes. |
 | **Source of truth** | Where this area's records are kept, by name, such as *Notion CRM*, *HubSpot* or *Jira*. Leave it empty if there isn't one. |
 | **Read by** | The bot that reads and changes those records. It needs a connection to that system (see below). Leave it on the area's first bot, or choose any bot. With no bot at all nothing is read, and the area's page says so. |
 | **Where it lives** | The apps this area's work happens in. Their links lead a project's Sources, and bots working on its projects are told to look there. |
@@ -66,10 +66,12 @@ by day for Focus and Active projects, and for a quiet one when you open it or so
 - Ask a bot, or let one offer. Bots can suggest areas and projects fully set up, such as "Get our hiring organized in
   Hermit". Each suggestion shows every line of its setup and waits for your yes.
 
-**What bots do by themselves.** They fill in what's blank on a project: what done looks like, its day, its dashboard. They can
-also correct what a bot filled in. Anything you set, and anything about an area, shows on Projects as **Change** with
+**What bots do by themselves.** An area's bots fill in what's blank on its projects: what done looks like, its day, its
+dashboard. They can also correct what a bot filled in. Anything you set or took off, anything from another area's bot, and anything about an area, shows on Projects as **Change** with
 what it says now, and nothing changes until you tap. Which bots work in an area, whether they add projects and whether
-they prepare work are only yours to set.
+they prepare work are only yours to set. If a bot sends a new version while you're reading a suggestion, your yes doesn't
+count for it: Hermit asks you to look again. A private project's goal, stage and sources are kept from bots that don't
+work in its area; they see only its name.
 
 **Asking a bot.** The bar at the bottom of a project's page, or the speech-bubble button on an area's, asks a bot about it: pick the bot, type what
 you want ("What did they say about pricing?", "Draft my next step") or tap a suggestion. The bot answers in its
