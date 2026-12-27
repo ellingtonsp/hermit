@@ -1,0 +1,271 @@
+import Foundation
+import Network
+import XCTest
+@testable import Hermit
+
+/// A stand-in for a Mac running Hermes and the bridge, on a port of this device's own.
+private final class FakeMac: @unchecked Sendable {
+    struct Request: Sendable { let path: String, key: String, body: Data }
+
+    private let lock = NSLock()
+    private let listener: NWListener
+    private var seen: [Request] = []
+    private var held: [String: Bool] = [:]
+    private var good: Set<String>
+    private var profiles: [String]
+    private var reachable = true
+    private var refused: Set<String> = []
+    private(set) var port: UInt16 = 0
+
+    init(keys: Set<String>, profiles: [String]) async throws {
+        good = keys
+        self.profiles = profiles
+        let options = NWParameters.tcp
+        options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: options)
+        listener.newConnectionHandler = { [weak self] connection in
+            connection.start(queue: .global())
+            self?.read(connection, so: Data())
+        }
+        await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
+            listener.stateUpdateHandler = { if case .ready = $0 { ready.resume() } }
+            listener.start(queue: .global())
+        }
+        listener.stateUpdateHandler = nil
+        port = listener.port?.rawValue ?? 0
+    }
+
+    var address: String { "http://127.0.0.1:\(port)" }
+    var origin: String { ServerAddress.origin(URL(string: address)!) }
+    var requests: [Request] { lock.withLock { seen } }
+    var switches: [String: Bool] { lock.withLock { held } }
+    func forget() { lock.withLock { seen = [] } }
+    func set(reachable now: Bool) { lock.withLock { reachable = now } }
+    func set(_ name: String, _ value: Bool) { lock.withLock { held[name] = value } }
+    func refuse(_ names: Set<String>) { lock.withLock { refused = names } }
+    func drop(key: String) { lock.withLock { _ = good.remove(key) } }
+    func stop() { listener.cancel() }
+
+    private func read(_ connection: NWConnection, so far: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, done, error in
+            guard let self, error == nil else { return connection.cancel() }
+            let all = far + (data ?? Data())
+            guard let end = all.range(of: Data("\r\n\r\n".utf8)) else {
+                return done ? connection.cancel() : self.read(connection, so: all)
+            }
+            let lines = String(decoding: all[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+            func header(_ name: String) -> String {
+                lines.first { $0.lowercased().hasPrefix(name + ":") }.map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) } ?? ""
+            }
+            let body = Data(all[end.upperBound...])
+            guard body.count >= Int(header("content-length")) ?? 0 else { return self.read(connection, so: all) }
+            let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+            let request = Request(path: path, key: header("authorization").replacingOccurrences(of: "Bearer ", with: ""), body: body)
+            let (status, answer) = self.answer(request)
+            let text = (try? JSONSerialization.data(withJSONObject: answer)) ?? Data("{}".utf8)
+            let head = "HTTP/1.1 \(status) X\r\nContent-Type: application/json\r\nContent-Length: \(text.count)\r\nConnection: close\r\n\r\n"
+            connection.send(content: Data(head.utf8) + text, completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
+
+    private func answer(_ request: Request) -> (Int, [String: Any]) {
+        lock.withLock {
+            seen.append(request)
+            guard reachable else { return (503, [:]) }
+            guard good.contains(request.key) else { return (401, ["error": "unauthorized"]) }
+            let path = request.path.split(separator: "?").first.map(String.init) ?? request.path
+            let fields = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] ?? [:]
+            switch path {
+            case "/app/bots": return (200, ["bots": profiles.map { ["profile": $0] }])
+            case "/app/pair/new":
+                let have = fields["have"] as? [String] ?? []
+                return (200, ["bots": profiles.filter { !have.contains($0) }.map { ["profile": $0, "key": "key-\($0)"] }, "unready": []])
+            case "/app/integrations":
+                let changed = fields["changed"] as? [String] ?? []
+                if changed.contains(where: { refused.contains($0) && fields[$0] as? Bool == true }) {
+                    return (403, ["error": ["message": "Allow this device on your Mac first."]])
+                }
+                for name in changed { held[name] = fields[name] as? Bool }
+                return (200, held)
+            default:
+                return path.hasSuffix("/v1/capabilities") ? (200, [:]) : (404, ["error": "not found"])
+            }
+        }
+    }
+}
+
+/// Pairing, removing a bot, disconnecting and the Mac's switches, against a stand-in Mac. The store saves to the
+/// app's own settings, so these run one at a time and leave them as an unpaired app has them.
+@MainActor
+final class PairedMacTests: XCTestCase {
+    private var macs: [FakeMac] = []
+    /// XCTest tears down after a skipped setup too, and that must never disconnect a real pairing.
+    private var mayDisconnect = false
+
+    override func setUp() async throws {
+        try await super.setUp()
+        try XCTSkipIf(!AppStore().bots.isEmpty, "Paired with a real Mac")
+        mayDisconnect = true
+    }
+
+    override func tearDown() async throws {
+        guard mayDisconnect else { return try await super.tearDown() }
+        for name in [Integrations.notes, Integrations.terminal, Integrations.macCalls] { UserDefaults.standard.removeObject(forKey: name) }
+        AppStore().disconnect()
+        try await Task.sleep(for: .milliseconds(200))
+        macs.forEach { $0.stop() }
+        macs = []
+        try await super.tearDown()
+    }
+
+    private func mac(keys: Set<String>, profiles: [String] = ["default", "family"]) async throws -> FakeMac {
+        let mac = try await FakeMac(keys: keys, profiles: profiles)
+        macs.append(mac)
+        return mac
+    }
+
+    private func pair(_ store: AppStore, _ mac: FakeMac, keys: [String: String]) async throws {
+        let bots = keys.keys.sorted().map { PairingCode.Entry(profile: $0, key: keys[$0]) }
+        try await store.pair(PairingCode(url: mac.address, bots: bots), approvedHTTPOrigin: mac.origin)
+    }
+
+    private func pair(_ store: AppStore, _ mac: FakeMac, device: String) async throws {
+        try await store.pair(PairingCode(url: mac.address, bots: [.init(profile: "default"), .init(profile: "family")], token: device, device: "d1"),
+                             approvedHTTPOrigin: mac.origin)
+    }
+
+    private func until(_ what: String, _ done: () -> Bool) async throws {
+        for _ in 0..<100 where !done() { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(done(), what)
+    }
+
+    // MARK: Pairing
+
+    func testPairingAnotherServerWithProfileKeysLeavesTheOldDeviceKeyBehind() async throws {
+        let first = try await mac(keys: ["hd_first"]), second = try await mac(keys: ["key-default"], profiles: ["default"])
+        let store = AppStore()
+        try await pair(store, first, device: "hd_first")
+        XCTAssertTrue(store.hasDeviceKey)
+        first.forget()
+        try await pair(store, second, keys: ["default": "key-default"])
+        XCTAssertFalse(store.hasDeviceKey)
+        XCTAssertEqual(store.api(for: "default")?.key, "key-default")
+        XCTAssertEqual(store.api(for: "default")?.viaBridge, false)
+        XCTAssertEqual(store.bots.map(\.profile), ["default"])
+        XCTAssertFalse(second.requests.contains { $0.key == "hd_first" }, "The old key went to the new server")
+        try await until("The old server takes the device off its list") { first.requests.contains { $0.path == "/app/access/revoke" } }
+    }
+
+    func testPairingTheSameServerAgainKeepsADeviceKeyThatWorks() async throws {
+        let one = try await mac(keys: ["hd_one", "key-default", "key-family"])
+        let store = AppStore()
+        try await pair(store, one, device: "hd_one")
+        try await pair(store, one, keys: ["default": "key-default"])
+        XCTAssertEqual(store.api(for: "default")?.key, "hd_one")
+        XCTAssertNil(Keychain.read(account: "default"))
+        XCTAssertEqual(Set(store.bots.map(\.profile)), ["default", "family"])
+    }
+
+    func testPairingTheSameServerAgainReplacesADeviceKeyItNoLongerTakes() async throws {
+        let one = try await mac(keys: ["hd_one", "key-default", "key-family"])
+        let store = AppStore()
+        try await pair(store, one, device: "hd_one")
+        one.drop(key: "hd_one")
+        try await pair(store, one, keys: ["default": "key-default"])
+        XCTAssertFalse(store.hasDeviceKey)
+        XCTAssertEqual(store.api(for: "default")?.key, "key-default")
+        // The bot only the old key opened is found again, with a key of its own.
+        XCTAssertEqual(store.api(for: "family")?.key, "key-family")
+    }
+
+    // MARK: Removing and leaving
+
+    func testARemovedBotStaysAwayUntilItIsPairedAgain() async throws {
+        let one = try await mac(keys: ["key-default", "key-family"])
+        let store = AppStore()
+        try await pair(store, one, keys: ["default": "key-default", "family": "key-family"])
+        store.remove(try XCTUnwrap(store.bots.first { $0.profile == "family" }))
+        await store.refresh(fresh: true)
+        XCTAssertEqual(store.bots.map(\.profile), ["default"])
+        // The next launch knows too.
+        let later = AppStore()
+        await later.refresh(fresh: true)
+        XCTAssertEqual(later.bots.map(\.profile), ["default"])
+        try await pair(store, one, keys: ["family": "key-family"])
+        await store.refresh(fresh: true)
+        XCTAssertEqual(Set(store.bots.map(\.profile)), ["default", "family"])
+    }
+
+    func testDisconnectLeavesNothingFromTheChats() async throws {
+        let one = try await mac(keys: ["key-default", "key-family"])
+        let store = AppStore()
+        try await pair(store, one, keys: ["default": "key-default"])
+        let bot = try XCTUnwrap(store.bots.first), defaults = UserDefaults.standard
+        ChatCache.save(Data(#"{"data":[]}"#.utf8), session: "leaving")
+        let cached = await ChatCache.snapshot(session: "leaving")
+        XCTAssertNotNil(cached)
+        defaults.set(["1": "Yes"], forKey: "answeredCards.leaving")
+        defaults.set(Data(), forKey: "editedCards.leaving")
+        defaults.set(["1"], forKey: "soloTaken.leaving")
+        PhotoCache.images["leaving.jpg"] = UIImage()
+        let card = try JSONDecoder().decode(RichCard.self, from: Data(#"{"title": "Acme deal"}"#.utf8))
+        Pins.pin(card, bot: bot)
+        store.addGroup(try JSONDecoder().decode(GroupRoom.self, from: Data(#"{"id": "g", "name": "Sales", "members": []}"#.utf8)))
+        store.updateSummary(bot, preview: "Private", date: .now, read: false)
+        store.disconnect()
+        let left = await ChatCache.snapshot(session: "leaving")
+        XCTAssertNil(left)
+        XCTAssertNil(defaults.object(forKey: "answeredCards.leaving"))
+        XCTAssertNil(defaults.object(forKey: "editedCards.leaving"))
+        XCTAssertNil(defaults.object(forKey: "soloTaken.leaving"))
+        XCTAssertNil(defaults.object(forKey: "summaries"))
+        XCTAssertNil(PhotoCache.images["leaving.jpg"])
+        XCTAssertTrue(PinnedCard.load().isEmpty)
+        XCTAssertTrue(store.groups.isEmpty && store.overview == nil && store.summaries.isEmpty)
+        XCTAssertEqual(InboxSnapshot.load()?.items.count ?? 0, 0)
+        XCTAssertNil(Keychain.read(account: "default"))
+    }
+
+    // MARK: Switches
+
+    func testASwitchTurnedOffOutOfReachIsSentOnTheNextRefresh() async throws {
+        let one = try await mac(keys: ["key-default", "key-family"])
+        one.set("notes", true)
+        let store = AppStore()
+        try await pair(store, one, keys: ["default": "key-default"])
+        try await until("The Mac's switch is taken") { UserDefaults.standard.bool(forKey: Integrations.notes) }
+        one.set(reachable: false)
+        UserDefaults.standard.set(false, forKey: Integrations.notes)
+        store.syncIntegrations(changed: ["notes"])
+        try await until("The row says so") { store.switchNote("notes")?.contains("still on there") == true }
+        // Closed and opened again meanwhile.
+        let later = AppStore()
+        XCTAssertNotNil(later.switchNote("notes"))
+        one.set(reachable: true)
+        await later.refresh(fresh: true)
+        try await until("The Mac has it") { one.switches["notes"] == false && later.switchNote("notes") == nil }
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: Integrations.notes))
+        XCTAssertTrue(later.unsentSwitches.isEmpty)
+    }
+
+    func testARefusedSwitchGoesBackAndSaysWhy() async throws {
+        let one = try await mac(keys: ["key-default", "key-family"])
+        one.refuse(["terminal"])
+        let store = AppStore()
+        try await pair(store, one, keys: ["default": "key-default"])
+        // One off at the same time isn't held back by the refusal.
+        UserDefaults.standard.set(true, forKey: Integrations.terminal)
+        UserDefaults.standard.set(false, forKey: Integrations.macCalls)
+        store.syncIntegrations(changed: ["terminal", "macCalls"])
+        try await until("The reason shows") { store.switchNote("terminal") == "Allow this device on your Mac first." }
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: Integrations.terminal))
+        XCTAssertEqual(one.switches["macCalls"], false)
+        // The row going back to off isn't a change of its own.
+        one.forget()
+        store.syncIntegrations(changed: ["terminal"])
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(one.requests.contains { $0.path == "/app/integrations" })
+        XCTAssertNotNil(store.switchNote("terminal"))
+        XCTAssertTrue(store.unsentSwitches.isEmpty)
+    }
+}

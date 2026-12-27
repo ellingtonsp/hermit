@@ -180,6 +180,13 @@ Why things are built the way they are, and the traps already hit. Check here bef
   Check the session again after the disk read: switching chats must not install another session's cache.
   A shortcut call starts from saved context when available while this refresh runs; with no saved
   messages it still waits for the first load.
+- **What's kept has a limit:** `ChatCache` holds the 50 chats saved last, trimmed when a new one is added.
+  `PhotoCache.images` drops the pictures used longest ago past 150 MB drawn, and never a photo still on its
+  way to the Mac (`local:`), which is the only copy.
+- **Disconnecting leaves nothing from the chats** (`AppStore.forgetChats`): saved transcripts, pictures and
+  files, groups, pins, what the widgets show, and every setting kept for one chat or card. A new setting of
+  that kind, such as `answeredCards.<session>`, goes in `isFromChats` too, or it outlives the pairing.
+  Preferences such as mutes and faces stay.
 - **Projects pages:** `ProjectsView` is rebuilt each time Home switches between Chats and Projects, and its
   `@State` goes with it. So the Projects list and each area and project page are kept in `PageCache` (decoded
   in memory, raw in Caches) whenever they load, and the views start from it, then refresh. Responses from
@@ -404,6 +411,10 @@ Why things are built the way they are, and the traps already hit. Check here bef
   owner just moved, named in `changed`. Until 0.33.5 every copy sent all of its own on every sync, so a
   phone, a Mac app or a simulator that still had Notes off switched it off for the others within the
   minute, and a bot was told access was off while the owner looked at a switch that was on.
+- A change the Mac hasn't taken is saved (`integrations.unsent`) and sent again on each refresh, and the row
+  says the Mac hasn't got it. Until then a refresh mustn't adopt the Mac's older answer for that switch. If
+  the Mac refuses to turn one on, the switch goes back and shows the Mac's reason. Turning one off is never
+  given up on, since the Mac would go on allowing it (`AppStore.nextSwitches`).
 - An app from before that still sends everything. For those the bridge counts only what differs from what
   the same copy sent last time, and remembers that in memory, so its first word after a restart changes
   nothing. A simulator paired with the live Mac can no longer undo the owner's switches.
@@ -929,6 +940,15 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   repo, downloads only from that repo's releases, checks the disk image's fingerprint, and a small script
   checks the developer's signature, waits for the app to quit, swaps the copy and opens it. The build
   number decides what's newer, so iPhone, iPad and Mac share one.
+- The signature check is a requirement given to `codesign` (`MacUpdater.requirement`): Apple's own chain, a
+  Developer ID certificate, this team and this app's ID. The details `codesign -d` prints are only what an
+  app says about itself, so never decide by reading them. Gatekeeper (`spctl`) then has to accept it, which
+  a notarized release passes. Hermit Dev has an ID that's never published, so it doesn't look for updates.
+- Settings' Face ID lock is a window of its own above everything on iPhone and iPad (`LockWindows`), because
+  an overlay on the root view sits under every sheet and full-screen page. It asks for Face ID once per
+  lock: the prompt itself makes the app inactive and active again, so asking at each return would never
+  stop after Cancel. On the Mac it's still an overlay, and the app isn't covered for merely being behind
+  another window.
 
 ## Swift 6
 
@@ -1134,6 +1154,13 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
   0.4 seconds for its pictures before it replaces the streamed one (`MediaStore.settle`), so it's drawn once.
   A view that waits on `MediaSizes.changed` has to read the counter it bumps in every branch of its body, or
   the branch showing nothing never redraws.
+- **A web picture can carry text out.** Showing a picture sends its address to its site, so a bot talked into
+  writing private text into one would leak it with no tap. `PictureGate.carriesData` holds an address with a
+  long or wordy query, an `@` in one, a sign-in, or a very long path or host part. `MediaSizes.state` answers
+  `.held` for it, which stops prefetching, the viewer and `MediaStore.load` alike, and the tile says "Tap to
+  load picture from …". The tap remembers that exact host. Pictures on cards use the same rule
+  (`CardPicture`). It's a light check chosen over asking for every new site: short or disguised text can still
+  pass, and a chart or signed address is sometimes held for nothing. A picture already fetched is never held.
 - **Never full size.** `MediaStore.decode` uses ImageIO's thumbnail call at 1024 pixels (1440 on a wide
   column), away from the main thread, so a 4K screenshot is never decoded whole. Three fetches run at once,
   a second request for the same picture joins the first, the small copy is kept in memory (48 MB) and on
@@ -1720,6 +1747,14 @@ leaves routine runs out on purpose.
   device (an older bridge ignores the name and hands over profile keys, which still works). A device
   already paired trades up in Settings (`adoptDeviceKey`), and its old keys go only after the new one has
   answered. Disconnecting hands the key back.
+- Pairing with profile keys while a device key is held: on the same server the device key stays if it still
+  works, and gives way if the server refuses it. On another server it's never tried or kept, and the old
+  server is asked to take the device off its list.
+- A bot removed in the app is remembered (`removedProfiles`), or the next refresh would find it on the Mac
+  and add it again. Pairing it again, or adding it, forgets that.
+- The share sheet uses one `Idempotency-Key` for as long as it's open, and keeps the paths of files it has
+  already uploaded, so sending again after a lost answer is the same request and Hermes answers with the
+  first run. The same key with different words is refused, and the sheet says the bot already has it.
 - A debug launch with `HERMES_URL` and `HERMES_KEY` doesn't save its pairing, so to try a device key alone,
   launch again with the same address and a made-up key: the device key in the Keychain is what's used.
 - The bridge's listen queue is 128 (`Server.request_queue_size`). Python's default is five, and a device

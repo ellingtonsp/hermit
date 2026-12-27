@@ -61,7 +61,7 @@ xcodebuild -project Hermit.xcodeproj -scheme Hermit -destination 'platform=macOS
 
 **Mac updates:** the Mac app checks `mac.json` on the public `hermit-bridge` repo, so it finds updates with
 no pairing and from any Mac. **Update** downloads the disk image, checks it against the published
-fingerprint and the developer's signature, waits for Hermit to quit, swaps the new copy in and opens it. If
+fingerprint, the developer's signature and Apple's notarization, waits for Hermit to quit, swaps the new copy in and opens it. If
 the copy can't be replaced where it is, the disk image opens for you to drag Hermit across.
 
 ### Inbox
@@ -135,7 +135,8 @@ history carries across surfaces. An open chat also picks up new messages from ot
   wide as the screen and scrolls. A bot
   sends a picture by writing `MEDIA:` and the file's path, by naming an image file, or with a markdown image
   (`![chart](https://…)`). Pictures from the Mac come from the bot's own folder, like file links, and one
-  from anywhere else shows as a line with its name. **Settings → Features → Images in chat** turns it off,
+  from anywhere else shows as a line with its name. A web picture whose address looks like it carries text,
+  such as a long string after the `?`, waits for a tap, which also allows that site from then on. **Settings → Features → Images in chat** turns it off,
   and the text reads as the bot wrote it. Video isn't shown yet.
 - **Tables:** markdown tables render as tables, and scroll sideways when wide.
 - **Code:** code blocks wrap long lines, with wrapped parts indented, and copy with the button in their corner.
@@ -559,7 +560,8 @@ dictation on the Mac), Chat, Appearance, and Notifications and privacy (with Liv
 **Settings → Integrations** is access to apps and your Mac, in two groups. On this iPhone: Calendar,
 Meeting invitations, Reminders, Health, Places and Write messages. On your Mac: Files, Read messages,
 Notes, Terminal, Remote desktop and the bot browser. Every integration gets a control, and each is
-enforced where the work happens.
+enforced where the work happens. If the Mac can't be reached when you change one of its switches, the row says
+so and Hermit sends the change when it can. If the Mac won't turn one on, the row says why.
 
 **Watching**, under Settings → Features, is what Hermit may keep an eye on without being asked, so it
 can tell you about something before you ask. Everything is off until you turn it on, and your Mac refuses
@@ -677,6 +679,7 @@ device until someone chooses to send them.
   removes one by itself, which is what to do if a phone is lost. A device paired by code gets its own key,
   one paired earlier can be given one there, and **Only these devices** makes the server refuse the keys
   every device used to share. The others are told when a new device gets a key.
+  **Disconnect** also removes saved chats, pinned cards and what the widgets show.
 - **The computer, device by device:** the **Computer** switch beside each device there allows it the Mac's
   screen, the bot browser, saved logins, and turning on what Hermit watches. The first device is chosen on the
   Mac itself: run `hermes hermit setup --computer` in a terminal there and pick it from the list. After that, a
@@ -1122,6 +1125,7 @@ any css, js, images or json it needs, and the button appears.
   anything anywhere else. For live numbers, have the bot write a `data.json` beside the page and fetch it.
 - **`window.hermit`** gives the page `close()`, `send(text)` to send a message to the bot as you,
   `openLink(url)` for an https link, `haptic()`, and `colorScheme`.
+  Any link that leaves the page asks you before it opens.
 - **Colours** arrive as CSS variables that follow light and dark: `--hermit-bg`, `--hermit-surface`,
   `--hermit-text`, `--hermit-secondary`, `--hermit-accent` and `--hermit-separator`. The page gets a
   `hermit:theme` event when they change.
@@ -1355,7 +1359,8 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   the bridge never holds it.
 - **On-device:** status lines use Apple's on-device model. Speech recognition stays on-device when the
   phone supports it.
-- **Face ID:** the optional lock also hides chats in the app switcher.
+- **Face ID:** the optional lock hides chats in the app switcher, and on iPhone and iPad covers every screen,
+  sheets included.
 - **This repo:** never commit `.env` files, `.p8` keys or pairing codes. `.gitignore` covers `.env` and
   `.p8`.
 

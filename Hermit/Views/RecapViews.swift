@@ -252,6 +252,7 @@ struct RecapSettingsView: View {
                         afterHours = $0
                         store.syncIntegrations(changed: ["recaps"])
                     }
+                    SwitchNote(name: "recaps").padding(.horizontal, 18).padding(.bottom, 12)
                 }
                 title("Voice")
                 SettingsCard {

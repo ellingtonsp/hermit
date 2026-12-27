@@ -4,7 +4,68 @@ import UIKit
 /// Keeps fetched photos in memory, so swiping a stack doesn't refetch them.
 @MainActor
 enum PhotoCache {
-    static var images: [String: UIImage] = [:]
+    static var images = PhotoShelf()
+}
+
+/// Photos by path, holding the most recently used up to a limit. A photo being sent is kept past it, under
+/// `local:`, since the phone's copy is the only one until the upload has a path of its own.
+struct PhotoShelf {
+    /// Bytes once drawn: about a dozen full-size photos.
+    var limit = 150_000_000
+    /// Uploads that failed never get a path, so only this many of the newest are kept past the limit.
+    var sending = 40
+    private var photos: [String: UIImage] = [:]
+    /// Least recently used first.
+    private var order: [String] = []
+
+    init(limit: Int = 150_000_000, sending: Int = 40) {
+        self.limit = limit
+        self.sending = sending
+    }
+
+    var count: Int { photos.count }
+
+    subscript(path: String) -> UIImage? {
+        mutating get {
+            guard let photo = photos[path] else { return nil }
+            order.removeAll { $0 == path }
+            order.append(path)
+            return photo
+        }
+        set {
+            order.removeAll { $0 == path }
+            photos[path] = newValue
+            if newValue != nil { order.append(path) }
+            trim()
+        }
+    }
+
+    mutating func removeAll() {
+        photos = [:]
+        order = []
+    }
+
+    private static func cost(_ photo: UIImage) -> Int {
+        Int(photo.size.width * photo.scale * photo.size.height * photo.scale) * 4
+    }
+
+    private mutating func trim() {
+        var total = photos.values.reduce(0) { $0 + Self.cost($1) }
+        guard total > limit else { return }
+        // Once it's uploaded, the same picture is here under its path too, and the local one can go.
+        let uploaded = Set(photos.filter { !$0.key.hasPrefix("local:") }.map { ObjectIdentifier($0.value) })
+        let waiting = order.filter { path in
+            path.hasPrefix("local:") && photos[path].map { !uploaded.contains(ObjectIdentifier($0)) } == true
+        }
+        var kept = Set(waiting.suffix(sending))
+        // The one just put in stays, however large.
+        if let newest = order.last { kept.insert(newest) }
+        for path in order where total > limit && !kept.contains(path) {
+            total -= photos[path].map(Self.cost) ?? 0
+            photos[path] = nil
+        }
+        order.removeAll { photos[$0] == nil }
+    }
 }
 
 /// Sent files. One photo shows plainly, several stack up and swipe, and other files are chips.

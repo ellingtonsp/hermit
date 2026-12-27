@@ -281,21 +281,49 @@ private struct CardBlockView: View {
 
     @ViewBuilder private var image: some View {
         if let url = block.url.flatMap(URL.init(string:)), url.scheme == "https" {
-            AsyncImage(url: url) { phase in
-                if let picture = phase.image {
-                    picture.resizable().scaledToFit()
-                } else {
-                    Theme.fill.frame(height: 120)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: 240)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .accessibilityLabel(block.alt ?? "Image")
+            CardPicture(url: url, alt: block.alt)
         } else if let bot = block.bot {
             CardBotFace(profile: bot, tint: CardTint.color(block.tint), size: 120)
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(block.alt ?? CardBotFace.name(bot))
         }
+    }
+}
+
+/// A picture on a card from the web, held for a tap when its address looks like it carries something.
+private struct CardPicture: View {
+    let url: URL
+    let alt: String?
+    /// Bumped when a tap lets a site's pictures load, here or in a message.
+    @State private var allowed = 0
+
+    var body: some View {
+        let _ = allowed
+        Group {
+            if PictureGate.holds(url) {
+                Button { PictureGate.allow(url) } label: {
+                    Text("Tap to load picture from \(PictureGate.site(url))")
+                        .font(.system(size: scaled(14)))
+                        .foregroundStyle(Theme.secondary)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .background(Theme.fill)
+                }
+                .buttonStyle(.plain)
+            } else {
+                AsyncImage(url: url) { phase in
+                    if let picture = phase.image {
+                        picture.resizable().scaledToFit()
+                    } else {
+                        Theme.fill.frame(height: 120)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: 240)
+                .accessibilityLabel(alt ?? "Image")
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onReceive(NotificationCenter.default.publisher(for: PictureGate.allowed)) { _ in allowed += 1 }
     }
 }
 
