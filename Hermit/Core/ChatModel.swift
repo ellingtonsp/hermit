@@ -214,6 +214,8 @@ final class ChatModel {
     /// The reply still in the live row after its turn ended, until the reload brings it as a row.
     @ObservationIgnored private var landing: ChatLine?
     @ObservationIgnored private var loaded = false
+    /// Loads under way, so the regular look for news doesn't start another beside a slow one.
+    @ObservationIgnored private var loading = 0
     @ObservationIgnored private var seenIds = Set<String>()
     @ObservationIgnored private var narrator = ActivityNarrator()
     @ObservationIgnored private var ticker: Task<Void, Never>?
@@ -394,7 +396,11 @@ final class ChatModel {
         guard store?.isDemo != true else { return }
         guard force || !loaded, let api else { return }
         let timing = PerformanceTrace("chat load")
-        defer { timing.mark("finished") }
+        loading += 1
+        defer {
+            loading -= 1
+            timing.mark("finished")
+        }
         await preload()
         timing.mark("cache ready", count: lines.count)
         if bot.followsBotChat {
@@ -531,9 +537,9 @@ final class ChatModel {
     func syncTail() async {
         // A turn from this phone watches its own controls and transcript every couple of seconds, so
         // asking again here only doubled the requests to a Mac that's busy with the turn.
-        guard !isRunning else { return }
+        guard !isRunning, loading == 0 else { return }
         await refreshControls()
-        guard !isRunning, let session = bot.sessionId, let api,
+        guard !isRunning, loading == 0, let session = bot.sessionId, let api,
               let rows = try? await api.recentMessages(session: session), bot.sessionId == session else { return }
         if rows.contains(where: { !seenIds.contains($0.id) }) { await load(force: true) }
     }

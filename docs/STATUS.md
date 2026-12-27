@@ -20,11 +20,11 @@ Last updated 2026-12-27. Update this when something is confirmed, breaks, or the
 - Queued, steered, uploading and failed messages, and the half of a stopped or interrupted reply, stay on screen
   until the Mac has them. Steers show only your words. Drafts, attachments and quotes are kept for each session
   until the app closes. A card waits again if its answer didn't go. An open chat asks for news from a cold launch.
-- **iPhone simulator, against a made-up Hermes:** queue, interrupt, steer and stop, before and after.
+- **iPhone simulator, against a made-up Hermes:** queue, interrupt, steer and stop, before and after, and
+  a chat opened from a cold launch asking for news every two seconds.
 - **Unit tests only:** a failed send and Retry, a card's mark coming off, a failed upload, the box per session, a
   command with no session.
-- **Not tested:** a real phone, iPad, the Mac app or a real Hermes, and the chat's polling after a cold launch. A
-  late steer handed back as `pending_steer` hasn't been seen from a real Hermes.
+- **Not tested:** a real phone, iPad, the Mac app or a real Hermes. A late steer handed back as `pending_steer` hasn't been seen from a real Hermes.
 
 ## Bridge security pass (2026-12-27, bridge 0.75.41, unpublished)
 
