@@ -41,8 +41,8 @@ final class AppStore {
     var pendingScreen: String?
     /// New Project was chosen from a menu, for Projects to start once it's showing.
     var startsProject = false
-    /// Text to leave in the composer of the chat that opens next, for the user to read and send.
-    var pendingDraft: String?
+    /// Text to leave in the composer of that bot's chat, for the user to read and send.
+    var pendingDraft: PendingAsk?
     /// The session a tapped notification came from, so a chat moved to another session goes back to it.
     var pendingSession: String?
     /// Set by the Mac's Settings menu item, and cleared once Settings is showing.

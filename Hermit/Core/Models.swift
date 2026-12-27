@@ -751,6 +751,8 @@ struct RunEvent: Decodable, Sendable {
     let tool: String?
     let preview: String?
     let output: String?
+    /// On the last event: a steer that came too late for the turn, which nothing has answered.
+    let pendingSteer: String?
     let failed: Bool
     let errorText: String?
     let command: String?
@@ -760,6 +762,7 @@ struct RunEvent: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case event, delta, text, tool, preview, output, error, command, description, choices
         case alreadyStreamed = "already_streamed"
+        case pendingSteer = "pending_steer"
     }
 
     init(from decoder: Decoder) throws {
@@ -771,6 +774,7 @@ struct RunEvent: Decodable, Sendable {
         tool = try? container.decodeIfPresent(String.self, forKey: .tool)
         preview = try? container.decodeIfPresent(String.self, forKey: .preview)
         output = try? container.decodeIfPresent(String.self, forKey: .output)
+        pendingSteer = try? container.decodeIfPresent(String.self, forKey: .pendingSteer)
         command = try? container.decodeIfPresent(String.self, forKey: .command)
         description = try? container.decodeIfPresent(String.self, forKey: .description)
         choices = try? container.decodeIfPresent([String].self, forKey: .choices)
@@ -833,9 +837,12 @@ struct RunStatus: Decodable, Sendable {
     let status: String
     let output: String?
     let pendingControls: [PendingControl]?
+    /// A steer that came too late for the turn, as on the run's last event.
+    let pendingSteer: String?
 
     enum CodingKeys: String, CodingKey {
         case status, output
+        case pendingSteer = "pending_steer"
         case pendingControls = "pending_controls"
     }
 

@@ -16,6 +16,8 @@ final class TranscriptScroller {
 /// build every message up front.
 struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
     let lines: [ChatLine]
+    /// How many of the last lines sit under the live row: messages the bot hasn't read yet.
+    var belowLive = 0
     /// Changes when the content above the messages does.
     let topKey: AnyHashable
     let insets: UIEdgeInsets
@@ -27,6 +29,8 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
     let keepsState: (ChatLine) -> Bool
     /// Whether the row under the messages is empty right now.
     let liveIsBare: () -> Bool
+    /// Whether it holds no reply, though it may have a line saying what the bot is doing.
+    let liveIsShort: () -> Bool
     /// Messages still waiting for the bot.
     let pending: Set<String>
     /// The bot's profile, which says whose folder a picture named in a message is in.
@@ -83,6 +87,7 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
         private var topKey: AnyHashable?
         /// The rows as last given, to tell an update that changes nothing from one that does.
         private var shownLines: [ChatLine]?
+        private var shownBelow = 0
         private var ownCells = Set<String>()
         private var following = true
         /// Until when a jump to a message is moving the list, so passing near the end doesn't count as reaching it.
@@ -174,7 +179,12 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
         func attach(_ view: PinnedCollectionView) {
             self.view = view
             view.afterLayout = { [weak self] in self?.layoutChanged() }
-            (view.collectionViewLayout as? TranscriptLayout)?.liveIsBare = { [weak self] in self?.parent.liveIsBare() ?? false }
+            (view.collectionViewLayout as? TranscriptLayout)?.liveIsBare = { [weak self] in
+                guard let self else { return false }
+                // The next turn can start in the same step as the last one's reply arrives, so the row is never
+                // empty, but what it reports in that step is still the streamed reply.
+                return parent.liveIsBare() || (parent.liveIsShort() && CACurrentMediaTime() - rowsChanged < 0.3)
+            }
             (view.collectionViewLayout as? TranscriptLayout)?.liveJumped = { [weak view] in view?.land() }
             view.register(MessageCell.self, forCellWithReuseIdentifier: "message")
             watchEditing()
@@ -326,7 +336,7 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
             // The chat screen's body runs on every keystroke and for much else that leaves the rows alone.
             // The same rows at the same width need none of what follows, which walked every row to find that out.
             let same = shownLines == parent.lines && topKey == parent.topKey && measuredWidth == parent.width
-                && shownPending == parent.pending
+                && shownPending == parent.pending && shownBelow == parent.belowLive
             guard !same else { return }
             shownLines = parent.lines
             var lineIDs: [String] = []
@@ -341,14 +351,17 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
             let previousIDs = current.itemIdentifiers.compactMap { item -> String? in
                 if case .line(let id) = item { id } else { nil }
             }
-            let order = lineIDs == previousIDs
+            let above = lineIDs.dropLast(parent.belowLive), below = lineIDs.suffix(parent.belowLive)
+            let previousAbove = previousIDs.dropLast(shownBelow)
+            let order = lineIDs == previousIDs && shownBelow == parent.belowLive
+            shownBelow = parent.belowLive
             // Only new messages at the end enter with motion. Opening a chat, loading older history,
             // changing an existing card, and reading away from the end must retain their position.
             let arriving = !isFirst && following && !view.isTracking && !view.isDecelerating
-                && lineIDs.count > previousIDs.count && lineIDs.starts(with: previousIDs)
+                && lineIDs.count > previousIDs.count && above.starts(with: previousAbove)
             if arriving {
                 if CACurrentMediaTime() >= arrivalUntil { arrivalIDs.removeAll() }
-                arrivalIDs.formUnion(lineIDs.dropFirst(previousIDs.count))
+                arrivalIDs.formUnion(Set(lineIDs).subtracting(previousIDs))
                 arrivalUntil = CACurrentMediaTime() + 0.45
             }
             let changed = lineIDs.filter { byID[$0] != nil && byID[$0] != fresh[$0] }
@@ -364,17 +377,19 @@ struct ChatTranscript<Top: View, Row: View, Live: View>: UIViewRepresentable {
             // row reports it once more.
             if !isFirst, parent.liveIsBare() {
                 (view.collectionViewLayout as? TranscriptLayout)?.setHeight(1, key: "live", column: column)
+            } else if !isFirst, parent.liveIsShort(), let layout = view.collectionViewLayout as? TranscriptLayout,
+                      layout.holdsReply(column: column) {
+                layout.setHeight(TranscriptLayout.workingLine, key: "live", column: column)
             }
+            let entry = { (id: String) in fresh[id].map { TranscriptLayout.Entry(key: id, estimate: TranscriptLayout.estimate($0)) } }
             (view.collectionViewLayout as? TranscriptLayout)?.entries =
-                [.init(key: "top", estimate: 1)]
-                + lineIDs.compactMap { id in fresh[id].map { .init(key: id, estimate: TranscriptLayout.estimate($0)) } }
-                + [.init(key: "live", estimate: 8)]
+                [.init(key: "top", estimate: 1)] + above.compactMap(entry) + [.init(key: "live", estimate: 8)] + below.compactMap(entry)
             if let layout = view.collectionViewLayout as? TranscriptLayout {
                 measure(lineIDs.compactMap { fresh[$0] }, layout: layout)
             }
             var snapshot = NSDiffableDataSourceSnapshot<Int, Item>()
             snapshot.appendSections([0])
-            snapshot.appendItems([.top] + lineIDs.map(Item.line) + [.live])
+            snapshot.appendItems([.top] + above.map(Item.line) + [.live] + below.map(Item.line))
             var refresh = Set(changed).union(pendingChanged).map(Item.line)
             if topChanged, !isFirst { refresh.append(.top) }
             snapshot.reconfigureItems(refresh)
@@ -590,6 +605,14 @@ final class TranscriptLayout: UICollectionViewLayout {
         Self.measured[Int(column), default: [:]][key] = height
     }
 
+    /// The row under the messages while it only says what the bot is doing.
+    static let workingLine: CGFloat = 42
+
+    /// Whether the row under the messages is still as tall as a reply.
+    func holdsReply(column: CGFloat) -> Bool {
+        (Self.measured[Int(column)]?["live"] ?? 0) > Self.bareLiveLimit
+    }
+
     /// New heights for rows already laid out. Rows above the top of the screen move the scroll by what they
     /// changed, as a self-sizing row's correction does. False when nothing changed.
     func correct(_ heights: [String: CGFloat], column: CGFloat) -> Bool {
@@ -662,7 +685,7 @@ final class TranscriptLayout: UICollectionViewLayout {
     /// reply gains a picture.
     var liveJumped: () -> Void = {}
     private static let jump: CGFloat = 90
-    /// The most an empty live row can honestly ask for: a line of error text, not a reply.
+    /// The most a live row with no reply can honestly ask for: a working line or a line of error text.
     private static let bareLiveLimit: CGFloat = 60
 
     override func shouldInvalidateLayout(forPreferredLayoutAttributes preferred: UICollectionViewLayoutAttributes,
