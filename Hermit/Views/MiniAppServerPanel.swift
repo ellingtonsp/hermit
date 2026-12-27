@@ -37,7 +37,7 @@ struct MiniAppServerPanel: View {
                     }
                 } footer: {
                     Text(detail.needsOK
-                         ? "\(bot.name) wrote a small program for \(app.title). Your \(Host.name) will run it and keep it running, so the page can show live data and do things. It can use the internet and the secrets listed here, but not your files or other bots' keys. You're asked again if its command or secrets change. \(bot.name) can still edit the program itself."
+                         ? "\(bot.name) wrote a small program for \(app.title). Your \(Host.name) will run it and keep it running, so the page can show live data and do things. It can use the internet and the secrets listed here, but not your files or other bots' keys. You're asked again if its command, secrets or code change."
                          : "Your \(Host.name) runs this for \(app.title) and restarts it if it stops.")
                 }
                 if let secrets = detail.secrets, !secrets.isEmpty {

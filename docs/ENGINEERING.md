@@ -89,13 +89,27 @@ Why things are built the way they are, and the traps already hit. Check here bef
   get: `/pair/new` takes any device key or the default bot's, so a bot can be asked for a pairing code, and
   `/access/enroll` trades a profile key for a device key. So the terminal is allowed per device
   (`"terminal": true` in `access.json`), set by `/access/terminal` from a device already allowed. The first
-  is set at the computer, by `hermes hermit setup --terminal` (`allow_terminal_here`), which wants someone
+  is set at the computer, by `hermes hermit setup --terminal` (`allow_device_here`), which wants someone
   typing. It used to be the first device to ask, for itself, while none was allowed, and a review showed two
   ways to that state for a device nobody chose: getting there before the owner, and pairing enough devices
   that `DEVICES_KEPT` dropped the owner's phone. So `new_device` never drops an allowed device, and "none
-  allowed" opens nothing. Any later per-device allowance should follow the same three rules. Bots run as the
+  allowed" opens nothing. Any later per-device allowance should follow the same three rules, and use the same
+  code: `ALLOWANCES` lists them, and "computer" below is the second. Bots run as the
   same user and already have a shell, so this guards against a device, not against them. Each open is logged with the device's name and pushed to every
   device (`announce_terminal`). Plain shells idle for 12 hours close (`terminal_reaper`, every 10 minutes).
+- **Who gets the computer.** The screen, the bot browser, saved logins and turning on Watching's switches
+  used to take a device key alone, which is as easy to come by as above. They take the "computer" allowance now
+  (`computer_refusal`), set by `/access/computer` or `hermes hermit setup --computer`. A device allowed the
+  terminal has it too, since a shell reaches all of it, so an owner with the terminal set up notices nothing.
+  - The switches in `GUARDED_INTEGRATIONS` are turned on only by a device allowed what they open, or any key
+    could undo the owner's choice. The rest of that request is saved before the 403. Off works from any key.
+  - The allowance is checked before the switch, since a device that isn't allowed can't turn the switch on, and
+    each refusal says how to be allowed: from a device that is, or by the command when there's none or it's lost.
+  - An older app shows the refusal where it shows any error. Its login list swallows errors, so
+    `/browser/logins` answers a device that isn't allowed with no logins and the refusal as its `note`.
+  - `announce_device` tells every registered device when a key is made. The tests swap `device_notice` out, or
+    they'd notify the owner's real devices.
+  - Not covered: the watch guide, `/device/data` and removing a device still take what they did.
 - **herdr and images.** herdr re-sends a pane's images to the outer terminal as kitty graphics: raw pixels
   (`a=t,f=32`), then a placement at the cursor (`a=p` with columns, rows and `C=1`). It does so without
   checking `TERM_PROGRAM`, and SwiftTerm 1.10.1 draws all of that, along with sixel and iTerm2 images. Agent
@@ -1255,8 +1269,10 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
   (`"<profile>/<name>"`). Anything missing or unknown is off. `watching_on(source)` and
   `connector_watched(profile, name)` are what every proactive reader must ask before it reads, on the
   bridge, not in the app.
-- Turning on needs a device key (`change_watching(fields, device)` raises `PermissionError` without one).
-  Bots can read their own profile key, so a profile key may only turn things off.
+- Turning on needs a device allowed the computer (`may_widen_watching`, which raises `PermissionError`). Bots
+  can read their own profile key, and trade it for a device key, so neither alone may do more than turn things
+  off. Sending again what's on already is no change. `change_tidings` is held to the same for Calendar and
+  Reminders, or an older app's route would be a way around it.
 - Tidings' Calendar and Reminders switches are Watching's now. `tidings_state` reads them from Watching,
   `change_tidings` writes an older app's `calendar`/`reminders` through to Watching, and `save_tidings`
   leaves them out of `tidings.json` so a stale copy can't return. The first read of Watching copies them
@@ -1276,8 +1292,8 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
   `saved` names), only with a device key, and only for a source on in Watching. It answers `on`, the sources
   that are on, and the phone keeps that in `AppStore.deviceSourcesOn` so it reads nothing for one that's off.
   `withdrawn` takes back only what that device sent. Turning a source off in Watching forgets its data.
-- `watching.json` gains `readers`: source to bot profiles. Adding one needs a device key, like turning a
-  source on. The plugin's `hermit_device` reads `watching.json` and `device-data.json` itself and answers only
+- `watching.json` gains `readers`: source to bot profiles. Adding one needs a device allowed the computer, like
+  turning a source on. The plugin's `hermit_device` reads `watching.json` and `device-data.json` itself and answers only
   a named bot for a source that's on and sent within three days. Tidings reads both through
   `tidings_material` whenever they're on.
 - Health wakes the app with `HKObserverQuery` and background delivery (workouts at once, sleep hourly); the
@@ -1562,10 +1578,29 @@ leaves routine runs out on purpose.
   bot, every app took it on, and the `/hermes/<profile>/` route, which never matched that name, answered
   "not found" for its row on every refresh. The app also drops a bot with such a name (`Bot.isProfileName`),
   since an older bridge may already have handed one over.
+- **A mini app's server** runs under `sandbox_profile`. The network rule for `localhost` doesn't cover socket
+  files, which lead to Docker and others, so those are refused apart from the one that looks up names. Apple
+  Events, opening apps and new launchd jobs are refused, each behind `(when (defined? ...))`, because one
+  operation a macOS doesn't know would fail the whole profile. launchd still starts and stops existing jobs for
+  a sandboxed program, and nothing in a profile stops the message itself, so `launchctl` is refused by path: a
+  program that spoke to launchd without it might still get through. `TMPDIR` is a folder of its own, removed when
+  the server stops, and the shared temporary folders can't be read.
+- The owner's OK is for the command, the secrets and the code (`server_code_hash`): files its program could
+  load, and any the command names. Data files are left out, or a server that saves its state would ask every
+  time. It's hashed again only when a file's size, times or inode change. Code a server downloads as it runs,
+  or reads from a file with another ending, isn't seen.
 - The app must work against an older bridge. New settings have a usual value on both sides, and the app
   hides what the Mac doesn't report, as Tidings does when no `kinds` arrive.
-- Read a POST body before replying with an error. Otherwise the leftover bytes corrupt the next request
-  on a kept-alive connection, which shows up as a 501 for a method like `{}POST`.
+- Bytes of a body nobody read would be taken for the next request on a kept-alive connection. `Handler`
+  counts them (`unread`, set in `parse_request`, taken down by `body()`), and a reply sent with any left says
+  `Connection: close` and ends the connection. A request whose length could be read two ways (chunked, repeated,
+  folded or malformed) is refused with a 400. So always read a body with `self.body()`, never `rfile`, and
+  still read it before an error where that's cheap, since a closed connection costs the app a new one.
+- `fetch_small` follows redirects itself, up to `FETCH_REDIRECTS`, and each hop goes through `feed_address`
+  and `PinnedConnection`: checking only where it ended up meant the places in between had been asked already,
+  and a name could answer differently the second time.
+- A module-level name used twice replaces the first without a word: a second `EMAIL` cut addresses with an
+  apostrophe, and a second `TIDY_SECONDS` ran a five-minute loop every twelve seconds. `NameTests` fails on one.
 - A body that isn't a JSON object gets a 400, not a crash further in.
 - Bridge errors shown in the app must stay free of internals. Log the type or exit code instead.
 - A gateway that isn't answering raises `GatewayUnavailable`, so callers can say "try again" and not treat
