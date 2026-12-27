@@ -306,6 +306,13 @@ project every six hours by day, and when a page is opened if it's been half an h
 sources with what was said. The project's brief reads them with its cards and mail. Bots preparing work or
 asked about a project are told where the area lives.
 
+**Finished stages and what's worth raising:** in the area editor you can pick the stages that mean a project is over,
+in your own words and any language, and write a few lines on what to bring up, such as "Once a trip is over, only raise
+refunds and receipts." Until you pick, Hermit judges from each project's stage and what the area is about. A finished
+project's next date is hidden and it's offered for archiving, but a follow-up with its own date still comes up on its
+day. You can ask a bot to change those lines (`hermit_project` with `raising`); the editor says which one did, with
+**Undo**. They only guide what's listed, and nothing is sent or changed without your OK.
+
 **Next up:** in areas with a source of truth, Projects opens with what's due: today, what's late, then the next
 seven days, across areas, with the next step from its row. The area's page lists its projects by next date too, and
 a next date keeps a project out of Quiet until it has been past for the area's quiet days. Each has a setting in the
@@ -1488,6 +1495,10 @@ updates `mac.json` there. The build number is what makes an update newer.
 and model from the thumbs kept on the Mac. `--replay` asks the current prompt again of saved runs and
 counts how many disliked and liked cards come back, and `--replay --holdout` does the same on the one run
 in five kept aside. Raise `TIDINGS_PROMPT` in the bridge whenever the ask or the soul changes.
+
+**Project brief prompt work:** `scripts/brief-eval.py`, run with Hermes's Python, asks the model Hermit uses for briefs
+about made-up projects and counts what was raised wrongly and what was missed. `--against origin/main` compares with an
+older prompt, and `--show` prints every action.
 
 **Tidying up:** `scripts/clean.sh` removes stale build folders, leftover `hermit-*` simulators and idle
 `idb` helpers. Builds go in `build/dev`, `build/tests` and `build/release`.

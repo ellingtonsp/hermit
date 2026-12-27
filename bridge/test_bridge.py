@@ -1191,6 +1191,259 @@ class UpdateTests(RecordTests):
                          [("Pam left", "wrong"), ("Send pricing", "done"), ("Status: Demo", "not this")])
 
 
+class FinishedStageTests(RecordTests):
+    """An area's owner says which stages mean a project is over and what's worth raising. Until they do, its brief
+    judges the first."""
+
+    def row(self, stage, due=None, name="Birch", **more):
+        store = bridge.load_projects()
+        bridge.apply_source(store, {"project": name, "url": "https://notion.so/" + name, "title": "Notion CRM", "primary": True, "fields": [
+            {"label": "Status", "value": stage}, *([{"label": "Next Touch", "value": due}] if due else [])]}, "sales-lead")
+        store["projects"][bridge.subject_slug(name)].update(more)
+        bridge.write_json(self.path, store)
+
+    def rules(self, **fields):
+        bridge.change_area({"name": "Sales", **fields})
+        return bridge.load_projects()["areas"].get("sales")
+
+    def day(self, ahead):
+        return (datetime.date.today() + datetime.timedelta(days=ahead)).isoformat()
+
+    def project(self, name="birch"):
+        store = bridge.load_projects()
+        return store["projects"][name], store["areas"]["sales"], store
+
+    def due(self):
+        project, area, _ = self.project()
+        return (bridge.project_due(project, area) or {}).get("date")
+
+    def archive_first(self):
+        project, area, store = self.project()
+        first, _ = bridge.own_steps(project, store, [], time.time())
+        return [step["why"] for step in first]
+
+    def note(self, text, days=1, now=None, title="Weekly sync", **more):
+        return {"kind": "mcp:notes", "url": None, "title": title, "at": (now or time.time()) - days * 86400,
+                "fields": [{"label": "Said", "value": text}], **more}
+
+    def write(self, answer=None, unless_same=False, **patches):
+        """Writes Birch's brief with this answer, and returns what the model was sent: its prompt and its facts."""
+        answer = {"line": "Under way.", "information": [], "actions": [], **(answer or {})}
+        with mock.patch.object(bridge, "projects_model", return_value="model"), \
+                mock.patch.object(bridge, "calendar_accounts", return_value=[]), mock.patch.object(bridge, "front_request", return_value={
+                "choices": [{"message": {"content": json.dumps(answer)}}]}) as asked, \
+                mock.patch.object(bridge, "prepare_actions", return_value=0), mock.patch.object(bridge, "write_drafts"):
+            bridge.write_brief("birch", [], unless_same=unless_same)
+        if not asked.called:
+            return None
+        messages = asked.call_args[0][1]
+        return messages[0]["content"], json.loads(messages[1]["content"])
+
+    def test_the_owners_own_words_for_finished_are_what_counts(self):
+        for chosen, stage, over in (("Shipped", "Shipped", True), ("Shipped", "shipped ", True), ("Shipped", "Closed Won", False),
+                                    ("Closed Won", "Closed Won", True), ("Closed Won", "Closed Lost", False), ("Closed Won", "Won", False),
+                                    ("Terminé", "Termine\u0301", True), ("完了", "完了", True), ("Завершено", "ЗАВЕРШЕНО", True),
+                                    ("Abgeschlossen und archiviert", "Abgeschlossen und archiviert", True)):
+            self.rules(finished=[chosen])
+            self.row(stage, self.day(5))
+            self.assertEqual(self.due(), None if over else self.day(5), (chosen, stage))
+            self.assertEqual(self.archive_first(), [f"Notion CRM says {bridge.shown_stage(*self.project()[::2])}."] if over else [], stage)
+
+    def test_not_chosen_yet_is_not_the_same_as_none_of_them(self):
+        self.row("Closed Lost", self.day(5))
+        self.assertIsNone(bridge.load_projects()["areas"]["sales"]["finished"])
+        self.assertEqual((self.due(), self.archive_first()), (self.day(5), []))  # no brief yet, so not finished
+        prompt, sent = self.write({"finished": True})
+        self.assertIn('"finished": true when', prompt)
+        self.assertNotIn("finished stages", sent)
+        self.assertEqual((self.due(), self.archive_first()), (None, ["Notion CRM says Closed Lost."]))
+        # What was judged from one stage says nothing about the next.
+        self.row("Talking again", self.day(5))
+        self.assertEqual((self.due(), self.archive_first()), (self.day(5), []))
+        self.row("Closed Lost", self.day(5))
+        self.assertEqual(self.rules(finished=[])["finished"], [])
+        self.assertEqual((self.due(), self.archive_first()), (self.day(5), []))  # none of them, whatever the brief thought
+        prompt, sent = self.write({"finished": True})
+        self.assertNotIn('"finished": true when', prompt)
+        self.assertEqual(sent["finished stages"], [])
+        self.assertNotIn("finished", self.project()[0]["brief"])
+        self.assertIsNone(self.rules(finished=None)["finished"])
+        for odd in ("yes", None, 1):
+            self.write({"finished": odd})
+            self.assertFalse(bridge.project_finished(*self.project()[:2]), odd)
+
+    def test_without_a_source_of_truth_only_the_owner_hides_a_day_they_gave(self):
+        store = bridge.load_projects()
+        store["areas"]["sales"]["record"] = ""
+        store["projects"]["birch"] |= {"stage": "Enrolled", "due": {"date": self.day(5)}, "brief": {"finished": True, "judged": "Enrolled"}}
+        bridge.write_json(self.path, store)
+        self.assertEqual((self.due(), self.archive_first()), (self.day(5), ["Its stage is Enrolled."]))
+        self.rules(finished=["Enrolled"])
+        self.assertIsNone(self.due())
+
+    def test_an_older_app_saving_an_area_keeps_them(self):
+        self.rules(stages=["Lead", "Shipped"], finished=["Shipped"], raising="Only bugs.\n  And follow-ups  with a date. \n\n")
+        kept = self.rules(about="Releases", stages=["Lead", "Shipped", "Dropped"], quiet_days=5)
+        self.assertEqual((kept["finished"], kept["raising"], kept["about"]),
+                         (["Shipped"], "Only bugs.\nAnd follow-ups with a date.", "Releases"))
+        self.rules(rename="Releases")
+        self.assertEqual(bridge.load_projects()["areas"]["releases"]["finished"], ["Shipped"])
+
+    def test_a_bot_can_change_whats_worth_raising_and_the_owner_can_undo_it(self):
+        self.rules(raising="Only bugs.")
+        folder = self.home / bridge.PROJECT_SOURCES
+        folder.mkdir(parents=True)
+        bridge.page_tried["birch"] = 1.0
+
+        def ask(**request):
+            (folder / "a.json").write_text(json.dumps(request))
+            bridge.take_source_requests()
+            return bridge.load_projects()["areas"]["sales"]
+        before = bridge.area_rules(self.rules())
+        area = ask(area="sales", raising="Only bugs, and refunds. " + "x" * 900)
+        self.assertEqual((len(area["raising"]), area["raising_by"]["bot"], area["raising_by"]["was"]), (bridge.AREA_RAISING, "sales-lead", "Only bugs."))
+        self.assertNotEqual(bridge.area_rules(area), before)  # so its briefs are written again
+        self.assertNotIn("birch", bridge.page_tried)
+        for odd in ({"area": "Nowhere", "raising": "Hi"}, {"area": "Sales", "raising": 4}, {"area": "Sales", "raising": area["raising"]}):
+            self.assertEqual(ask(**odd), area)
+        self.assertEqual(self.rules(about="Clinics")["raising_by"], area["raising_by"])
+        self.assertEqual(ask(area="Sales", raising="Nothing.")["raising_by"]["was"], "Only bugs.")  # still the owner's own
+        back = self.rules(raising="Only bugs.")
+        self.assertEqual((back["raising"], back["raising_by"]), ("Only bugs.", None))
+        self.assertEqual(ask(area="Sales", raising="")["raising"], "")
+
+    def test_an_area_kept_by_an_older_bridge_has_chosen_nothing(self):
+        area = bridge.clean_area({"name": "Sales", "stages": ["Lead"]})
+        self.assertEqual((area["finished"], area["raising"]), (None, ""))
+        for odd in ("Shipped", 3, {"a": 1}, True):
+            self.assertIsNone(bridge.clean_area({"name": "Sales", "finished": odd})["finished"])
+        area = bridge.clean_area({"name": "S", "finished": ["Shipped", " shipped", "", None, 4, "Dropped", *map(str, range(40))], "raising": "x" * 900})
+        self.assertEqual((area["finished"][:2], len(area["finished"]), len(area["raising"])),
+                         (["Shipped", "Dropped"], bridge.AREA_FINISHED, bridge.AREA_RAISING))
+
+    def test_an_app_is_offered_the_stages_its_projects_really_use(self):
+        self.rules(stages=["Lead", "Demo"])
+        self.row("demo")
+        self.row("Paused by them", name="Cedar", state="archived")
+        with mock.patch.object(bridge, "pulse_cards", return_value=[]):
+            area = bridge.projects_view()["areas"][0]
+        self.assertEqual((area["other_stages"], area["finished"], area["raising"]), (["Paused by them"], None, ""))
+
+    def test_the_brief_gets_the_area_and_what_the_owner_wants_raised(self):
+        self.row("Demo")
+        self.rules(about="Selling to clinics", project_is="a deal with one clinic", finished=["Lost"], raising="Only dated follow-ups once lost.")
+        prompt, sent = self.write()
+        self.assertEqual([sent[k] for k in ("about this area", "a project here is", "finished stages", "what's worth raising")],
+                         ["Selling to clinics", "a deal with one clinic", ["Lost"], "Only dated follow-ups once lost."])
+        self.assertIn("outrank the general advice", prompt)
+        self.assertIn("nothing is ever sent, changed or agreed to without the owner's approval", " ".join(prompt.split()))
+
+    def test_changing_either_setting_writes_the_briefs_again(self):
+        self.row("Demo")
+        self.write()
+        self.assertIsNone(self.write(unless_same=True))
+        cards = [{"profile": "sales-lead", "message": "1", "at": time.time()}]
+        noon = datetime.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+
+        def read_again():
+            """Whether opening the page, the refresh by day and the brief itself each see something new."""
+            store = bridge.load_projects()
+            store["projects"]["birch"]["built"] = 1.0
+            store["projects"]["birch"]["brief"] |= {"key": bridge.brief_key(cards, store["projects"]["birch"]), "at": noon - 60}
+            bridge.write_json(self.path, store)
+            with mock.patch.object(bridge.threading, "Thread"), mock.patch.object(bridge.time, "time", return_value=noon):
+                opened = bridge.start_brief("birch", cards)
+            bridge.briefing.discard("birch")
+            with mock.patch.object(bridge, "subject_cards", return_value=[]), \
+                    mock.patch.object(bridge, "project_entries", return_value=cards):
+                return opened, "birch" in [slug for slug, _ in bridge.pages_due(noon)]
+        self.assertEqual(read_again(), (False, False))
+        for change in ({"finished": ["Lost"]}, {"finished": []}, {"finished": None}, {"raising": "Only bugs."}, {"raising": ""},
+                       {"about": "Something else"}, {"project_is": "a release"}):
+            bridge.page_tried["birch"] = noon - 60
+            self.rules(**change)
+            self.assertEqual(read_again(), (True, True), change)
+            self.assertIsNotNone(self.write(unless_same=True), change)
+            self.assertEqual(read_again(), (False, False), change)
+        bridge.page_tried["birch"] = noon - 60
+        self.rules(color="blue")  # nothing the brief reads
+        self.assertIn("birch", bridge.page_tried)
+        self.assertEqual(read_again(), (False, False))
+
+    def test_every_source_but_the_record_reaches_the_brief(self):
+        self.row("Closed Lost")
+        store = bridge.load_projects()
+        task = {"project": "Birch", "url": "https://linear.app/t/1", "title": "Check back with Pam", "primary": True,
+                "fields": [{"label": "Due", "value": self.day(20)}]}
+        bridge.apply_source(store, task, "sales-lead")
+        bridge.apply_source(store, {"project": "Birch", "url": "https://docs.google.com/d/1", "title": "Pricing sheet"}, "owner")
+        bridge.write_json(self.path, store)
+        _, sent = self.write({"actions": [{"text": "Check back with Pam", "who": "you", "due": self.day(20), "evidence": ["n1"]}]})
+        notes = {e["title"]: e for e in sent["evidence"] if e["id"].startswith("n")}
+        self.assertEqual(set(notes), {"Check back with Pam", "Pricing sheet"})
+        self.assertEqual(notes["Check back with Pam"]["said"], f"Due: {self.day(20)}")
+        self.assertNotIn("said", notes["Pricing sheet"])
+        self.assertEqual([e["record"] for e in sent["evidence"] if e["id"] == "r1"], ["Notion CRM"])
+        # With no source of truth there's no record to leave out.
+        project = self.project()[0]
+        self.assertEqual(len(bridge.connector_notes(project, {})), 3)
+
+    def test_a_note_about_a_day_ahead_stays_until_it_passes(self):
+        now = datetime.datetime(2026, 12, 27, 12).timestamp()
+        def kept(text, days=60, at=now):
+            return bool(bridge.connector_notes({"sources": [self.note(text, days, now)]}, now=at))
+        self.assertFalse(kept("Pam will think about it."))
+        self.assertTrue(kept("Pam will think about it.", days=10))
+        for text in ("Check back 2027-01-15.", "Call on Jan 15.", "Kick-off is 15 January 2027", "Due 1/15/27"):
+            self.assertTrue(kept(text), text)
+            self.assertTrue(kept(text, at=datetime.datetime(2027, 1, 15, 23).timestamp()), text)
+            self.assertFalse(kept(text, at=datetime.datetime(2027, 1, 16, 0, 5).timestamp()), text)
+        # A month alone lasts until it ends, and one that was over when it was said doesn't come round again.
+        for text, there in (("Look again in January", True), ("Look again after the end of December", True), ("Revisit in the new year", True),
+                            ("Back in March 2027", True), ("They met on Oct 3", False), ("They met in November", False),
+                            ("They may call", False), ("Signed 2026-11-02", False)):
+            self.assertEqual(kept(text, days=40), there, text)
+        self.assertFalse(kept("The fair was Jun 20", days=190))
+
+    def test_too_many_notes_never_push_out_the_dated_ones(self):
+        old = [self.note(f"Call on {self.day(9 + i)}", 50 + i, title=f"Dated {i}") for i in range(3)]
+        links = [self.note("", 0, title=f"Link {i}", fields=[]) for i in range(20)]
+        new = [self.note("Nothing much", 1, title=f"New {i}") for i in range(20)]
+        titles = [n["title"] for n in bridge.connector_notes({"sources": links + new + old})]
+        self.assertEqual(len(titles), bridge.BRIEF_NOTES)
+        self.assertEqual(titles[-3:], ["Dated 0", "Dated 1", "Dated 2"])
+        self.assertTrue(all(t.startswith("New") for t in titles[:-3]))
+        # The day can be at the end of a long note.
+        shown, _ = bridge.brief_evidence([], [], notes=[self.note("They talked. " * 60 + f"Call on {self.day(9)}.")])
+        self.assertIn(self.day(9), shown[0]["said"])
+
+    def test_a_dated_follow_up_on_a_finished_project_is_raised_on_its_day(self):
+        self.rules(finished=["Closed Lost"], prepares=True)
+        self.row("Closed Lost", self.day(3))
+        store = bridge.load_projects()
+        store["projects"]["birch"]["sources"].append(self.note(f"Check back on {self.day(20)}", 5))
+        bridge.write_json(self.path, store)
+        self.write({"actions": [{"text": "Check back with Pam", "who": "you", "due": self.day(20), "evidence": ["n1"]},
+                                {"text": "Do what the row says", "who": "you", "evidence": ["r1"]}]})
+        project, area, store = self.project()
+        self.assertEqual([bridge.item_due(a, project, area) for a in project["brief"]["actions"]], [self.day(20), self.day(3)])
+        # Not put away while it's ahead.
+        self.assertIsNone(bridge.step_offer({"kind": "archive"}, project, store, []))
+        noon = lambda ahead: datetime.datetime.fromisoformat(self.day(ahead) + "T12:00").timestamp()
+        posts = []
+        ask = lambda ahead: bridge.prepare_actions("birch", project["brief"], [], post=lambda *a: posts.append(a[3]["input"]) or 200, now=noon(ahead))
+        self.assertEqual([ask(0), ask(3), ask(19), ask(20), ask(21)], [0, 1, 0, 1, 0])
+        self.assertIn("Check back with Pam", posts[1])
+        self.assertIn("nothing goes out or changes until I tap its card", posts[1])
+        # Gone quiet by then, it's still read again that day.
+        store = bridge.load_projects()
+        del store["projects"]["birch"]["brief"]["actions"][1]
+        bridge.write_json(self.path, store)
+        with mock.patch.object(bridge, "effective_state", return_value="quiet"), mock.patch.object(bridge, "subject_cards", return_value=[]), \
+                mock.patch.object(bridge, "project_entries", return_value=[{"at": 1.0, "profile": "sales-lead", "message": "1"}]):
+            self.assertEqual([[s for s, _ in bridge.pages_due(noon(d))] for d in (19, 20)], [[], ["birch"]])
+
+
 class RecordSystemTests(unittest.TestCase):
     def test_any_systems_stage_field_is_found(self):
         stage = lambda *fields: bridge.record_stage({"fields": [{"label": l, "value": v} for l, v in fields]})
@@ -1347,7 +1600,8 @@ class AreaTests(SubjectTests):
         self.assertEqual(due, {"date": "2026-12-28", "text": "Send the quote by 2026-12-30", "checked": 5.0})
         self.assertEqual(self.dated(("Stage", "Intro"), ("Next Step Due", "January 4, 2027"))["due"]["date"], "2027-01-04")
         self.assertEqual(self.dated(("Follow-up Date", "2026-12-28T09:00:00Z"))["due"]["date"], "2026-12-28")
-        # Not a next date: none given, one that has gone by, one in a sentence, and a deal that's over.
+        # Not a next date: none given, one that has gone by, one in a sentence, and a deal the owner says is over.
+        bridge.change_area({"name": "Acme sales", "finished": ["Closed Lost"]})
         for fields in ([("Next Touch", "(empty)")], [("Last Contact", "2026-12-16"), ("Close Target", "2027-06-30")],
                        [("Next Step", "Call on 2026-12-28")], [("Status", "Closed Lost"), ("Next Touch", "2026-12-28")]):
             self.assertIsNone(self.dated(*fields)["due"], fields)
@@ -2188,7 +2442,7 @@ class NextStepTests(DecisionTests):
 
     def record(self, status="Contacted"):
         store = bridge.load_projects()
-        store["areas"]["sales"] = bridge.clean_area({"name": "Sales", "record": "CRM", "bots": ["family"]})
+        store["areas"]["sales"] = bridge.clean_area({"name": "Sales", "record": "CRM", "bots": ["family"], "finished": ["Closed Lost"]})
         bridge.write_json(bridge.PROJECTS, store)
         self.put(area="sales", sources=[{"kind": "notion", "title": "CRM", "url": "https://notion.so/x", "primary": True, "by": "family",
                                          "at": time.time(), "fields": [{"label": "Status", "value": status}]}])
@@ -2259,14 +2513,14 @@ class MorningTests(DecisionTests):
         name = self.project()
         self.keep(name)
         self.assertEqual(self.due(), ["acme seats"])
-        key = bridge.brief_key([], self.kept(name))
-        self.keep(name, brief={"key": key, "at": self.noon - 3600})
+        key, rules = bridge.brief_key([], self.kept(name)), bridge.area_rules({})
+        self.keep(name, brief={"key": key, "rules": rules, "at": self.noon - 3600})
         self.assertEqual(self.due(), [])
-        self.keep(name, brief={"key": "old", "at": self.noon - 3600})
+        self.keep(name, brief={"key": "old", "rules": rules, "at": self.noon - 3600})
         self.assertEqual(self.due(), [])  # new, but read an hour ago
-        self.keep(name, brief={"key": "old", "at": self.noon - 3 * 3600})
+        self.keep(name, brief={"key": "old", "rules": rules, "at": self.noon - 3 * 3600})
         self.assertEqual(self.due(), ["acme seats"])
-        self.keep(name, brief={"key": key, "at": self.noon - 86400})
+        self.keep(name, brief={"key": key, "rules": rules, "at": self.noon - 86400})
         self.assertEqual(self.due(), ["acme seats"])
 
     def test_quiet_and_archived_projects_rest(self):

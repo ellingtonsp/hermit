@@ -30,6 +30,8 @@ Projects → **New area**, or the **⚙︎** on an area's page to change one.
 | **Name** and **What it's about** | How bots and you refer to it. Bots read the description when deciding where a card belongs. |
 | **A project here is** | One line, such as "a deal with one customer". Bots use it to tell a project from a one-off. |
 | **Stages** | The order your pipeline runs in, separated by commas. They label and order the stage strip. With a source of truth, the stages come from it (see below). |
+| **Finished stages** | The stages that mean a project is over, such as *Shipped* or *Enrolled*. Pick from the area's stages and any others its records use. Until you pick, Hermit judges from the project's stage and what the area is about. Turn it on and pick none if no stage means that. |
+| **What's worth raising** | A few lines in your own words, up to 500 characters, such as "Once a release has shipped, only raise bugs people reported and follow-ups with a date." It comes before the usual advice on what to list. You can ask a bot to change it; the editor says which bot did, with **Undo**. |
 | **Source of truth** | Where this area's records are kept, by name, such as *Notion CRM*, *HubSpot* or *Jira*. Leave it empty if there isn't one. |
 | **Read by** | The bot that reads and changes those records. It needs a connection to that system (see below). Leave it on the area's first bot, or choose any bot. With no bot at all nothing is read, and the area's page says so. |
 | **Where it lives** | The apps this area's work happens in. Their links lead a project's Sources, and bots working on its projects are told to look there. |
@@ -42,6 +44,11 @@ Projects → **New area**, or the **⚙︎** on an area's page to change one.
 | **Quiet counts from** | With a source of truth: *Cards and dates* counts from the newest card or the next date, whichever is later, so nothing due is hidden. *Cards only* ignores the dates. |
 | **Sort projects by** | How its page lists projects: next date (with a source of truth), stage or recent activity. |
 | **Colour** and **Symbol** | How it looks on Projects and across its pages. |
+
+**When a project is finished**, its record's next date is hidden and archiving is offered. What's still owed, and a follow-up
+with its own date, still come up, unless your words under **What's worth raising** say otherwise. A project with a
+follow-up ahead isn't offered for archiving until that day. Changing either setting has the area's pages written again:
+by day for Focus and Active projects, and for a quiet one when you open it or something in it comes due.
 
 ## Projects
 
@@ -182,6 +189,8 @@ them.
 
 ## When something looks wrong
 
+- **An open item belongs to another project, or no longer matters**: hold it and choose **This is wrong**. If it keeps
+  happening, pick the area's **Finished stages** and say what you want under **What's worth raising**.
 - **A fact is wrong**: hold it and choose **This is wrong**. It's removed, the brief is rewritten, and the
   mistake is kept so it can be measured and fixed.
 - **The stage is wrong**: it's the record's, so check the record (tap the record card). If the record is right
