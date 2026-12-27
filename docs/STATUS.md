@@ -2,6 +2,21 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
+## App security and privacy pass (2026-12-27, unreleased, app only)
+
+- The Face ID lock covers sheets and full-screen pages on iPhone and iPad. Mac updates are checked against a
+  full signing requirement and Gatekeeper. Links in mini apps ask before opening. A Mac switch changed while the
+  Mac is out of reach is kept and sent later, and one the Mac refuses goes back and says why. Disconnect clears
+  saved chats, pictures, pins, groups and widgets. Removed bots stay removed. Pairing with profile keys replaces
+  a device key from another server. The share sheet sends once however often it's retried. Saved chats and the
+  pictures in memory have limits.
+- **iPhone simulator:** the lock, switches, share retry and mini app links. **iPad simulator:** the lock.
+- **Unit tests:** pairing, removal, Disconnect and switches against a stand-in server.
+- **On a Mac:** the updater's checks on real disk images refused a forged app, a tampered one and one with the
+  wrong ID, and passed a notarized copy. The Mac app builds.
+- **Not tested:** a real phone, a full Mac update, a retried share with a file, and the lock over sheets on the
+  Mac, where it's still an overlay.
+
 ## Web pictures that wait for a tap (2026-12-27, unreleased, app only)
 
 - A web picture whose address looks like it carries text shows "Tap to load picture from …" in a reply or on a

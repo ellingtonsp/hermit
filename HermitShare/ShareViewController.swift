@@ -69,6 +69,16 @@ private enum ProxySignIn {
 }
 
 private struct SignInNeeded: Error {}
+/// An earlier try, with other words, did reach the bot.
+private struct AlreadySent: Error {}
+
+/// What one share has sent so far, so trying again after a lost answer can't send it twice. Hermes takes a
+/// message with a key it has seen as the same one, but only if the words match too. A file uploaded again would
+/// get another path, and so other words, which is why the paths are kept.
+private final class ShareDelivery {
+    let key = UUID().uuidString
+    var paths: [Int: String] = [:]
+}
 
 /// The shared content, reduced to text plus files.
 final class ShareContent: ObservableObject {
@@ -194,6 +204,7 @@ struct ShareView: View {
     @State private var note = ""
     @State private var sending = false
     @State private var errorText: String?
+    @State private var delivery = ShareDelivery()
 
     private let avatars = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
 
@@ -267,6 +278,11 @@ struct ShareView: View {
                     errorText = "Your server's sign-in has run out. Open Hermit to sign in again, then share again."
                     sending = false
                 }
+            } catch is AlreadySent {
+                await MainActor.run {
+                    errorText = "\(bot.name) already got this, as it was before you changed it."
+                    sending = false
+                }
             } catch {
                 await MainActor.run {
                     errorText = ProxySignIn.inUse ? "Couldn't reach Hermes. Check your connection, then try again."
@@ -292,6 +308,9 @@ struct ShareView: View {
     private func checked(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await ServerTransport.session.data(for: request)
         if ProxySignIn.turnedAway(response, for: request) { throw SignInNeeded() }
+        // Hermes answers 409 for other things too, such as a busy session, so this looks for its own word for it.
+        if (response as? HTTPURLResponse)?.statusCode == 409,
+           data.range(of: Data("idempotency_key_conflict".utf8)) != nil { throw AlreadySent() }
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
             throw URLError(.badServerResponse)
         }
@@ -304,10 +323,16 @@ struct ShareView: View {
         if !content.files.isEmpty {
             parts.append("I attached the files below from my iPhone. Open them with your tools before you reply.")
         }
-        for file in content.files {
-            let name = file.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "file"
-            let data = try await checked(request("/app/uploads?name=\(name)", key: key, body: file.data))
-            let path = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["path"] as? String ?? ""
+        for (index, file) in content.files.enumerated() {
+            let path: String
+            if let uploaded = delivery.paths[index] {
+                path = uploaded
+            } else {
+                let name = file.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "file"
+                let data = try await checked(request("/app/uploads?name=\(name)", key: key, body: file.data))
+                path = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["path"] as? String ?? ""
+                delivery.paths[index] = path
+            }
             parts.append("[Attached: \(file.name) | \(path)]")
         }
         // The same invisible marker the app uses, so the bot gets the phone guidance.
@@ -317,7 +342,7 @@ struct ShareView: View {
         let prefix = viaBridge ? "/app/hermes/\(bot.profile)" : bot.profile == "default" ? "" : "/p/\(bot.profile)"
         var run = try request("\(prefix)/v1/runs", key: key,
                               body: JSONSerialization.data(withJSONObject: ["input": input, "session_id": bot.session]))
-        run.setValue(UUID().uuidString, forHTTPHeaderField: "Idempotency-Key")
+        run.setValue(delivery.key, forHTTPHeaderField: "Idempotency-Key")
         _ = try await checked(run)
     }
 }
