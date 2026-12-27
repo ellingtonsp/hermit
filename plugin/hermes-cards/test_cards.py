@@ -725,6 +725,18 @@ class ProjectToolTests(unittest.TestCase):
         self.assertEqual(found[1]["propose"]["into"], "Cedar")
         self.assertIn("error", json.loads(cards.handle_project({"action": "propose", "kind": "rename", "name": "X"})))
 
+    def test_a_bot_changes_whats_worth_raising_in_an_area_that_is_there(self):
+        saved = {"areas": {"trips": {"name": "Trips", "raising": "Only refunds.", "finished": ["Home"]}}}
+        with mock.patch.object(cards, "_read_state", return_value=saved), mock.patch.object(cards, "_write_json") as write, \
+                mock.patch.object(cards, "_integrations", return_value={"subjects": True}):
+            [area] = json.loads(cards.handle_project({"action": "list"}))["areas"]
+            self.assertEqual((area["what's worth raising"], area["finished stages"]), ("Only refunds.", ["Home"]))
+            for wrong in ({"area": "Sales", "text": "Hi"}, {"area": "Trips"}, {"area": "Trips", "text": "x" * 501}):
+                self.assertIn("error", json.loads(cards.handle_project({"action": "raising", **wrong})))
+            write.assert_not_called()
+            self.assertIn("saved", json.loads(cards.handle_project({"action": "raising", "area": "trips", "text": " Refunds and visas. "})))
+            self.assertEqual(write.call_args[0][1], {"area": "Trips", "raising": "Refunds and visas."})
+
     def test_list_shows_each_area_and_where_projects_sit(self):
         state = {"areas": {"sales": {"name": "Sales", "about": "Selling", "stages": ["Lead", "Won"],
                                             "apps": ["notion"], "project_is": "a CRM row"}},

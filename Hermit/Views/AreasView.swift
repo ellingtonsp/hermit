@@ -718,6 +718,8 @@ struct AreaEditor: View {
     @State private var about = ""
     @State private var projectIs = ""
     @State private var stages = ""
+    @State private var finished = FinishedStages()
+    @State private var raising = ""
     @State private var apps: Set<String> = []
     @State private var bots: Set<String> = []
     @State private var botsAdd = false
@@ -753,6 +755,40 @@ struct AreaEditor: View {
                     HStack(spacing: 2) {
                         Text("Stages, such as Lead, Demo, Proposal, Won.")
                         HelpButton(topic: Help.stages).padding(.vertical, -6)
+                    }
+                }
+                if keepsRaising {
+                    Section {
+                        Toggle("Pick the stages that mean it's over", isOn: $finished.chosen)
+                        if finished.chosen {
+                            ForEach(offeredStages, id: \.self) { stage in
+                                Toggle(stage, isOn: Binding(get: { finished.has(stage) }, set: { finished.set(stage, $0) }))
+                                    .padding(.leading, 16)
+                            }
+                        }
+                    } header: {
+                        HelpHeader(text: "Finished stages", help: Help.finishedStages)
+                    } footer: {
+                        Text(finishedNote)
+                    }
+                    Section {
+                        TextField("Such as: Once a trip is over, only raise refunds and receipts.", text: $raising, axis: .vertical)
+                            .lineLimit(3...8)
+                            .onChange(of: raising) { if raising.count > Self.raisingLimit { raising = String(raising.prefix(Self.raisingLimit)) } }
+                        if let change = area?.raising_by, raising == area?.raising {
+                            HStack {
+                                Text("Changed by \(botName(change.bot)) on \(Date(timeIntervalSince1970: change.at).formatted(.dateTime.month().day()))")
+                                    .font(.footnote).foregroundStyle(Theme.secondary)
+                                Spacer()
+                                Button("Undo") { raising = change.was ?? "" }.font(.footnote).buttonStyle(.borderless)
+                                    .accessibilityHint("Puts back your earlier words. Save to keep them.")
+                            }
+                        }
+                    } header: {
+                        HelpHeader(text: "What's worth raising", help: Help.raising)
+                    } footer: {
+                        Text("In your own words, or ask a bot to change them. They guide what's listed as open and prepared for you. Nothing is sent or changed without your OK."
+                             + (raising.count > Self.raisingLimit - 100 ? " \(raising.count) of \(Self.raisingLimit) characters." : ""))
                     }
                 }
                 Section {
@@ -870,6 +906,8 @@ struct AreaEditor: View {
             about = area.about ?? ""
             projectIs = area.project_is ?? ""
             stages = (area.stages ?? []).joined(separator: ", ")
+            finished = FinishedStages(area.finished)
+            raising = area.raising ?? ""
             apps = Set(area.apps ?? [])
             bots = Set(area.bots ?? [])
             botsAdd = area.bots_add == true
@@ -892,14 +930,32 @@ struct AreaEditor: View {
     /// Whether the Mac's bridge knows these settings. A new area has nothing to go by, so its page offers them after.
     private var known: Bool { area?.sort != nil }
 
+    /// Whether the Mac's bridge keeps finished stages and what's worth raising.
+    private var keepsRaising: Bool { area?.raising != nil }
+    private static let raisingLimit = 500
+
+    private var stageList: [String] {
+        stages.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    private var offeredStages: [String] { finished.offered(stages: stageList, others: area?.other_stages ?? []) }
+
+    private var finishedNote: String {
+        if !finished.chosen { return "Not chosen yet, so it's judged from each project's stage and what this area is about." }
+        if offeredStages.isEmpty { return "There are no stages to pick from yet. Add some above." }
+        if finished.picked.isEmpty { return "None picked, so no stage means a project is over." }
+        return "At one of these, a project's next date is hidden and you're offered to archive it. A follow-up with its own date still comes up."
+    }
+
     private func binding(_ value: String, in set: Binding<Set<String>>) -> Binding<Bool> {
         Binding(get: { set.wrappedValue.contains(value) },
                 set: { on in if on { set.wrappedValue.insert(value) } else { set.wrappedValue.remove(value) } })
     }
 
+    private func botName(_ profile: String) -> String { store.bots.first { $0.profile == profile }?.name ?? profile }
+
     /// Which of the area's bots have a connector, or which bots do when none of its bots has it.
     private func reach(_ connector: ProjectList.Connector) -> String {
-        let names = { (profiles: [String]) in profiles.map { p in store.bots.first { $0.profile == p }?.name ?? p } }
+        let names = { (profiles: [String]) in profiles.map(botName) }
         let mine = connector.bots.filter { bots.contains($0) }
         if bots.isEmpty || !mine.isEmpty {
             let shown = names(bots.isEmpty ? connector.bots : mine)
@@ -911,8 +967,6 @@ struct AreaEditor: View {
     private func save() {
         guard let api = store.bridgeAPI else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stageList: [String] = stages.split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let appList: [String] = (SubjectPage.apps.map(\.kind) + connectors.map(\.kind)).filter { apps.contains($0) }
             + apps.filter { $0.hasPrefix("mcp:") && !connectors.map(\.kind).contains($0) }.sorted()
         let botList: [String] = Array(bots).sorted()
@@ -932,6 +986,11 @@ struct AreaEditor: View {
         if !quietBy.isEmpty, quietBy != area?.quiet_by { fields["quiet_by"] = quietBy }
         if !sort.isEmpty, sort != area?.sort { fields["sort"] = sort }
         if nextUp != (area?.next_up != false) { fields["next_up"] = nextUp }
+        if keepsRaising {
+            // Only what was changed, so another device's choice isn't written over.
+            if finished.saved != area?.finished { fields["finished"] = finished.saved.map { $0 as any Sendable } ?? NSNull() }
+            if raising != area?.raising { fields["raising"] = raising }
+        }
         fields["symbol"] = symbol
         fields["color"] = color
         if let area, area.name != trimmed { fields["rename"] = trimmed }

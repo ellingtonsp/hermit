@@ -584,6 +584,14 @@ struct Area: Decodable, Sendable, Hashable, Identifiable {
     var project_is: String?
     var apps: [String]?
     var stages: [String]?
+    /// The stages that mean a project is over. Nil until chosen, and empty for none of them.
+    var finished: [String]?
+    /// Stages its projects are at that aren't in `stages`, to choose from too.
+    var other_stages: [String]?
+    /// What's worth raising, in your own words. Nil from an older bridge, which keeps neither this nor `finished`.
+    var raising: String?
+    /// The bot that last changed `raising`, and your own words before that. Nil once you've written it yourself.
+    var raising_by: Change?
     var bots: [String]?
     var quiet_days: Int?
     /// "record" also counts the next date in its source of truth, "cards" only new cards. Nil from an older bridge,
@@ -610,6 +618,12 @@ struct Area: Decodable, Sendable, Hashable, Identifiable {
 
     var id: String { slug }
 
+    struct Change: Decodable, Sendable, Hashable {
+        let bot: String
+        let at: Double
+        var was: String?
+    }
+
     struct Pulse: Decodable, Sendable, Hashable {
         let line: String?
         let waiting: Int?
@@ -619,6 +633,39 @@ struct Area: Decodable, Sendable, Hashable, Identifiable {
 
     /// Nothing in it yet: listed last on Projects, dimmed.
     var isEmpty: Bool { (projects ?? 0) == 0 && (pulse?.items ?? 0) == 0 }
+}
+
+/// Which of an area's stages mean a project is over, while its owner chooses.
+struct FinishedStages: Equatable {
+    /// Whether the owner has chosen. None picked is a choice too.
+    var chosen = false
+    private(set) var picked: [String] = []
+
+    init(_ saved: [String]? = nil) {
+        chosen = saved != nil
+        picked = saved ?? []
+    }
+
+    /// Nil until chosen.
+    var saved: [String]? { chosen ? picked : nil }
+
+    /// What to pick from: the area's stages, then others its projects are at, then picked ones that are neither.
+    func offered(stages: [String], others: [String]) -> [String] {
+        var seen: Set<String> = []
+        return (stages + others + picked).filter { !$0.isEmpty && seen.insert(Self.key($0)).inserted }
+    }
+
+    func has(_ stage: String) -> Bool { picked.contains { Self.key($0) == Self.key(stage) } }
+
+    mutating func set(_ stage: String, _ on: Bool) {
+        picked.removeAll { Self.key($0) == Self.key(stage) }
+        if on { picked.append(stage) }
+    }
+
+    /// As the bridge compares them: whatever the capitals, by the 24 characters it keeps.
+    private static func key(_ stage: String) -> String {
+        String(stage.prefix(24)).trimmingCharacters(in: .whitespaces).lowercased()
+    }
 }
 
 /// A bot's proposal, or a subject bots keep naming: a new area or project, a merge, an archive or a move.

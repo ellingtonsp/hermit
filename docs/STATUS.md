@@ -2,6 +2,21 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
+## Finished stages and what's worth raising (2026-12-27, bridge 0.75.43, unpublished)
+
+- An area's owner picks the stages that mean a project is over and says what's worth raising, and a bot can change those
+  words when asked. The brief weighs each action against the project's stage and whether it's this project's. It reads
+  every attached source but the record, and keeps a note about a day ahead until it passes.
+- **Old and new prompt on Sonnet, 14 made-up projects, five tries each:** right in 53 of 70 before and 69 of 70 after.
+  Wrong actions went from 14 to none and missed ones from 5 to 1. The miss: on a won deal, a setup guide promised to
+  somebody the project hadn't named was left out once in five. The wording was adjusted twice on these projects, so
+  expect somewhat less on real ones.
+- **iPhone simulator, on a scratch bridge:** the Edit area screen in light, dark and large text; saving both settings and
+  undoing a bot's change; and the new app saving to the bridge before this one, which shows neither setting.
+- **Unit tests:** stages in other languages, not chosen against none, old apps, rewriting after a change, dated notes and
+  follow-ups, and a bot's change.
+- **Not tested:** real projects, a real bot changing the words, a small model, iPad, the Mac app and a real phone.
+
 ## First screen, first few minutes and Get more from Hermit (2026-12-27, unreleased, app only)
 
 - The first screen says what Hermit is for and asks one thing: have Hermes, or new here. Setup for someone new is

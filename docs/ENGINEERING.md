@@ -558,6 +558,32 @@ Why things are built the way they are, and the traps already hit. Check here bef
   date moved later. `write_brief` prepares even when the brief stays as it is, and `pages_due` wakes a project that
   went quiet by itself when something in it comes due; without those, nothing would notice the day. Changing what
   briefs are asked for means raising `BRIEF_ASKS`, or kept ones go on without it for three days.
+- **Finished stages and what's worth raising (bridge 0.75.43).** A lost deal's brief once took a meeting from a shared note
+  about another deal and had a bot prepare it. The fix is in the prompt and the owner's settings: `prepare_actions` still
+  follows the brief and has no rule by stage. `BRIEF_INSTRUCTIONS` asks whether an action still makes sense at this stage
+  and belongs to this project, and the brief gets the area's `about`, `project_is`, `finished` and `raising`.
+- An English list of finished stages used to decide this, so "Shipped" or "Enrolled" never counted. `finished` is None
+  until the owner chooses and an empty list for none of them. While it's None the brief answers `finished`, kept with
+  the stage it was `judged` from, so it lapses when the stage changes. `project_finished` is the one place that decides.
+  `project_due` hides a finished project's date; `next_date` is the same date unhidden, for `item_due`, so an item is
+  still held until its day. A day the owner gave a project themselves is hidden only by stages they chose.
+- `connector_notes` reads every attached source but the record. It once left out every `primary` one, and a dated
+  follow-up task is often primary. A note naming a day ahead stays past four weeks, until that day is over
+  (`date_ahead`), and is first in line for the eight places. A date without a year is the nearest to when the note was
+  attached, not to today, or an old one would come round again.
+- `area_rules` hashes what the prompt takes from the area with `BRIEF_ASKS`. It's in `brief_basis`, and `start_brief` and
+  `pages_due` compare it too: `still_true` alone only counts once something else has asked for a refresh. A changed area
+  doesn't wait the two hours between reads. Quiet projects wait until opened or due, so a change doesn't have bots
+  preparing work on projects put aside.
+- Bots change `raising` through `hermit_project` (`set_raising`), at once. The tool says only when the owner asks, but a bot
+  misled by an email could still do it, so the change is kept with the bot's name and the owner's own words before
+  it (`raising_by`) for Undo. The worst it can do is change what's listed: the words reach only the brief's prompt, and
+  `PREPARE_ASK` says nothing goes out until a card is tapped, whatever an item says.
+- An app knows the bridge has these by `raising` being there at all, since a null `finished` looks the same as none. It
+  sends only what changed, and `change_area` leaves alone what an older app doesn't send.
+- `scripts/brief-eval.py` compares prompts on made-up projects. Telling it to leave out anything a note doesn't tie to the
+  project fixed the lost deal and dropped real work on live ones, so that applies only once a project is over. Try
+  both kinds after any change.
 - `readable_mail`: the full email cut at the quoted thread (an "On … wrote:" line, often wrapped onto two lines,
   or an Outlook header) and its ~72-character wrapped lines joined into paragraphs; applied when served, so kept
   notes are fixed too. A helper whose run fails because Hermes is restarting (`SOLO_RESTARTING`, as during a
