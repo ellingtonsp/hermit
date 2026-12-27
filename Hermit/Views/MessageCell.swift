@@ -12,6 +12,9 @@ final class MessageCell: UICollectionViewCell, UIContextMenuInteractionDelegate,
         let select: (String) -> Void
         let changePending: (String, BusySend) -> Void
         let removePending: (String) -> Void
+        /// Whether a waiting message is one that failed to send, and how to send it again.
+        let isNotSent: (String) -> Bool
+        let sendAgain: () -> Void
         let canSteer: Bool
         let edit: (String) -> Void
         let read: (String) -> Void
@@ -259,6 +262,15 @@ final class MessageCell: UICollectionViewCell, UIContextMenuInteractionDelegate,
         let text = text, replyText = replyText, isUser = isUser, id = lineID
         // A bot's words without its picture tags, which are no use copied or read out.
         let words = isUser ? text : replyText
+        if isPending, actions.isNotSent(id) {
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+                UIMenu(title: "Not sent", children: [
+                    UIAction(title: "Send Again", image: UIImage(systemName: "arrow.clockwise")) { _ in actions.sendAgain() },
+                    UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in Self.copyText(text) },
+                    UIAction(title: "Remove", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in actions.removePending(id) },
+                ])
+            }
+        }
         if isPending {
             return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
                 var items: [UIMenuElement] = []

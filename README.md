@@ -61,7 +61,7 @@ xcodebuild -project Hermit.xcodeproj -scheme Hermit -destination 'platform=macOS
 
 **Mac updates:** the Mac app checks `mac.json` on the public `hermit-bridge` repo, so it finds updates with
 no pairing and from any Mac. **Update** downloads the disk image, checks it against the published
-fingerprint and the developer's signature, waits for Hermit to quit, swaps the new copy in and opens it. If
+fingerprint, the developer's signature and Apple's notarization, waits for Hermit to quit, swaps the new copy in and opens it. If
 the copy can't be replaced where it is, the disk image opens for you to drag Hermit across.
 
 ### Inbox
@@ -135,7 +135,8 @@ history carries across surfaces. An open chat also picks up new messages from ot
   wide as the screen and scrolls. A bot
   sends a picture by writing `MEDIA:` and the file's path, by naming an image file, or with a markdown image
   (`![chart](https://…)`). Pictures from the Mac come from the bot's own folder, like file links, and one
-  from anywhere else shows as a line with its name. **Settings → Features → Images in chat** turns it off,
+  from anywhere else shows as a line with its name. A web picture whose address looks like it carries text,
+  such as a long string after the `?`, waits for a tap, which also allows that site from then on. **Settings → Features → Images in chat** turns it off,
   and the text reads as the bot wrote it. Video isn't shown yet.
 - **Tables:** markdown tables render as tables, and scroll sideways when wide.
 - **Code:** code blocks wrap long lines, with wrapped parts indented, and copy with the button in their corner.
@@ -559,7 +560,8 @@ dictation on the Mac), Chat, Appearance, and Notifications and privacy (with Liv
 **Settings → Integrations** is access to apps and your Mac, in two groups. On this iPhone: Calendar,
 Meeting invitations, Reminders, Health, Places and Write messages. On your Mac: Files, Read messages,
 Notes, Terminal, Remote desktop and the bot browser. Every integration gets a control, and each is
-enforced where the work happens.
+enforced where the work happens. If the Mac can't be reached when you change one of its switches, the row says
+so and Hermit sends the change when it can. If the Mac won't turn one on, the row says why.
 
 **Watching**, under Settings → Features, is what Hermit may keep an eye on without being asked, so it
 can tell you about something before you ask. Everything is off until you turn it on, and your Mac refuses
@@ -568,9 +570,9 @@ to read anything that's off. There's a switch for each source: from this iPhone,
 Notes. Each bot's connectors, such as Notion or Gmail, get a switch too, listed under the bot they belong
 to, which is the bot that would watch them, so a sign-in never moves. Under each switch is what reads it
 today: Tidings reads Calendar and Reminders through these same switches, and the rest say "Nothing uses
-this yet" until something does. Only a device paired with its own key can turn something on, so a bot,
-which holds only its own profile's key, can't widen what Hermit reads. Turning something off works from
-any key.
+this yet" until something does. Only a device allowed the computer, in Settings → Devices, can turn something
+on, so a bot, which holds only its own profile's key, can't widen what Hermit reads. Turning something off
+works from any key.
 
 **Health and Places** come from the iPhone. Turn each on under Integrations first (Health asks which types
 Hermit may read, Places asks for location Always), save places under **Saved places**, then turn them on in
@@ -676,7 +678,13 @@ device until someone chooses to send them.
 - **Devices:** **Settings → Connection → Devices** lists the devices that hold a key of their own, and
   removes one by itself, which is what to do if a phone is lost. A device paired by code gets its own key,
   one paired earlier can be given one there, and **Only these devices** makes the server refuse the keys
-  every device used to share.
+  every device used to share. The others are told when a new device gets a key.
+  **Disconnect** also removes saved chats, pinned cards and what the widgets show.
+- **The computer, device by device:** the **Computer** switch beside each device there allows it the Mac's
+  screen, the bot browser, saved logins, and turning on what Hermit watches. The first device is chosen on the
+  Mac itself: run `hermes hermit setup --computer` in a terminal there and pick it from the list. After that, a
+  device that's allowed can allow another. One allowed the terminal has it already. Each still has its own
+  switch under Integrations, and only an allowed device can turn those on, or the Terminal's.
 - **Text size:** Small, Default, Large or Largest, for every screen in the app and not only messages.
 - **Bot icon border:** None, Round or Square (with rounded corners) puts each bot's face on a tile of its own
   color, everywhere a face shows. A photo fills the whole tile instead. Choosing one ("Use a photo" under
@@ -1072,18 +1080,19 @@ A mini app can have a small server of its own, for live data, credentials and ac
 `server` to `hermit_mini_app`, with a `command` (`python3` or `node`, run in the app's folder) and the names of
 the `secrets` it needs. Then:
 
-- **Nothing runs until the owner allows it** in the app, and they're asked again if the command or the secrets
-  change. The app shows what runs, which secrets it gets, and its log, and can stop it.
+- **Nothing runs until the owner allows it** in the app, and they're asked again if the command, the secrets or
+  the program's own files change. Its data files can change freely. The app shows what runs, which secrets it gets, and its log, and can stop it.
 - **The Mac runs it**, on loopback only, restarts it if it stops, and rests it if it keeps failing. The page
   reaches it at `api/...` under its own address, so there's no public address or tunnel.
 - **Secrets come from the owner's own Hermes setup**: the bot's secrets manager (1Password, Bitwarden) first,
   then its `.env`. A missing one can be typed into the app, which saves it to that `.env`. The server gets
   only the names it asked for, and never Hermes's own keys or a model provider's.
-- **It's fenced in on a Mac.** The server runs in macOS's sandbox: it can read and write its own folder, use
-  the internet and talk to the bridge, but can't read the owner's files, Hermes's folder (where every bot's keys
-  live) or reach other programs on the Mac. The bot can still edit the program after it's allowed, so allowing
-  a server means trusting that bot with those secrets.
-- **The OK is for what was on screen.** The app sends back a mark of the command and secrets it showed, and the
+- **It's fenced in on a Mac.** The server runs in macOS's sandbox: it can read and write its own folder and a
+  temporary folder of its own, use the internet and talk to the bridge, but can't read the owner's files or
+  Hermes's folder (where every bot's keys live), or reach other programs on the Mac, Docker and background jobs
+  among them. The app doesn't show the program itself, so allowing a server means trusting that bot with those
+  secrets.
+- **The OK is for what was on screen.** The app sends back a mark of the command, secrets and code it showed, and the
   Mac refuses if they changed in the meantime. A secret typed into the app can't replace one that's already saved.
 - **It can feed the status bar** by POSTing to `HERMIT_STATUS_URL` with `HERMIT_STATUS_TOKEN`.
 
@@ -1116,6 +1125,7 @@ any css, js, images or json it needs, and the button appears.
   anything anywhere else. For live numbers, have the bot write a `data.json` beside the page and fetch it.
 - **`window.hermit`** gives the page `close()`, `send(text)` to send a message to the bot as you,
   `openLink(url)` for an https link, `haptic()`, and `colorScheme`.
+  Any link that leaves the page asks you before it opens.
 - **Colours** arrive as CSS variables that follow light and dark: `--hermit-bg`, `--hermit-surface`,
   `--hermit-text`, `--hermit-secondary`, `--hermit-accent` and `--hermit-separator`. The page gets a
   `hermit:theme` event when they change.
@@ -1201,6 +1211,7 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `ANY /hermes/<profile>/...` | A device key, or that profile's key | Passed to that profile's own API with its real key put in |
 | `GET /access/devices` | Any key | The devices that hold a key of their own, and whether only those are accepted |
 | `POST /access/enroll`, `/access/revoke`, `/access/settings` | Any key | Give a device its own key, take one away, or stop accepting profile keys |
+| `POST /access/terminal`, `/access/computer` | A device key already allowed it | Allow another device the terminal, or the screen, bot browser, saved logins and Watching |
 | `GET /updates/bridge`, `POST /updates/bridge` | Any key | The installed and published plugin versions, and start an update |
 | `GET /updates/mac`, `/updates/mac/download` | Any key | A Mac build hosted on this Mac, from an older setup. The app reads `mac.json` on `hermit-bridge` first |
 | `GET /bots/<profile>/files`, `GET` and `POST /bots/<profile>/file` | That profile's key | A bot's soul, memory and skills: the list, one file, and saving one |
@@ -1252,7 +1263,7 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `GET /projects`, `POST /projects` | Any key | Every project with its counts; shape one by name: `state` (focus, active, quiet, archived), `order`, `rename`, `merge_into`, `forget`. `finder` (`on`, `bots`, `look`) sets whose chats are read to find projects. `new_project` (`text`, `area`, `anyway`) makes one from a brief and answers `made`, or `match` for one that exists. Empty or refused while Projects is off |
 | `GET /subject?name=` | Any key | Everything about one subject: cards naming it in any bot's chats, whether each still waits, and Tidings cards. Empty while Subjects is off |
 | `POST /presence` | Any key | Say a chat is on screen, so its pushes are skipped |
-| `POST /integrations` | Any key | Save which Mac integrations bots may use |
+| `POST /integrations` | Any key | Save which Mac integrations bots may use. Turning on Terminal, Computer screen, Bot browser or Saved logins takes a device allowed them |
 | `GET /links` | Any key | Rules that turn identifiers into links |
 | `POST /live/register` | That profile's key | Register a Live Activity's push token |
 | `POST /inbox/state` | Any key | Unread counts, working status and what needs you, for a list of chats |
@@ -1319,6 +1330,9 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   every device ever paired. The bridge keeps only its hash, passes that device's requests on to Hermes with
   the real key, and can take one device's key away without touching the rest. Once every device has one,
   profile keys can be refused at the bridge altogether.
+- **A device key isn't enough for the computer.** The terminal, the screen, the bot browser, saved logins, their
+  switches, and turning on what Hermit watches take a device that's been allowed, since a pairing code or a
+  bot's key is all it takes to get a device key. The first is allowed on the Mac, by someone typing there.
 - **Wrong keys:** twenty from one address in five minutes shut that address out for ten, right key or not.
   The address is the one the proxy in front of the bridge reports.
 - **Pairing codes:** the short code holds no keys. It's stored hashed, works once, expires in 10 minutes
@@ -1345,7 +1359,8 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   the bridge never holds it.
 - **On-device:** status lines use Apple's on-device model. Speech recognition stays on-device when the
   phone supports it.
-- **Face ID:** the optional lock also hides chats in the app switcher.
+- **Face ID:** the optional lock hides chats in the app switcher, and on iPhone and iPad covers every screen,
+  sheets included.
 - **This repo:** never commit `.env` files, `.p8` keys or pairing codes. `.gitignore` covers `.env` and
   `.p8`.
 

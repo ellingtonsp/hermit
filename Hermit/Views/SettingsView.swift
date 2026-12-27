@@ -175,6 +175,8 @@ struct SettingsView: View {
                     store.disconnect()
                     dismiss()
                 }
+            } message: {
+                Text("Saved chats, pinned cards and what the widgets show are removed too.")
             }
             .sheet(isPresented: $showPairing) { PairView().environment(store) }
             .sheet(isPresented: $showQuickStart) { QuickStartView() }
@@ -242,6 +244,8 @@ struct ToggleRow: View {
     let title: String
     let subtitle: String?
     @Binding var isOn: Bool
+    /// The Mac's name for a switch it holds, so the row can say when the Mac refused it or hasn't got it.
+    var held: String?
 
     var body: some View {
         Toggle(isOn: $isOn) {
@@ -250,11 +254,24 @@ struct ToggleRow: View {
                 if let subtitle {
                     Text(subtitle).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
                 }
+                if let held { SwitchNote(name: held) }
             }
         }
         .tint(.green)
         .padding(.horizontal, 18)
         .padding(.vertical, 11)
+    }
+}
+
+/// Under a switch the Mac holds, when the Mac refused the change or hasn't got it yet.
+struct SwitchNote: View {
+    let name: String
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        if let note = store.switchNote(name) {
+            Text(note).font(.system(size: scaled(14))).foregroundStyle(Theme.danger)
+        }
     }
 }
 
@@ -541,14 +558,14 @@ struct IntegrationsView: View {
         // Messages and Notes are Apple's, so a Linux server has neither to offer.
         if Host.isMac {
             CardDivider()
-            ToggleRow(title: "Read messages", subtitle: "Bots can read and send your texts on the \(Host.name)", isOn: $messagesRead)
+            ToggleRow(title: "Read messages", subtitle: "Bots can read and send your texts on the \(Host.name)", isOn: $messagesRead, held: "messagesRead")
             CardDivider()
-            ToggleRow(title: "Notes", subtitle: "Bots can read and write your notes on the \(Host.name)", isOn: $notes)
+            ToggleRow(title: "Notes", subtitle: "Bots can read and write your notes on the \(Host.name)", isOn: $notes, held: "notes")
         }
         if store.hasDeviceKey {
             CardDivider()
             ToggleRow(title: "Terminal", subtitle: "Open a shell, or connect to servers over SSH and Mosh, through your \(Host.name)",
-                      isOn: $terminal)
+                      isOn: $terminal, held: "terminal")
             if terminal {
                 CardDivider()
                 ToggleRow(title: "Ask for Face ID", subtitle: "Before the terminal opens, each time Hermit comes back to the front",
@@ -563,7 +580,7 @@ struct IntegrationsView: View {
         if Host.isMac {
             CardDivider()
             ToggleRow(title: "Computer screen", subtitle: "Preview: watch and use the \(Host.name)'s own screen from here",
-                      isOn: $macScreen)
+                      isOn: $macScreen, held: "macScreen")
             if macScreen {
                 CardDivider()
                 NavigationLink { MacScreenSettingsView() } label: {
@@ -575,7 +592,7 @@ struct IntegrationsView: View {
         do {
             CardDivider()
             ToggleRow(title: "Bot browser", subtitle: "Preview: one browser your bots share, in the \(Host.name)'s sandbox, that you can step into",
-                      isOn: $botBrowser)
+                      isOn: $botBrowser, held: "botBrowser")
             if botBrowser {
                 CardDivider()
                 NavigationLink { BotBrowserView() } label: {
@@ -590,7 +607,7 @@ struct IntegrationsView: View {
                           isOn: $browserShare)
                 CardDivider()
                 ToggleRow(title: "Saved logins", subtitle: "Sign in there from the password manager Hermes uses, picked by name",
-                          isOn: $browserLogins)
+                          isOn: $browserLogins, held: "browserLogins")
                 if browserLogins {
                     CardDivider()
                     NavigationLink { VaultStatusView() } label: {

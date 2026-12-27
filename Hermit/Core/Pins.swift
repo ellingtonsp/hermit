@@ -74,6 +74,9 @@ enum Pins {
         save(PinnedCard.load().filter { $0.id != id })
     }
 
+    /// Every pinned copy, for a device that has disconnected. The widgets go back to asking for a card.
+    static func clear() { save([]) }
+
     /// The pinned copies as they should be after this chat's cards: each takes the newest card it's known by.
     /// Nil when nothing changes.
     nonisolated static func updated(_ pinned: [PinnedCard], profile: String, cards: [RichCard], now: Date = .now) -> [PinnedCard]? {

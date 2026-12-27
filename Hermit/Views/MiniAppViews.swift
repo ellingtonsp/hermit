@@ -131,7 +131,6 @@ struct MiniAppSheet: View {
                         // its server put there. So the owner sees the message or the site before either happens.
                         case .send(let text): asking = .send(text)
                         case .open(let url): asking = .open(url)
-                        case .link(let url): openURL(url)
                         case .haptic: Haptics.tap()
                         case .status(let values):
                             // The owner can switch mini apps off for the bar, and then the Mac refuses this.
@@ -239,8 +238,6 @@ enum MiniAppMessage: Equatable {
     case close
     case send(String)
     case open(URL)
-    /// A link the owner tapped in the page, as opposed to one the page's script asked to open.
-    case link(URL)
     case haptic
     /// Values for the bot's status bar, by name. An empty value removes that name.
     case status([String: String])
@@ -392,7 +389,7 @@ private struct MiniAppWeb: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url else { return .cancel }
             if MiniAppWeb.stays(url, inside: home) { return .allow }
-            if action.navigationType == .linkActivated, url.scheme == "https" { handle(.link(url)) }
+            if let asked = MiniAppRules.leaving(url, type: action.navigationType) { handle(asked) }
             // The server's proxy sending the app off to its sign-in: the session ran out, so ask for it again.
             if action.navigationType == .other, action.targetFrame?.isMainFrame == true,
                url.host()?.lowercased() != address.host()?.lowercased() || url.path.contains("/oauth2/") {
@@ -411,6 +408,12 @@ private struct MiniAppWeb: UIViewRepresentable {
 enum MiniAppRules {
     /// Exposed for tests: whether the web view may load this address for an app opened from `home`.
     static func stays(_ url: URL, inside home: String) -> Bool { MiniAppWeb.stays(url, inside: home) }
+
+    /// What a link out of the page does. It's asked about like any other address: a page's script can press its
+    /// own links, and WebKit reports that just as it does a tap.
+    static func leaving(_ url: URL, type: WKNavigationType) -> MiniAppMessage? {
+        type == .linkActivated && url.scheme == "https" ? .open(url) : nil
+    }
 
     /// Exposed for tests: the script that gives a page its colours.
     static func theme(isDark: Bool) -> String { MiniAppWeb.bridge(isDark: isDark) }

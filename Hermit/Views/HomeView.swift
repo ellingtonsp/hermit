@@ -1114,9 +1114,7 @@ struct HomeView: View {
     private func finishOpening(_ chat: ChatModel, message: String?, draft: String?) {
         // Replaced even with nothing: a jump whose message never loaded would scroll a later chat.
         store.pendingJump = message.map { .init(profile: chat.bot.profile, message: $0) }
-        if let draft {
-            if chat.isOpen { chat.failedDraft = draft } else { store.pendingDraft = draft }
-        }
+        if let draft { chat.composer.giveBack(draft) }
         closeEverything()
         show(chat.bot)
     }

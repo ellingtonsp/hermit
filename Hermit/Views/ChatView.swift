@@ -8,16 +8,11 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.besideList) private var besideList
-    @State private var draft = ""
     @State private var viewingFile: LinkedFile?
     @State private var showContext = false
     @State private var launching: MiniAppLaunch?
     @State private var showChatModel = false
     @State private var showBar = false
-    /// The saved ID of your last message, while you're rewriting it.
-    @State private var replacing: Int?
-    /// The message you swiped to reply to, quoted above the composer until you send.
-    @State private var replyingTo: String?
     /// A waiting card the chat can't show, because compacting hid its row or it's far back: shown whole in a sheet.
     @State private var hiddenCard: HiddenCard?
     @State private var voice = VoiceSession()
@@ -51,11 +46,11 @@ struct ChatView: View {
     @State private var showHistory = false
     /// The session pills under the status bar, set per chat from the menu.
     @State private var showSessions = false
-    /// True from opening a search result until it's scrolled to, so opening the chat doesn't jump to the end.
-    @State private var openingSearchHit = false
+    /// True from opening a search result or a waiting card until it's scrolled to, so opening the chat doesn't
+    /// jump to the end.
+    @State private var openingAtMessage = false
     /// The header and the rows under it, which the chat starts below. 52 is the header alone.
     @State private var barsHeight: CGFloat = 52
-    @State private var attachments: [PendingAttachment] = []
     @State private var photos: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showCamera = false
@@ -67,6 +62,24 @@ struct ChatView: View {
     /// A card's field has the keyboard. The composer steps aside, since it rode up on the keyboard and
     /// covered the card's Send, with Dictate over it.
     @State private var cardEditing = false
+
+    // What's in the box belongs to the session, so leaving the chat keeps it.
+    private var draft: String {
+        get { chat.composer.draft }
+        nonmutating set { chat.composer.draft = newValue }
+    }
+    private var attachments: [PendingAttachment] {
+        get { chat.composer.attachments }
+        nonmutating set { chat.composer.attachments = newValue }
+    }
+    private var replyingTo: String? {
+        get { chat.composer.replyingTo }
+        nonmutating set { chat.composer.replyingTo = newValue }
+    }
+    private var replacing: Int? {
+        get { chat.composer.replacing }
+        nonmutating set { chat.composer.replacing = newValue }
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -132,9 +145,9 @@ struct ChatView: View {
             takePendingDictation()
             // Rows are measured as they appear, so settle on the true end once they have been. Not when opened
             // from search, which scrolls to the message instead; settling here pulled it back to the end.
-            if !openingSearchHit { scroller.scrollToBottom() }
+            if !openingAtMessage { scroller.scrollToBottom() }
             try? await Task.sleep(for: .milliseconds(250))
-            if !openingSearchHit { scroller.scrollToBottom() }
+            if !openingAtMessage { scroller.scrollToBottom() }
             await chat.refreshControls()
             #if DEBUG
             if let text = ProcessInfo.processInfo.environment["HERMES_AUTOSEND"] { chat.send(text) }
@@ -149,12 +162,17 @@ struct ChatView: View {
                 launching = MiniAppLaunch(app: app)
             }
             #endif
-            // Often while something is happening, so a status never sits stale. Slower once it's been quiet.
+        }
+        // Often while something is happening, so a status never sits stale. Slower once it's been quiet.
+        // Started over when the app becomes active, not checked inside: a task keeps the `scenePhase` it began
+        // with, so a chat opened as the app launched would never ask at all.
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
             var quiet = 0
             while !Task.isCancelled {
                 let busy = chat.isRunning || chat.awayActivity != nil || chat.pendingControl != nil
                 try? await Task.sleep(for: .seconds(busy || quiet < 15 ? 2 : 5))
-                guard scenePhase == .active else { continue }
+                guard !Task.isCancelled else { return }
                 let before = chat.lines.last?.id
                 // Beside the list, the list already asks every three seconds, so asking here too doubled it.
                 if !besideList { await store.refreshInbox() }
@@ -163,13 +181,15 @@ struct ChatView: View {
             }
         }
         // While the chat is on screen, it tells the Mac every 30 seconds. Leaving or locking stops it at once.
-        .task(id: scenePhase == .active) {
+        // Another session opened here stops the old one too, or its notifications stayed quiet.
+        .task(id: scenePhase == .active ? chat.bot.sessionId : nil) {
             guard scenePhase == .active, let session = chat.bot.sessionId,
                   let api = store.api(for: chat.bot.profile) else { return }
             while !Task.isCancelled {
                 try? await api.presence(session: session, visible: true)
                 try? await Task.sleep(for: .seconds(30))
             }
+            if chat.bot.sessionId != session { Task { try? await api.presence(session: session, visible: false) } }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active, let session = chat.bot.sessionId, let api = store.api(for: chat.bot.profile) {
@@ -193,11 +213,10 @@ struct ChatView: View {
         }
         .task { await offerRecap() }
         // A request started elsewhere, such as a new card design, waits in the composer for the user to send.
-        .task { if let text = store.pendingDraft { draft = text; store.pendingDraft = nil } }
-        .onChange(of: chat.failedDraft) { _, text in
-            guard let text else { return }
-            if draft.isEmpty { draft = ChatModel.split(text).text }
-            chat.failedDraft = nil
+        .onChange(of: store.pendingDraft, initial: true) { _, waiting in
+            guard let waiting, waiting.profile == chat.bot.profile else { return }
+            store.pendingDraft = nil
+            chat.composer.add(waiting.text)
         }
         .onAppear {
             chat.isOpen = true
@@ -284,17 +303,12 @@ struct ChatView: View {
         }
         // From search or a waiting card: once the message is loaded, scroll to it.
         .onChange(of: chat.lines.count, initial: true) {
-            guard let target = store.pendingJump, target.profile == chat.bot.profile else { return }
-            let rendered = chat.renderedMessageID(target.message)
-            guard chat.lines.contains(where: { $0.id == rendered }) || chat.card(withID: target.message) != nil
-            else { return }
-            store.pendingJump = nil
-            jump(to: target.message)
+            takePendingJump()
         }
-        // A search result older than the loaded transcript is fetched, then scrolled to. Not found, the chat
-        // just opens at its end.
+        // The chat may already be open and loaded, so nothing above changes. A search result older than the
+        // loaded transcript is fetched, then scrolled to. Not found, the chat just stays at its end.
         .task(id: store.pendingJump) {
-            await openSearchHit()
+            await openPendingJump()
         }
         .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, items in
@@ -311,20 +325,41 @@ struct ChatView: View {
 
     private static var demoRecapShown = false
 
-    private func openSearchHit() async {
-        guard let target = store.pendingJump, target.search, target.profile == chat.bot.profile else { return }
-        openingSearchHit = true
+    /// Scrolls to the message search or a waiting card asked for, if it's here. True once it's dealt with.
+    @discardableResult
+    private func takePendingJump() -> Bool {
+        guard let target = store.pendingJump, target.profile == chat.bot.profile else { return true }
         let rendered = chat.renderedMessageID(target.message)
-        if !chat.lines.contains(where: { $0.id == rendered }) {
-            let found = await chat.reveal(message: target.message, newer: target.newer)
-            if store.pendingJump == target {
-                store.pendingJump = nil
-                if found { jump(to: target.message) }
-            }
+        guard chat.lines.contains(where: { $0.id == rendered }) || chat.card(withID: target.message) != nil
+        else { return false }
+        store.pendingJump = nil
+        holdPlace()
+        jump(to: target.message)
+        return true
+    }
+
+    /// Past the chat's own settling at its end, which waits a quarter second after loading.
+    private func holdPlace() {
+        openingAtMessage = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            openingAtMessage = false
         }
-        // Past the chat's own settling at its end, which waits a quarter second after loading.
-        try? await Task.sleep(for: .seconds(1.5))
-        openingSearchHit = false
+    }
+
+    private func openPendingJump() async {
+        guard let target = store.pendingJump, target.profile == chat.bot.profile else { return }
+        if target.search { holdPlace() }
+        guard !takePendingJump() else { return }
+        if target.search {
+            _ = await chat.reveal(message: target.message, newer: target.newer)
+        } else {
+            // A card that has only just arrived.
+            await chat.load(force: true)
+        }
+        guard store.pendingJump == target, !takePendingJump() else { return }
+        // Not in this chat. Left waiting, it would pull the chat to it whenever it turned up later.
+        store.pendingJump = nil
     }
 
     private static let activityRoom: CGFloat = 26
@@ -377,6 +412,7 @@ struct ChatView: View {
         GeometryReader { proxy in
             ChatTranscript(
                 lines: chat.lines,
+                belowLive: chat.linesBelowLive,
                 topKey: AnyHashable(learnedSince.count),
                 insets: UIEdgeInsets(top: proxy.safeAreaInsets.top + barsHeight + 18, left: 0,
                                      // Room under the last bubble for the line about work elsewhere, which floats
@@ -391,10 +427,11 @@ struct ChatView: View {
                     if case .card = line.kind { return true }
                     // Only a reply that folds under its card has state to keep. Every reply after a card
                     // used to count, and each became a row of its own kind that was never reused.
-                    return rowContext.value(for: chat.lines).echoes.contains(line.id)
+                    return rowContext.value(for: chat.lines, notSent: chat.notSent).echoes.contains(line.id)
                 },
                 liveIsBare: { chat.liveIsBare },
-                pending: chat.pendingMessages,
+                liveIsShort: { chat.liveIsShort },
+                pending: chat.pendingMessages.union(chat.notSent),
                 owner: chat.bot.profile,
                 width: proxy.size.width,
                 textSize: textSize,
@@ -405,7 +442,7 @@ struct ChatView: View {
                     TranscriptTop(chat: chat, learnedSince: learnedSince, clear: { withAnimation(.snappy) { learnedSince = [] } })
                 },
                 row: { line in
-                    TranscriptRow(line: line, context: rowContext.value(for: chat.lines), accent: accent, bot: chat.bot, chat: chat,
+                    TranscriptRow(line: line, context: rowContext.value(for: chat.lines, notSent: chat.notSent), accent: accent, bot: chat.bot, chat: chat,
                                   onEdit: { beginEdit($0) },
                                   onRead: { voice.readAloud($0) })
                         .id(line.id)
@@ -458,6 +495,7 @@ struct ChatView: View {
         switch MediaViewing.opening(refs, tapped: index, state: { MediaSizes.shared.state($0.id) }) {
         case .viewer(let shown, let start): FilePresenter.view(shown, start: start)
         case .file(let item): open(item)
+        case .load(let url): PictureGate.allow(url)
         case nil: break
         }
     }
@@ -489,6 +527,8 @@ struct ChatView: View {
               select: { selecting = $0 },
               changePending: { chat.changePending($0, to: $1) },
               removePending: { chat.removePending($0) },
+              isNotSent: { chat.notSent.contains($0) },
+              sendAgain: { chat.retry() },
               canSteer: chat.canCorrect,
               edit: { beginEdit($0) },
               read: { voice.readAloud($0) },
@@ -662,7 +702,7 @@ struct ChatView: View {
         }
         WaitingTray(chat: chat) { jump(to: $0) }
         if !attachments.isEmpty {
-            PendingAttachmentsRow(items: $attachments).padding(.horizontal, -Theme.gutter)
+            PendingAttachmentsRow(items: Bindable(chat.composer).attachments).padding(.horizontal, -Theme.gutter)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
         if let quote = replyingTo {
@@ -698,7 +738,7 @@ struct ChatView: View {
                     .background(Theme.fill, in: Circle())
             }
             .accessibilityLabel("Add attachment")
-            ComposerField(text: $draft, isFocused: $composerFocused, placeholder: "Ask \(chat.bot.name)",
+            ComposerField(text: Bindable(chat.composer).draft, isFocused: $composerFocused, placeholder: "Ask \(chat.bot.name)",
                           returnSends: returnSends, flows: dictation.isBusy, onSend: { sendDraft() }) { image in
                 addImage(image, name: "Pasted.jpg")
             }
@@ -891,26 +931,19 @@ struct ChatView: View {
             Task { await chat.runCommand(command) }
             return
         }
+        // Left and come back to, the old message may no longer be the last. Taking it out would take the rest too.
+        if replacing != nil, !chat.isRunning, chat.lastSentMessage?.id != replacing { replacing = nil }
         if let message = replacing {
             let rewritten = draft, sendMode = mode ?? defaultBusySend
             draft = ""
             withAnimation(.snappy) { replacing = nil }
-            Task {
-                do {
-                    try await chat.undo(through: message)
-                    chat.send(rewritten, attachments: [], mode: sendMode, tidy: tidy)
-                    jumpToLatest()
-                } catch {
-                    // Nothing was changed, so the words go back in the box.
-                    draft = rewritten
-                    chat.errorText = "Couldn't replace the old message. " + AppStore.friendly(error)
-                }
-            }
+            Task { if await chat.replace(message: message, with: rewritten, mode: sendMode, tidy: tidy) { jumpToLatest() } }
             return
         }
         var text = draft
         var note = ""
-        if let quote = replyingTo, !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty) {
+        let quote = replyingTo
+        if let quote, !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty) {
             note = "\n\n" + ChatModel.replyNote(quoting: quote)
             text += note
             withAnimation(.snappy) { replyingTo = nil }
@@ -927,9 +960,11 @@ struct ChatView: View {
             let after = note
             tidied = { await tidy().map { $0 + after } }
         }
-        chat.send(text, attachments: attachments, mode: mode ?? defaultBusySend, tidy: tidied)
+        // Emptied first: a message that can't go comes straight back.
+        let files = attachments
         draft = ""
         attachments = []
+        chat.send(text, attachments: files, mode: mode ?? defaultBusySend, tidy: tidied, quote: quote)
         jumpToLatest()
     }
 
@@ -938,38 +973,54 @@ struct ChatView: View {
     }
 
     private func addImage(_ image: UIImage, name: String = "Photo.jpg") {
-        guard let data = image.jpegData(compressionQuality: 0.9) else { return }
+        guard let data = image.jpegData(compressionQuality: 0.9) else { return unreadable(1, "photo") }
         preparing += 1
+        let box = chat.composer
         Task {
-            if let item = await PendingAttachment.prepare(data, name: name) { attach(item) }
+            if let item = await PendingAttachment.prepare(data, name: name) { attach(item, to: box) } else { unreadable(1, "photo") }
             preparing -= 1
         }
     }
 
-    private func attach(_ item: PendingAttachment) {
-        withAnimation(.snappy) { attachments.append(item) }
+    private func attach(_ item: PendingAttachment, to box: Composer) {
+        withAnimation(.snappy) { box.attachments.append(item) }
     }
 
     private func addFiles(_ urls: [URL]) {
+        var missed = 0
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             if let data = try? Data(contentsOf: url) {
-                attach(PendingAttachment(name: url.lastPathComponent, data: data))
+                attach(PendingAttachment(name: url.lastPathComponent, data: data), to: chat.composer)
+            } else {
+                missed += 1
             }
         }
+        unreadable(missed, "file")
     }
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
         preparing += items.count
+        let box = chat.composer
+        var missed = 0
         for item in items {
             if let data = try? await item.loadTransferable(type: Data.self),
                let attachment = await PendingAttachment.prepare(data) {
-                attach(attachment)
+                attach(attachment, to: box)
+            } else {
+                missed += 1
             }
             preparing -= 1
         }
         photos = []
+        unreadable(missed, "photo")
+    }
+
+    /// Says so when something you chose couldn't be added, rather than leaving it out without a word.
+    private func unreadable(_ count: Int, _ what: String) {
+        guard count > 0 else { return }
+        chat.errorText = count == 1 ? "Couldn't read that \(what)." : "Couldn't read \(count) of those \(what)s."
     }
 
     private func jumpToLatest() {
@@ -986,10 +1037,12 @@ struct ChatView: View {
         if engine.hearsStretches, transcriber == nil { return }
         // Names it should expect, which it would otherwise mishear.
         let vocabulary = [chat.bot.name] + store.bots.map(\.name)
+        // The box it started in, even if another session opens before the words are written out.
+        let box = chat.composer
         Task {
             await dictation.start(engine: engine, transcriber: transcriber,
                                   api: store.isDemo ? nil : store.api(for: chat.bot.profile), vocabulary: vocabulary,
-                                  read: { draft }, write: { draft = $0 })
+                                  read: { box.draft }, write: { box.draft = $0 })
         }
     }
 
@@ -1046,10 +1099,11 @@ final class TranscriptContext {
     }
 
     private var lines: [ChatLine]?
+    private var notSent: Set<String> = []
     private var cached = Value()
 
-    func value(for lines: [ChatLine]) -> Value {
-        if lines == self.lines { return cached }
+    func value(for lines: [ChatLine], notSent: Set<String> = []) -> Value {
+        if lines == self.lines, notSent == self.notSent { return cached }
         var echoes = Set<String>()
         var latest: RichCard?
         for line in lines {
@@ -1062,7 +1116,9 @@ final class TranscriptContext {
             }
         }
         self.lines = lines
-        cached = Value(echoes: echoes, replied: Decisions.answered(in: lines))
+        self.notSent = notSent
+        // An answer that never went hasn't answered its card.
+        cached = Value(echoes: echoes, replied: Decisions.answered(in: notSent.isEmpty ? lines : lines.filter { !notSent.contains($0.id) }))
         return cached
     }
 }

@@ -39,8 +39,8 @@ final class AppStore {
     var pendingScreen: String?
     /// New Project was chosen from a menu, for Projects to start once it's showing.
     var startsProject = false
-    /// Text to leave in the composer of the chat that opens next, for the user to read and send.
-    var pendingDraft: String?
+    /// Text to leave in the composer of that bot's chat, for the user to read and send.
+    var pendingDraft: PendingAsk?
     /// Set by the Mac's Settings menu item, and cleared once Settings is showing.
     var wantsSettings = false
     /// Whether Tidings is switched on, as the Mac last said. Kept so the feed's button is there at launch.
@@ -371,6 +371,14 @@ final class AppStore {
         let device = code.device
         let code = PairingCode(url: code.url, bots: ready)
         if isDemo { disconnect() }
+        let moved = !serverURL.isEmpty && !Self.isSameServer(serverURL, url)
+        let held = hasDeviceKey ? bridgeAPI : nil, heldID = defaults.string(forKey: "deviceKeyID")
+        // This device's own key is used before any profile key, so one from an earlier pairing stays only if
+        // it's for this server and still works there. It's never tried on another server.
+        var keepsDeviceKey = false
+        if token == nil, !moved, let key = Keychain.deviceKey, let first = code.bots.first {
+            keepsDeviceKey = await Self.stillWorks(HermesAPI(baseURL: url, profile: first.profile, key: key, viaBridge: true))
+        }
         if let token {
             guard Keychain.save(token, account: Keychain.deviceAccount) else {
                 throw APIError(status: 0, message: "Couldn't save this device's key to the Keychain")
@@ -378,11 +386,25 @@ final class AppStore {
             defaults.set(device, forKey: "deviceKeyID")
             // Any profile keys from an earlier pairing are no longer needed, so they aren't kept.
             (pairedProfiles + code.bots.map(\.profile)).forEach { Keychain.delete(account: $0) }
-        } else {
+        } else if !keepsDeviceKey {
             for entry in code.bots where !Keychain.save(entry.key ?? "", account: entry.profile) {
                 throw APIError(status: 0, message: "Couldn't save the key for \(entry.profile) to the Keychain")
             }
+            if Keychain.deviceKey != nil {
+                Keychain.delete(account: Keychain.deviceAccount)
+                defaults.removeObject(forKey: "deviceKeyID")
+                // Bots only that key opened have none now. One that's on this server is found again.
+                for bot in bots where Keychain.read(account: bot.profile) == nil { remove(bot, remembered: false) }
+            }
         }
+        if moved {
+            // Bots of the server left behind go, and so do their keys, which the new one has no business seeing.
+            for bot in bots where !code.bots.contains(where: { $0.profile == bot.profile }) { remove(bot, remembered: false) }
+            // The server left behind takes this device off its list, as it does on Disconnect.
+            if let held, let heldID { Task { _ = try? await held.revokeDevice(heldID) } }
+            forgetServer()
+        }
+        removedProfiles.subtract(code.bots.map(\.profile))
         serverURL = code.url
         defaults.set(serverURL, forKey: "serverURL")
         for entry in code.bots {
@@ -397,6 +419,21 @@ final class AppStore {
         await refresh(fresh: true)
         // The phone gets its push token at launch, before a first pairing has anywhere to send it.
         await syncDevice()
+    }
+
+    nonisolated static func isSameServer(_ saved: String, _ url: URL) -> Bool {
+        URL(string: saved).map { ServerAddress.origin($0) == ServerAddress.origin(url) } ?? false
+    }
+
+    /// Whether a device key is still good. Only an answer saying it isn't counts, or one from a server with no
+    /// bridge to check it: a bridge that's restarting says nothing about the key.
+    private nonisolated static func stillWorks(_ api: HermesAPI) async -> Bool {
+        do {
+            try await api.health()
+            return true
+        } catch {
+            return ![401, 403, 404].contains((error as? APIError)?.status)
+        }
     }
 
     /// The bots that answer, trying again every few seconds until all do or the time runs out.
@@ -531,24 +568,23 @@ final class AppStore {
         nameBeforeDemo = nil
         isDemo = false
         if let restored { userName = restored }
-        bridgeMissing = false
-        askedPlatform = false
-        Host.forget()
-        PageCache.clear()
-        MediaStore.shared.clear()
-        botsNeedingSetup = []
-        inbox = [:]
+        running.values.forEach { $0.cancel() }
         // The demo's bots share names with real ones, such as `default`, and never had keys of their own.
         if !wasDemo {
             // Its own key is given back, so the Mac's list doesn't keep a device that has left.
-            if let api = bridgeAPI, let device = defaults.string(forKey: "deviceKeyID"), Keychain.deviceKey != nil {
-                Task { _ = try? await api.revokeDevice(device) }
+            let api = Keychain.deviceKey != nil ? bridgeAPI : nil, device = defaults.string(forKey: "deviceKeyID")
+            Task {
+                // A chat still loading would save itself again after everything here is cleared.
+                for request in await ServerTransport.session.allTasks { request.cancel() }
+                ChatCache.clear()
+                if let api, let device { _ = try? await api.revokeDevice(device) }
             }
             pairedProfiles.forEach { Keychain.delete(account: $0) }
             Keychain.delete(account: Keychain.deviceAccount)
             defaults.removeObject(forKey: "deviceKeyID")
         }
-        tidings = nil
+        forgetServer()
+        MediaStore.shared.clear()
         pluginUpdate = nil
         pluginUpdating = false
         pluginChecked = .distantPast
@@ -561,9 +597,70 @@ final class AppStore {
         rowLines.reset()
         avatarStamps = [:]
         chats = [:]
+        pendingDraft = nil
+        pendingQuote = nil
+        pendingAsk = nil
         serverURL = ""
         defaults.removeObject(forKey: "serverURL")
         persist()
+        forgetChats()
+    }
+
+    /// What's known about the server itself, which says nothing about the next one.
+    private func forgetServer() {
+        bridgeMissing = false
+        askedPlatform = false
+        Host.forget()
+        PageCache.clear()
+        botsNeedingSetup = []
+        removedProfiles = []
+        inbox = [:]
+        inboxChecked = .distantPast
+        groups = []
+        overview = nil
+        tidings = nil
+        botChatIds = [:]
+        botChatChecked = [:]
+        connectorSites = [:]
+        connectorSitesAsked = nil
+        defaults.removeObject(forKey: "connectorSites")
+        AutoLinks.save([])
+        // A change meant for that server isn't one for the next, and neither is a yes to Health or Places.
+        unsentSwitches = [:]
+        lateSwitches = []
+        switchProblems = [:]
+        heldSwitches = [:]
+        Self.deviceSourcesOn = []
+        defaults.removeObject(forKey: Self.deviceSharedKey)
+        Places.shared.pending = []
+    }
+
+    /// Everything kept from the chats: on this device, on its widgets and among its notifications. Settings stay.
+    private func forgetChats() {
+        ChatCache.clear()
+        PhotoCache.images.removeAll()
+        URLCache.shared.removeAllCachedResponses()
+        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appending(path: "bot-files"))
+        groupPrefs = [:]
+        for key in defaults.dictionaryRepresentation().keys where Self.isFromChats(key) { defaults.removeObject(forKey: key) }
+        UserDefaults(suiteName: AppIdentity.group)?.removeObject(forKey: "lastShared")
+        Pins.clear()
+        // With no bots left this is an empty inbox, which is what the widgets then show.
+        publishSnapshot()
+        snapshotPublished = false
+        LiveActivities.endAll()
+        let center = UNUserNotificationCenter.current()
+        center.removeAllDeliveredNotifications()
+        center.setBadgeCount(0)
+        badge = nil
+    }
+
+    /// Saved settings that hold something from a chat, most of them one for each session or bot.
+    nonisolated static func isFromChats(_ key: String) -> Bool {
+        ["summaries", "groupPrefs", "dismissedHelpers"].contains(key)
+            || ["answeredCards.", "editedCards.", "soloTaken.", "invite.", "inviteSent.", "recap.seen.", "lastRead.", "sessionPills.",
+             "archivedSessions.", "appleItems.", "growthSeen."]
+                .contains { key.hasPrefix($0) }
     }
 
     func upsert(_ bot: Bot) {
@@ -574,15 +671,30 @@ final class AppStore {
             bots[index] = bot
         } else {
             bots.append(bot)
+            removedProfiles.remove(bot.profile)
         }
         persist()
     }
 
-    func remove(_ bot: Bot) {
+    /// Profiles taken off this device, so a refresh doesn't take them for new bots and bring them back.
+    /// Pairing again, or adding the bot, clears it.
+    @ObservationIgnored private(set) var removedProfiles = Set(UserDefaults.standard.stringArray(forKey: "removedProfiles") ?? []) {
+        didSet { if removedProfiles != oldValue { defaults.set(removedProfiles.sorted(), forKey: "removedProfiles") } }
+    }
+
+    /// The bots on the Mac to take on: not here yet, and not taken off here.
+    nonisolated static func newProfiles(_ known: [String], paired: [String], removed: Set<String>) -> [String] {
+        known.filter { !paired.contains($0) && !removed.contains($0) }
+    }
+
+    func remove(_ bot: Bot, remembered: Bool = true) {
         bots.removeAll { $0.id == bot.id }
         chats[bot.id] = nil
         summaries[bot.id] = nil
-        if !bots.contains(where: { $0.profile == bot.profile }) { Keychain.delete(account: bot.profile) }
+        if !bots.contains(where: { $0.profile == bot.profile }) {
+            Keychain.delete(account: bot.profile)
+            if remembered, !isDemo { removedProfiles.insert(bot.profile) }
+        }
         persist()
     }
 
@@ -648,10 +760,97 @@ final class AppStore {
         Task { try? await api.markInbox(session: session, unread: unread) }
     }
 
+    /// Switches changed here that the Mac hasn't taken yet, by its names for them. Saved, and sent again on each
+    /// refresh, so one turned off while the Mac is out of reach doesn't stay on there.
+    private(set) var unsentSwitches = UserDefaults.standard.dictionary(forKey: "integrations.unsent") as? [String: Bool] ?? [:] {
+        didSet { if unsentSwitches != oldValue { defaults.set(unsentSwitches, forKey: "integrations.unsent") } }
+    }
+    /// The unsent ones that have been tried, which their rows then say.
+    private var lateSwitches = Set((UserDefaults.standard.dictionary(forKey: "integrations.unsent") ?? [:]).keys)
+    /// Why the Mac refused a switch, in its own words, until it's changed again.
+    private var switchProblems: [String: String] = [:]
+    /// The switches as the Mac last had them, to tell a change made here from one just taken from there.
+    @ObservationIgnored private var heldSwitches: [String: Bool] = [:]
+    /// Counts changes, so an answer the Mac gave before one isn't taken after it.
+    @ObservationIgnored private var switchChanges = 0
+    @ObservationIgnored private var sendingSwitches = false
+
     /// Tells the Mac about a switch the owner just changed here, by name.
     func syncIntegrations(changed: [String]) {
-        guard !isDemo, let profile = pairedProfiles.first, let api = api(for: profile) else { return }
-        Task { try? await api.saveIntegrations(Integrations.macSettings, changed: changed) }
+        guard !isDemo, isPaired else { return }
+        let settings = Integrations.macSettings
+        for name in changed {
+            guard let value = settings[name], unsentSwitches[name] != nil || heldSwitches[name] != value else { continue }
+            unsentSwitches[name] = value
+            switchProblems[name] = nil
+            switchChanges += 1
+        }
+        Task { await sendSwitches() }
+    }
+
+    /// What to say under a switch: that the Mac refused it, or hasn't got it yet.
+    func switchNote(_ name: String) -> String? {
+        if let problem = switchProblems[name] { return problem }
+        guard lateSwitches.contains(name), let value = unsentSwitches[name] else { return nil }
+        return "Your \(Host.name) hasn't got this change yet" + (value ? "" : ", so it's still on there") + ". Hermit keeps trying."
+    }
+
+    /// What to send next. Everything turned off goes first and together. Each one turned on goes by itself, so
+    /// one the Mac refuses holds nothing else back.
+    nonisolated static func nextSwitches(_ unsent: [String: Bool]) -> [String] {
+        let off = unsent.filter { !$0.value }.keys.sorted()
+        return off.isEmpty ? Array(unsent.keys.sorted().prefix(1)) : off
+    }
+
+    /// The Mac's own no, with a reason, as opposed to not getting through to it.
+    nonisolated static func isRefusal(_ error: Error) -> Bool {
+        guard let error = error as? APIError, (400..<500).contains(error.status) else { return false }
+        return ![401, 404, 408, 429].contains(error.status) && !error.message.hasPrefix("Request failed")
+    }
+
+    private func sendSwitches() async {
+        guard !sendingSwitches, !isDemo, let api = bridgeAPI else { return }
+        sendingSwitches = true
+        defer { sendingSwitches = false }
+        while !unsentSwitches.isEmpty {
+            let names = Self.nextSwitches(unsentSwitches)
+            let wanted = unsentSwitches.filter { names.contains($0.key) }
+            var refusal: String?
+            do {
+                try await api.saveIntegrations(Integrations.macSettings.merging(wanted) { $1 }, changed: names)
+            } catch where Self.isRefusal(error) {
+                refusal = error.localizedDescription
+            } catch {
+                lateSwitches.formUnion(names)
+                return
+            }
+            switchChanges += 1
+            for (name, value) in wanted {
+                if let refusal { switchProblems[name] = refusal }
+                // One turned off is never given up on, whatever the Mac said.
+                if refusal != nil, !value { continue }
+                heldSwitches[name] = refusal == nil ? value : false
+                // Changed again while this was on its way: that one still has to go.
+                guard unsentSwitches[name] == value else { continue }
+                unsentSwitches[name] = nil
+                lateSwitches.remove(name)
+                if refusal != nil { Integrations.turnOff(name) }
+            }
+            if refusal != nil, wanted.values.contains(false) {
+                lateSwitches.formUnion(names)
+                return
+            }
+        }
+    }
+
+    /// Takes the Mac's switches as they stand, except any changed here that it hasn't got.
+    private func refreshSwitches(api: HermesAPI) async {
+        await sendSwitches()
+        let before = switchChanges
+        guard let answer = try? await api.integrations(), before == switchChanges, isPaired else { return }
+        let held = answer.filter { unsentSwitches[$0.key] == nil }
+        heldSwitches.merge(held) { $1 }
+        Integrations.adopt(held)
     }
 
     func setPinned(_ pinned: Bool, bot: Bot) {
@@ -787,9 +986,10 @@ final class AppStore {
     /// bot's key is what the Mac asks for, and a phone paired through setup has it.
     private func adoptNewBots(_ known: [String]) async {
         guard let main = api(for: "default") else { return }
-        let missing = known.filter { !pairedProfiles.contains($0) }
-        guard let found = try? await main.newBots(have: pairedProfiles) else { return }
-        botsNeedingSetup = (found.unready ?? []).filter { known.contains($0) }
+        let removed = removedProfiles
+        let missing = Self.newProfiles(known, paired: pairedProfiles, removed: removed)
+        guard let found = try? await main.newBots(have: pairedProfiles + removed.sorted()) else { return }
+        botsNeedingSetup = (found.unready ?? []).filter { known.contains($0) && !removed.contains($0) }
         guard !missing.isEmpty else { return }
         for entry in found.bots where missing.contains(entry.profile)
             && (hasDeviceKey || entry.key.map { Keychain.save($0, account: entry.profile) } == true) {
@@ -813,12 +1013,12 @@ final class AppStore {
                 // Messages and Notes are the Mac's switches, the same on every device, so this copy takes the
                 // Mac's word for them. It used to send its own each time, and whichever copy still had Notes
                 // off switched it off for all the others.
-                if let held = try? await api.integrations() { Integrations.adopt(held) }
+                await refreshSwitches(api: api)
             }
         }
         guard let infos = try? await api.bots() else { return }
         // A bot taken on from a folder that was never a profile can't answer, and its row failed every refresh.
-        for bot in bots where !Bot.isProfileName(bot.profile) { remove(bot) }
+        for bot in bots where !Bot.isProfileName(bot.profile) { remove(bot, remembered: false) }
         if !isDemo { await adoptNewBots(infos.map(\.profile).filter(Bot.isProfileName)) }
         // A face is loaded once per stamp. Loading it again read it from disk and copied it into the app
         // group, resized, on the main thread, for every bot on every refresh.
@@ -1065,7 +1265,8 @@ final class AppStore {
                     current.sessionId = session
                     upsert(current)
                 }
-                guard var summary else { continue }
+                // A bot removed, or a device disconnected, while this was out leaves no preview behind.
+                guard var summary, bots.contains(where: { $0.id == bot.id }) else { continue }
                 let lastRead = defaults.double(forKey: "lastRead.\(bot.id)")
                 summary.isUnread = lastRead > 0 && (summary.date?.timeIntervalSince1970 ?? 0) > lastRead
                 // Writing into a dictionary entry always counts as a change, so only a different one is written.
