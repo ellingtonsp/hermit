@@ -61,7 +61,7 @@ xcodebuild -project Hermit.xcodeproj -scheme Hermit -destination 'platform=macOS
 
 **Mac updates:** the Mac app checks `mac.json` on the public `hermit-bridge` repo, so it finds updates with
 no pairing and from any Mac. **Update** downloads the disk image, checks it against the published
-fingerprint and the developer's signature, waits for Hermit to quit, swaps the new copy in and opens it. If
+fingerprint, the developer's signature and Apple's notarization, waits for Hermit to quit, swaps the new copy in and opens it. If
 the copy can't be replaced where it is, the disk image opens for you to drag Hermit across.
 
 ### Inbox
@@ -559,7 +559,8 @@ dictation on the Mac), Chat, Appearance, and Notifications and privacy (with Liv
 **Settings → Integrations** is access to apps and your Mac, in two groups. On this iPhone: Calendar,
 Meeting invitations, Reminders, Health, Places and Write messages. On your Mac: Files, Read messages,
 Notes, Terminal, Remote desktop and the bot browser. Every integration gets a control, and each is
-enforced where the work happens.
+enforced where the work happens. If the Mac can't be reached when you change one of its switches, the row says
+so and Hermit sends the change when it can. If the Mac won't turn one on, the row says why.
 
 **Watching**, under Settings → Features, is what Hermit may keep an eye on without being asked, so it
 can tell you about something before you ask. Everything is off until you turn it on, and your Mac refuses
@@ -676,7 +677,7 @@ device until someone chooses to send them.
 - **Devices:** **Settings → Connection → Devices** lists the devices that hold a key of their own, and
   removes one by itself, which is what to do if a phone is lost. A device paired by code gets its own key,
   one paired earlier can be given one there, and **Only these devices** makes the server refuse the keys
-  every device used to share.
+  every device used to share. **Disconnect** also removes saved chats, pinned cards and what the widgets show.
 - **Text size:** Small, Default, Large or Largest, for every screen in the app and not only messages.
 - **Bot icon border:** None, Round or Square (with rounded corners) puts each bot's face on a tile of its own
   color, everywhere a face shows. A photo fills the whole tile instead. Choosing one ("Use a photo" under
@@ -1116,6 +1117,7 @@ any css, js, images or json it needs, and the button appears.
   anything anywhere else. For live numbers, have the bot write a `data.json` beside the page and fetch it.
 - **`window.hermit`** gives the page `close()`, `send(text)` to send a message to the bot as you,
   `openLink(url)` for an https link, `haptic()`, and `colorScheme`.
+  Any link that leaves the page asks you before it opens.
 - **Colours** arrive as CSS variables that follow light and dark: `--hermit-bg`, `--hermit-surface`,
   `--hermit-text`, `--hermit-secondary`, `--hermit-accent` and `--hermit-separator`. The page gets a
   `hermit:theme` event when they change.
@@ -1345,7 +1347,8 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   the bridge never holds it.
 - **On-device:** status lines use Apple's on-device model. Speech recognition stays on-device when the
   phone supports it.
-- **Face ID:** the optional lock also hides chats in the app switcher.
+- **Face ID:** the optional lock hides chats in the app switcher, and on iPhone and iPad covers every screen,
+  sheets included.
 - **This repo:** never commit `.env` files, `.p8` keys or pairing codes. `.gitignore` covers `.env` and
   `.p8`.
 
