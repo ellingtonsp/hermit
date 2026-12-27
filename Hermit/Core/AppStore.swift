@@ -648,10 +648,21 @@ final class AppStore {
         Task { try? await api.markInbox(session: session, unread: unread) }
     }
 
+    /// Why the computer wouldn't turn on a switch, shown in Integrations.
+    var switchRefusal: String?
+
     /// Tells the Mac about a switch the owner just changed here, by name.
     func syncIntegrations(changed: [String]) {
         guard !isDemo, let profile = pairedProfiles.first, let api = api(for: profile) else { return }
-        Task { try? await api.saveIntegrations(Integrations.macSettings, changed: changed) }
+        Task {
+            do {
+                try await api.saveIntegrations(Integrations.macSettings, changed: changed)
+            } catch let error as APIError where error.status == 403 {
+                // This device isn't allowed to turn it on, so the switch goes back to what the computer has.
+                if let held = try? await api.integrations() { Integrations.adopt(held) }
+                switchRefusal = error.message
+            } catch {}
+        }
     }
 
     func setPinned(_ pinned: Bool, bot: Bot) {

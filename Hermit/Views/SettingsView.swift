@@ -468,6 +468,11 @@ struct IntegrationsView: View {
         .onChange(of: macScreen) { store.syncIntegrations(changed: ["macScreen"]) }
         .onChange(of: browserLogins) { store.syncIntegrations(changed: ["browserLogins"]) }
         .onChange(of: files) { AutoLinks.refresh() }
+        .alert("Not allowed yet", isPresented: Binding(get: { store.switchRefusal != nil }, set: { if !$0 { store.switchRefusal = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.switchRefusal ?? "")
+        }
     }
 
     private func title(_ text: String) -> some View {

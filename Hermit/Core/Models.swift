@@ -997,19 +997,29 @@ struct DeviceKeys: Decodable, Equatable, Sendable {
         let this: Bool
         /// Allowed to open the terminal.
         var terminal: Bool?
+        /// Allowed the screen, bot browser, saved logins and turning on what Hermit watches. The terminal brings it.
+        var computer: Bool?
     }
     /// True when the Mac refuses the profile keys, so only these devices get in.
     let only: Bool
     let devices: [Device]
     /// Whether the device asking may allow the terminal on others, which takes being allowed itself.
     var terminalApproving: Bool?
+    /// The same for the computer. Missing from an older bridge, which lets every device with a key use it.
+    var computerApproving: Bool?
 
     /// No device is allowed the terminal and this one can't start it: the first is chosen at the computer.
     var terminalNeedsSetup: Bool {
         terminalApproving != true && !devices.contains { $0.terminal == true }
     }
 
+    /// The same for the computer.
+    var computerNeedsSetup: Bool {
+        computerApproving == false && !devices.contains { $0.computer == true }
+    }
+
     static let terminalSetupCommand = "hermes hermit setup --terminal"
+    static let computerSetupCommand = "hermes hermit setup --computer"
 }
 
 struct NewBots: Decodable, Sendable {
