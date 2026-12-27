@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import sqlite3
 import tempfile
 import pathlib
@@ -649,7 +650,8 @@ class CardTests(unittest.TestCase):
                                  ("hermit_mini_app", "hermes_cards"), ("hermit_card_kind", "hermes_cards"),
                                  ("hermit_watch", "hermes_cards"), ("hermit_call", "hermes_cards"),
                              ("hermit_project", "hermes_cards"), ("hermit_device", "hermes_cards"), ("hermit_browser_help", "hermes_cards")])
-        self.assertEqual(skills, [("mini-apps", True, True), ("card-designs", True, True)])
+        self.assertEqual(skills, [("mini-apps", True, True), ("card-designs", True, True),
+                                  ("area-design", True, True), ("project-design", True, True)])
 
 
 class DueCardTests(unittest.TestCase):
@@ -724,6 +726,38 @@ class ProjectToolTests(unittest.TestCase):
         self.assertEqual(found[0], {"project": "Birch deal", "stage": "Won", "closed": True})
         self.assertEqual(found[1]["propose"]["into"], "Cedar")
         self.assertIn("error", json.loads(cards.handle_project({"action": "propose", "kind": "rename", "name": "X"})))
+
+    def test_a_design_is_handed_over_whole_or_refused_with_the_reason(self):
+        with mock.patch.object(cards, "_write_json") as write, mock.patch.object(cards, "_integrations", return_value={"subjects": True}):
+            def ask(**args): return json.loads(cards.handle_project({"action": "design", **args}))
+            for wrong, says in (({}, "project"), ({"area": "Travel"}, "Say how"), ({"area": "Travel", "stages": ["x" * 25]}, "stages"),
+                                ({"area": "Travel", "stages": ["A"] * 9}, "stages"), ({"area": "Travel", "apps": ["tiktok"]}, "tiktok"),
+                                ({"area": "Travel", "color": "mauve"}, "color"), ({"project": "Trip", "due": "May"}, "due"),
+                                ({"project": "Trip", "dashboard": "pie"}, "dashboard"), ({"project": "Trip", "outcome": "x" * 241}, "outcome")):
+                self.assertIn(says, ask(**wrong)["error"])
+            write.assert_not_called()
+            self.assertTrue(ask(area="Travel", stages=["Planning", "Home"], apps=["gmail", "mcp:wispr-flow"], prepares=True)["sent"])
+            sent = write.call_args[0][1]["propose"]
+            self.assertEqual((sent["kind"], sent["name"], sent["stages"]), ("area", "Travel", ["Planning", "Home"]))
+            self.assertNotIn("prepares", sent)
+            self.assertTrue(ask(project="Lisbon trip", area="Travel", outcome="Home again", due="2027-05-14")["sent"])
+            sent = write.call_args[0][1]["propose"]
+            self.assertEqual((sent["kind"], sent["name"], sent["area"], sent["outcome"]), ("project", "Lisbon trip", "Travel", "Home again"))
+
+    def test_the_skills_name_only_what_the_tool_takes(self):
+        folder = pathlib.Path(cards.__file__).parent / "skills"
+        known = set(cards.PROJECT_SCHEMA["parameters"]["properties"])
+        for name in ("area-design", "project-design"):
+            text = (folder / name / "SKILL.md").read_text()
+            for example in re.findall(r"```json\n(.*?)```", text, re.S):
+                args = json.loads(example)
+                self.assertLessEqual(set(args), known)
+                cards._design(args)  # raises if it would be refused
+        area = (folder / "area-design" / "SKILL.md").read_text()
+        for word in (*cards.AREA_APPS, *cards.AREA_COLORS, *cards.AREA_SYMBOLS):
+            self.assertIn(word, area)
+        for kind in cards.PROJECT_DASHBOARDS:
+            self.assertIn(f"`{kind}`", (folder / "project-design" / "SKILL.md").read_text())
 
     def test_a_bot_changes_whats_worth_raising_in_an_area_that_is_there(self):
         saved = {"areas": {"trips": {"name": "Trips", "raising": "Only refunds.", "finished": ["Home"]}}}

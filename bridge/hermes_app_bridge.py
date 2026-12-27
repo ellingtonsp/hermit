@@ -5279,6 +5279,8 @@ def shape_project(fields: dict) -> None:
                 project["stage"] = stage
             else:
                 project.pop("stage", None)
+        # What the owner sets is theirs, so a bot asks before changing it.
+        project["filled"] = {k: v for k, v in (project.get("filled") or {}).items() if k not in fields}
         if isinstance(fields.get("card"), str) and ":" in fields["card"]:
             # A pulse item made into a project: that card is its first.
             cards = load_card_projects()
@@ -7955,6 +7957,101 @@ def read_area_again(slug: str, store: dict) -> None:
             page_tried.pop(name, None)
 
 
+# How an area or a project is set up, which bots design. What isn't here stays the owner's: which bots work in an area,
+# and whether they add projects or prepare work.
+AREA_DESIGN = {"about": "What it's about", "project_is": "A project here is", "stages": "Stages", "finished": "Finished stages",
+               "raising": "What's worth raising", "apps": "Where it lives", "record": "Source of truth", "quiet_days": "Quiet after",
+               "symbol": "Symbol", "color": "Colour"}
+# As the app offers them (AreaLook).
+AREA_COLORS = ("blue", "green", "orange", "purple", "teal", "pink", "yellow", "gray")
+AREA_SYMBOLS = ("briefcase", "chart.line.uptrend.xyaxis", "server.rack", "banknote", "app.badge", "person.2", "house", "airplane",
+                "heart", "book", "hammer", "leaf")
+PROJECT_DESIGN = {"outcome": "Done looks like", "due": "Due", "stage": "Stage", "dashboard": "Dashboard"}
+
+
+def area_design(raw: dict, area: dict | None = None) -> dict:
+    """What a bot would set on an area, cleaned, without what it already says."""
+    given = {k: raw[k] for k in AREA_DESIGN if raw.get(k) is not None
+             and (k not in ("symbol", "color") or raw[k] in (AREA_SYMBOLS if k == "symbol" else AREA_COLORS))}
+    if isinstance(given.get("apps"), list):
+        # A bot knows a connector by its tools' names, which can write it another way. One no bot has is left out.
+        named = {re.sub(r"[-_]", "", c["kind"]): c["kind"] for c in all_connectors()}
+        given["apps"] = [k for a in given["apps"] if (k := a if a in SOURCE_KINDS else named.get(re.sub(r"[-_]", "", str(a))))]
+    now, new = clean_area(area or {}), clean_area(given)
+    return {k: new[k] for k in given if new[k] != now[k]}
+
+
+def project_design(raw: dict, project: dict | None = None, area: dict | None = None) -> dict:
+    """What a bot would set on a project, cleaned, without what it already says. A stage kept in a record isn't set here."""
+    project, design = project or {}, {}
+    if isinstance(raw.get("outcome"), str) and raw["outcome"].strip():
+        design["outcome"] = clipped(" ".join(raw["outcome"].split()), 240)
+    if (day := record_date(raw.get("due"))):
+        design["due"] = {"date": day}
+    if raw.get("dashboard") in DASHBOARD_KINDS:
+        design["dashboard"] = raw["dashboard"]
+    if isinstance(raw.get("stage"), str) and raw["stage"].strip() and not (area or {}).get("record"):
+        design["stage"] = " ".join(raw["stage"].split())[:24]
+    return {k: v for k, v in design.items() if project.get(k) != v}
+
+
+def fill_project(project: dict, design: dict, by: str) -> None:
+    """Sets what a bot worked out, and remembers a bot did, so one can correct it later without asking."""
+    if design:
+        project.update(design)
+        project["filled"] = {**(project.get("filled") or {}), **dict.fromkeys(design, by)}
+        project["changed"] = time.time()
+
+
+def design_lines(found: dict, store: dict) -> list[dict]:
+    """A suggested design in words, each with what it says now when that would change."""
+    def said(key: str, value) -> str:
+        if key == "finished":
+            return ", ".join(value) or "None of them" if value is not None else ""
+        if key == "apps":
+            return ", ".join(app_title(k) for k in value or [])
+        if key == "quiet_days":
+            return f"{value} days" if value is not None else ""
+        if key == "due":
+            return (value or {}).get("date") or ""
+        if key in ("color", "dashboard"):
+            return str(value or "").capitalize()
+        return ", ".join(value) if isinstance(value, list) else str(value or "")
+    area = found["kind"] == "area"
+    now = (store["areas"].get(found.get("area") or "") if area else store["projects"].get(found.get("project") or "")) or {}
+    lines = []
+    for key, label in (AREA_DESIGN if area else PROJECT_DESIGN).items():
+        if key in found["design"]:
+            was = said(key, now.get(key)) if found.get("changes") else ""
+            lines.append({"label": label, "value": said(key, found["design"][key]) or "Nothing", **({"was": was} if was and key != "symbol" else {}),
+                          **({"symbol": found["design"][key]} if key == "symbol" else {})})
+    return lines
+
+
+def take_change(store: dict, raw: dict, by: str, kind: str, slug: str) -> None:
+    """A bot's design for an area or project that's there. A project's blanks, and what a bot filled in, are set at
+    once. Anything the owner set, and anything about an area, waits for their yes."""
+    there = store["areas" if kind == "area" else "projects"][slug]
+    if kind == "area":
+        design = area_design(raw, there)
+    else:
+        design = project_design(raw, there, store["areas"].get(there.get("area") or ""))
+        own = {k: v for k, v in design.items() if there.get(k) and k not in (there.get("filled") or {})}
+        fill_project(there, {k: v for k, v in design.items() if k not in own}, by)
+        design = own
+    if not design:
+        return
+    key = suggestion_id(kind, slug, "change", hashlib.sha256(json.dumps(design, sort_keys=True).encode()).hexdigest())
+    if key in store["declined"]:
+        return
+    entry = {"id": key, "kind": kind, "name": there["name"], "by": by, "at": time.time(), "changes": True, "design": design,
+             "why": " ".join(str(raw.get("why") or "").split())[:240], "found": [],
+             "area": slug if kind == "area" else there.get("area"), **({} if kind == "area" else {"project": slug})}
+    # One at a time for each: the newest stands for what a bot would have it be.
+    store["suggestions"] = [x for x in store["suggestions"] if not (x.get("changes") and x["kind"] == kind and x["name"] == there["name"])
+                            ][-(SUGGESTIONS_KEPT - 1):] + [entry]
+
+
 def take_proposal(store: dict, raw: dict, by: str) -> None:
     """A bot's proposal: a new area or project, or a merge, archive or move. Kept for the owner to answer, unless
     it was turned down before, or the area lets its bots add projects."""
@@ -7970,26 +8067,38 @@ def take_proposal(store: dict, raw: dict, by: str) -> None:
         return
     found = [" ".join(str(x).split())[:120] for x in raw.get("found") or [] if str(x).strip()][:5]
     key = suggestion_id(kind, name, into or area or "")
+    if kind == "area" and (there := area_of(name, store)):
+        return take_change(store, raw, by, "area", there)
+    if kind == "project" and (there := kept_project(name, store)):
+        if store["projects"][there].get("state") != "archived":
+            take_change(store, raw, by, "project", there)
+        return
     if key in store["declined"]:
         return
-    if kind == "project" and (kept_project(name, store) or any(
+    if kind == "project" and (any(
             x.get("kind") == "project" and x["id"] != key and project_words(x.get("name")) == project_words(name)
             for x in store["suggestions"])):
-        return  # already a project, or already offered, whichever area either is in
+        return  # already offered, whichever area either is in
     if kind == "project" and area and store["areas"][area]["bots_add"] \
             and project_slug(subject_slug(name), store) not in store["projects"]:
         store["projects"][subject_slug(name)] = {"name": name, "state": "active", "area": area,
                                                  "created": time.time(), "changed": time.time(), "by": by}
+        fill_project(store["projects"][subject_slug(name)], project_design(raw, None, store["areas"][area]), by)
         return
+    design = area_design(raw) if kind == "area" else project_design(raw, None, store["areas"].get(area or "")) if kind == "project" else {}
     entry = {"id": key, "kind": kind, "name": name, "by": by, "at": time.time(),
              "why": " ".join(str(raw.get("why") or "").split())[:240], "found": found}
     if area:
         entry["area"] = area
+    elif kind == "project" and subject_slug(raw.get("area")):
+        entry["for_area"] = " ".join(str(raw["area"]).split())[:40]  # often suggested beside it, and not there yet
     if into:
         entry["into"] = into
     if kind == "area":
         entry["about"] = " ".join(str(raw.get("about") or "").split())[:200]
         entry["apps"] = [k for k in raw.get("apps") or [] if area_app(k)]
+    if design:
+        entry["design"] = design
     store["suggestions"] = [x for x in store["suggestions"] if x["id"] != key][-(SUGGESTIONS_KEPT - 1):] + [entry]
 
 
@@ -8743,7 +8852,9 @@ def pulse_items(area: str, store: dict, limit: int = PULSE_ITEMS, every: list[tu
 
 def area_suggestions(store: dict, unkept: dict) -> list[dict]:
     """What waits on the owner's yes: bots' proposals, and subjects bots keep naming that aren't projects."""
-    listed = [dict(x) for x in store["suggestions"] if x["id"] not in store["declined"]]
+    listed = [{**x, **({"area": there} if x.get("for_area") and (there := area_of(x["for_area"], store)) else {}),
+               **({"design": design_lines(x, store)} if x.get("design") else {})}
+              for x in store["suggestions"] if x["id"] not in store["declined"]]
     offered = 0
     # A subject that's part of a project already offered isn't offered beside it.
     covered = {alias for x in listed for alias in x.get("aliases") or []}
@@ -8852,6 +8963,10 @@ def change_area(fields: dict) -> None:
                         project["area"] = subject_slug(renamed)
                 slug = subject_slug(renamed)
         store["areas"][slug] = clean_area(updated)
+        for project in store["projects"].values():
+            if project.get("for_area") and area_of(project["for_area"], store) == slug:
+                del project["for_area"]
+                project.setdefault("area", slug)
         if store["areas"][slug]["raising"] != clean_area(current)["raising"]:
             store["areas"][slug]["raising_by"] = None  # the owner's own words again
         if area_rules(store["areas"][slug]) != area_rules(clean_area(current)):
@@ -8861,6 +8976,20 @@ def change_area(fields: dict) -> None:
                 if other:
                     store["areas"][other]["order"] = index
         write_json(PROJECTS, store)
+
+
+def agree_design(slug: str, design: dict) -> None:
+    """Sets a project up as the owner agreed. It's theirs then, so a bot asks before changing it."""
+    with projects_lock:
+        store = load_projects()
+        project = store["projects"].get(slug)
+        if project and design:
+            if (store["areas"].get(project.get("area") or "") or {}).get("record"):
+                design = {k: v for k, v in design.items() if k != "stage"}  # they put it where a record keeps the stage
+            project.update(design)
+            project["filled"] = {k: v for k, v in (project.get("filled") or {}).items() if k not in design}
+            project["changed"] = time.time()
+            write_json(PROJECTS, store)
 
 
 def answer_suggestion(fields: dict) -> None:
@@ -8873,6 +9002,14 @@ def answer_suggestion(fields: dict) -> None:
         or next((x for x in projects_view().get("suggestions") or [] if x["id"] == key), None)
     if not found:
         raise VoiceError("That suggestion has already been answered.")
+    # An app from before designs doesn't show them, so nothing unseen is agreed to there.
+    design = found["design"] if isinstance(found.get("design"), dict) and fields.get("design") is True else {}
+    if found.get("changes") and fields.get("answer") == "accept":
+        if not design:
+            raise VoiceError("Update Hermit to see what this changes.")
+        there = store["areas"].get(found["area"]) if found["kind"] == "area" else store["projects"].get(found["project"])
+        if not there or there.get("merged"):
+            raise VoiceError(f"{found['name']} isn't there any more.")
     with projects_lock:
         store = load_projects()
         store["suggestions"] = [x for x in store["suggestions"] if x["id"] != key]
@@ -8883,9 +9020,13 @@ def answer_suggestion(fields: dict) -> None:
             write_json(PROJECTS, store)
             return
         write_json(PROJECTS, store)
+    if found.get("changes"):
+        if found["kind"] == "area":
+            return change_area({"name": found["name"], **design})
+        return agree_design(found["project"], design)
     name = " ".join(str(fields.get("rename") or found["name"]).split())[:60]
     if found["kind"] == "area":
-        change_area({"name": name, "about": found.get("about") or "", "apps": found.get("apps") or [],
+        change_area({"name": name, "about": found.get("about") or "", "apps": found.get("apps") or [], **design,
                      "bots": [found["by"]] if found.get("by") else []})
         return
     if found["kind"] == "project" and fields.get("into"):
@@ -8896,10 +9037,17 @@ def answer_suggestion(fields: dict) -> None:
         change = {"name": found["name"], "state": "active"}
         if name != found["name"]:
             change["rename"] = name
-        area = fields.get("area") or found.get("area")
+        area = fields.get("area") or found.get("area") or area_of(found.get("for_area"), store)
         if area:
             change["area"] = area
         shape_project(change)
+        with projects_lock:
+            store = load_projects()
+            slug = kept_project(name, store) or kept_project(found["name"], store)
+            if slug and not area and found.get("for_area"):
+                store["projects"][slug]["for_area"] = found["for_area"]  # joins it if it's added after
+                write_json(PROJECTS, store)
+        agree_design(slug, design)
         keep_found(name, found)
         build_project(name)
     elif found["kind"] == "merge":

@@ -288,6 +288,14 @@ project) and **Not this**, which is remembered. Bots keep each project's stage f
 (`hermit_project` with `stage`), and one closed in its source is suggested for archiving. A project's page has
 an area and stage menu.
 
+**Bots set up your workspace:** a bot can design a whole area (what a project there is, its stages, which ones mean it's
+over, what's worth raising, its apps and connectors, its symbol and color) or a project (what done looks like, its day,
+its dashboard), and is told to when work has outgrown its setup, without waiting to be asked. The `area-design` and
+`project-design` skills teach it what makes a good one: what leads each page, which dashboard or visual answers which
+question, and what evidence it needs. A project's blanks are filled in at once. A new area, a new project, and a change
+to anything you set wait on Projects for one tap, with every line shown and what it says now. Bots never set which bots
+work in an area, whether they add projects, or whether they prepare work.
+
 **Found in your chats:** choose which bots' chats may be read (the offer on Projects, or **Settings → Features → Find
 projects**), and once a day Sonnet, through Hermes, reads the last 45 days of them and their cards for efforts that
 run across chats, whether or not they have a record anywhere. It's off until you choose, and it only suggests: a new
@@ -1322,7 +1330,7 @@ HermitLive/             Live Activity and inbox widget extension
 Shared/                 Code used by the app and extensions
 Config/                 Extension plists and entitlements
 bridge/                 Mac bridge, face renderer, launchd service, installer
-plugin/hermes-cards/    Hermes plugin, its skills (mini-apps, card-designs) and tests
+plugin/hermes-cards/    Hermes plugin, its skills (mini-apps, card-designs, area-design, project-design) and tests
 HermitTests/            Unit tests for the app
 scripts/linux-box.sh    A Linux machine in Docker, to try the bridge and setup as a server would run them
 scripts/fake-oidc-proxy.py  A test OIDC provider and sign-in proxy in front of the server
@@ -1499,6 +1507,9 @@ in five kept aside. Raise `TIDINGS_PROMPT` in the bridge whenever the ask or the
 **Project brief prompt work:** `scripts/brief-eval.py`, run with Hermes's Python, asks the model Hermit uses for briefs
 about made-up projects and counts what was raised wrongly and what was missed. `--against origin/main` compares with an
 older prompt, and `--show` prints every action.
+
+**Area and project design skills:** `scripts/design-check.py`, run with Hermes's Python, gives the model made-up work with
+and without the skill and checks the design it sends.
 
 **Tidying up:** `scripts/clean.sh` removes stale build folders, leftover `hermit-*` simulators and idle
 `idb` helpers. Builds go in `build/dev`, `build/tests` and `build/release`.

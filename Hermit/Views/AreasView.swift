@@ -128,6 +128,7 @@ extension Suggestion {
     /// What its card says while an answer is on its way, and once it's in. Turning one down says no more.
     func words(accept: Bool, rename: String?, area: String?, into: String?) -> (working: String, done: String?) {
         guard accept else { return ("Removing…", nil) }
+        if changes == true { return ("Changing \(name)…", "Changed") }
         if let target = into ?? (kind == "merge" ? self.into : nil) { return ("Merging into \(target)…", "Merged into \(target)") }
         switch kind {
         case "archive": return ("Archiving…", "Archived")
@@ -166,6 +167,25 @@ struct SuggestionCard: View {
                     ForEach(found, id: \.self) { line in
                         Label(line, systemImage: "checkmark").font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
                             .labelStyle(.titleAndIcon).lineLimit(suggestion.bots == nil ? 1 : 2)
+                    }
+                }
+            }
+            if let design = suggestion.design, !design.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(design, id: \.self) { line in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(line.label).font(.system(size: scaled(12), weight: .medium)).foregroundStyle(Theme.secondary)
+                            if let symbol = line.symbol {
+                                Image(systemName: symbol).font(.system(size: scaled(16)))
+                            } else {
+                                Text(line.value).font(.system(size: scaled(14))).fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let was = line.was {
+                                Text("Now: \(was)").font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
@@ -219,13 +239,13 @@ struct SuggestionCard: View {
                 // With no area that fits, it's kept outside them rather than put in the first.
                 answer(true, nil, suggestion.kind == "project" ? suggestion.area : nil, nil)
             }
-            if suggestion.kind == "project" || suggestion.kind == "area" {
+            if suggestion.changes != true, suggestion.kind == "project" || suggestion.kind == "area" {
                 button("Rename", primary: false) {
                     newName = suggestion.name
                     renaming = true
                 }
             }
-            if suggestion.kind == "project" {
+            if suggestion.kind == "project", suggestion.changes != true {
                 Menu {
                     if !areas.isEmpty {
                         Section("Add to") {
@@ -260,6 +280,7 @@ struct SuggestionCard: View {
 
     private var heading: String {
         switch suggestion.kind {
+        case _ where suggestion.changes == true: "Change \(suggestion.name)"
         case "area": "New area: \(suggestion.name)"
         case "merge": "Merge \(suggestion.name) into \(suggestion.into ?? "")"
         case "archive": "Archive \(suggestion.name)"
@@ -270,6 +291,7 @@ struct SuggestionCard: View {
 
     private var primaryLabel: String {
         switch suggestion.kind {
+        case _ where suggestion.changes == true: "Change"
         case "merge": "Merge"
         case "archive": "Archive"
         case "move": "Move"

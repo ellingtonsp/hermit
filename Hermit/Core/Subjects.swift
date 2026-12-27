@@ -684,6 +684,18 @@ struct Suggestion: Decodable, Sendable, Hashable, Identifiable {
     /// For one found in your chats: every bot it came up with, and a date you gave, as YYYY-MM-DD.
     var bots: [String]?
     var due: String?
+    /// How it would be set up, line by line, and whether that changes one you have.
+    var design: [Line]?
+    var changes: Bool?
+
+    struct Line: Decodable, Sendable, Hashable {
+        let label: String
+        let value: String
+        /// What it says now, when this would change it.
+        var was: String?
+        /// Shown in place of the value, for an area's symbol.
+        var symbol: String?
+    }
 }
 
 /// One area's page: its projects and its pulse.
@@ -834,6 +846,7 @@ extension HermesAPI {
     func answer(_ suggestion: Suggestion, accept: Bool, rename: String? = nil, area: String? = nil,
                 into: String? = nil) async throws -> ProjectList {
         var fields: [String: any Sendable] = ["suggestion": suggestion.id, "answer": accept ? "accept" : "decline"]
+        if suggestion.design != nil { fields["design"] = true }  // shown on its card, so agreed to with it
         fields["rename"] = rename
         fields["area"] = area
         fields["into"] = into
