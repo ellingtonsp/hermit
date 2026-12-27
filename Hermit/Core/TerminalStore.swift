@@ -13,6 +13,8 @@ final class TerminalTab: NSObject, Identifiable {
     private(set) var ended = false
     /// Changes as output arrives, so the session's card redraws its preview.
     private(set) var version = 0
+    /// Keystrokes on their way out, and why the last ones didn't go.
+    private(set) var outbox: TerminalOutbox!
     /// Its herdr agents, for a connection to herdr on the Mac.
     var herdr: HerdrStatus?
 
@@ -27,7 +29,6 @@ final class TerminalTab: NSObject, Identifiable {
     @ObservationIgnored private var offset = 0
     @ObservationIgnored private weak var store: TerminalStore?
     @ObservationIgnored private var stream: Task<Void, Never>?
-    @ObservationIgnored private var outbox: AsyncStream<Data>.Continuation?
     @ObservationIgnored private var sizeTask: Task<Void, Never>?
 
     init(info: TerminalSessionInfo, store: TerminalStore) {
@@ -54,7 +55,10 @@ final class TerminalTab: NSObject, Identifiable {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         pan.delegate = self
         view.addGestureRecognizer(pan)
-        startSending()
+        outbox = TerminalOutbox { [weak self] data in
+            guard let self, let api = self.store?.api else { throw URLError(.notConnectedToInternet) }
+            try await api.terminalInput(id: self.id, data: data)
+        }
     }
 
     @ObservationIgnored private var panRemainder: CGFloat = 0
@@ -157,25 +161,9 @@ final class TerminalTab: NSObject, Identifiable {
         version &+= 1
     }
 
-    /// Keystrokes go out one request at a time, in order. Ones typed while a request is out go together.
-    private func startSending() {
-        let (inputs, continuation) = AsyncStream<Data>.makeStream()
-        outbox = continuation
-        Task { [weak self] in
-            var pending = Data()
-            for await chunk in inputs {
-                pending.append(chunk)
-                guard let self, let api = self.store?.api else { pending.removeAll(); continue }
-                let batch = pending
-                pending.removeAll()
-                try? await api.terminalInput(id: self.id, data: batch)
-            }
-        }
-    }
-
     func send(_ bytes: [UInt8]) {
         guard !ended else { return }
-        outbox?.yield(Data(bytes))
+        outbox.add(Data(bytes))
     }
 
     /// The last lines on screen, for the session's card.
@@ -188,7 +176,7 @@ final class TerminalTab: NSObject, Identifiable {
     }
 
     func close() {
-        outbox?.finish()
+        outbox.close()
         detach()
         guard let api = store?.api else { return }
         let id = id

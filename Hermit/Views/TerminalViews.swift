@@ -322,7 +322,7 @@ private struct TerminalScreen: View {
             }
         }
         .overlay(alignment: .top) {
-            if let error = terminal.errorText {
+            if let error = terminal.errorText ?? (tab.ended ? nil : tab.outbox.problem) {
                 Text(error)
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Color.white)
