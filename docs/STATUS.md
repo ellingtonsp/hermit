@@ -2,7 +2,15 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
-## Area and project design skills (2026-12-27, bridge 0.75.44, unpublished)
+## Tighter limits on what bots set up (2026-12-27, bridge 0.75.45, unpublished)
+
+- Five gaps an audit found: a yes could land on a version not shown; any bot could change any area's words or fill its
+  projects; a private project's goal and sources were readable by every bot; a day taken off could come back; and a
+  renamed stage lost its finished mark.
+- **Unit tests:** each one, and that a card's id works from an app that doesn't know about versions.
+- **Not tested:** a real bot, and the "changed after it was shown" message on a phone.
+
+## Area and project design skills (2026-12-27, bridge 0.75.44)
 
 - Bots can set up whole areas and projects, and two skills teach them how. They fill a project's blanks themselves and
   suggest the rest, shown line by line on Projects.
@@ -13,7 +21,7 @@ Last updated 2026-12-27. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real bot using them, whether bots offer without being asked, a small model, iPad, the Mac app and a
   real phone.
 
-## Finished stages and what's worth raising (2026-12-27, bridge 0.75.43, unpublished)
+## Finished stages and what's worth raising (2026-12-27, bridge 0.75.43)
 
 - An area's owner picks the stages that mean a project is over and says what's worth raising, and a bot can change those
   words when asked. The brief weighs each action against the project's stage and whether it's this project's. It reads

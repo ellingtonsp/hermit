@@ -575,7 +575,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
   `pages_due` compare it too: `still_true` alone only counts once something else has asked for a refresh. A changed area
   doesn't wait the two hours between reads. Quiet projects wait until opened or due, so a change doesn't have bots
   preparing work on projects put aside.
-- Bots change `raising` through `hermit_project` (`set_raising`), at once. The tool says only when the owner asks, but a bot
+- An area's bots change `raising` through `hermit_project` (`set_raising`), at once. The tool says only when the owner asks, but a bot
   misled by an email could still do it, so the change is kept with the bot's name and the owner's own words before
   it (`raising_by`) for Undo. The worst it can do is change what's listed: the words reach only the brief's prompt, and
   `PREPARE_ASK` says nothing goes out until a card is tapped, whatever an item says.
@@ -583,6 +583,16 @@ Why things are built the way they are, and the traps already hit. Check here bef
   blank, ask before changing what the owner set, never touch permissions (`AREA_DESIGN` and `PROJECT_DESIGN` are all a
   bot can name). A project's `filled` says which parts a bot set, so a bot can correct them; `shape_project` and an
   agreed design take a part off it. An area always asks, since its setup reaches every project in it.
+- **Who may do it without a yes (bridge 0.75.45).** `works_in`: the area's bots and the one that reads its records. Any other
+  bot's `raising` or fill becomes a suggestion instead (`may_fill`). With no area, any bot fills a project unless it's
+  private, when only a bot that brought it does. Having attached a source doesn't count, since any bot can attach one.
+  The plugin's `_knows` keeps a private project's details to the same bots.
+- **A yes is for what was on screen.** A bot can send a new version under the same id, so a suggestion's id goes out with a
+  hash of what its card says (`shown_id`), "was" lines included, and a yes with another hash is refused. It's in the id so
+  that apps from before it are covered too. A no covers every version.
+- `cleared` on a project lists what the owner took off, so it isn't taken for a blank. Only something that was there counts.
+- Stages renamed by a bot's design keep their finished mark (`renamed_stages`): by the old name's words, or by place when
+  the list is as long as it was. The old name stays in `finished` for projects still at it. When neither tells, it's left.
 - An app from before designs would show only a name and a reason, so the app says `design: true` when it answers one it
   showed. Without that a new area or project is made without its design, and a change is refused.
 - Bots often suggest an area and its first project together. The project keeps `for_area` until that area is there,

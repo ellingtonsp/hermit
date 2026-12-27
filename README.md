@@ -292,8 +292,8 @@ an area and stage menu.
 over, what's worth raising, its apps and connectors, its symbol and color) or a project (what done looks like, its day,
 its dashboard), and is told to when work has outgrown its setup, without waiting to be asked. The `area-design` and
 `project-design` skills teach it what makes a good one: what leads each page, which dashboard or visual answers which
-question, and what evidence it needs. A project's blanks are filled in at once. A new area, a new project, and a change
-to anything you set wait on Projects for one tap, with every line shown and what it says now. Bots never set which bots
+question, and what evidence it needs. An area's own bots fill in its projects' blanks at once. A new area, a new project, and a change
+to anything you set or took off wait on Projects for one tap, with every line shown and what it says now. Bots never set which bots
 work in an area, whether they add projects, or whether they prepare work.
 
 **Found in your chats:** choose which bots' chats may be read (the offer on Projects, or **Settings → Features → Find
