@@ -62,6 +62,24 @@ enum Integrations {
         UserDefaults.standard.object(forKey: key) as? Bool ?? value
     }
 
+    /// The Mac's switches that share a saved setting here: the Mac's name, the setting, and how it starts.
+    private static let shared: [(name: String, key: String, standard: Bool)] = [
+        ("messagesRead", messagesRead, false), ("notes", notes, false), ("terminal", terminal, false),
+        ("cardActions", cardActions, false), ("macCalls", macCalls, true),
+        ("macDictation", macDictation, true), ("dictationTidy", dictationTidy, true),
+        ("botBrowser", botBrowser, false), ("macScreen", macScreen, false), ("browserLogins", browserLogins, true),
+        ("subjects", subjects, false),
+        ("cardHelpers", cardHelpers, true), ("prepareWork", prepareWork, true),
+        ("infoCards", infoCards, true), ("pageRefresh", pageRefresh, true),
+        ("nextStep", nextStep, true),
+    ]
+
+    /// Puts a switch back to off, after the Mac refused to turn it on.
+    static func turnOff(_ name: String) {
+        if name == "recaps" { UserDefaults.standard.set(0, forKey: Recap.afterKey) }
+        if let key = shared.first(where: { $0.name == name })?.key { UserDefaults.standard.set(false, forKey: key) }
+    }
+
     /// The Mac decides what bots may reach, so it needs to hear about changes.
     static var macSettings: [String: Bool] {
         // Summaries are written on the Mac from a chat's text, so the Mac refuses them while this is off.
@@ -77,14 +95,7 @@ enum Integrations {
 
     /// Takes the Mac's switches as they stand, so a change made on another device shows here too.
     static func adopt(_ held: [String: Bool]) {
-        for (name, key, standard) in [("messagesRead", messagesRead, false), ("notes", notes, false), ("terminal", terminal, false),
-                                       ("cardActions", cardActions, false), ("macCalls", macCalls, true),
-                                       ("macDictation", macDictation, true), ("dictationTidy", dictationTidy, true),
-                                       ("botBrowser", botBrowser, false), ("macScreen", macScreen, false), ("browserLogins", browserLogins, true),
-                                       ("subjects", subjects, false),
-                                       ("cardHelpers", cardHelpers, true), ("prepareWork", prepareWork, true),
-                                       ("infoCards", infoCards, true), ("pageRefresh", pageRefresh, true),
-                                       ("nextStep", nextStep, true)] {
+        for (name, key, standard) in shared {
             if let value = held[name], value != isOn(key, default: standard) { UserDefaults.standard.set(value, forKey: key) }
         }
     }
