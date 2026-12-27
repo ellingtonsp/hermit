@@ -63,7 +63,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
   marks it, and `followsBotChat` is what the Bot Chat lookups check: the chat's load, the inbox refresh
   every five minutes, and `isViewing`, which keeps notifications quiet. Leave any of them on `usesBotChat`
   and the chat jumps back to the Bot Chat in the middle of reading. A tapped notification opens the session it
-  came from (`pendingSession`), and `open(session:)` treats the Bot Chat's own id as a request to go back.
+  came from (`pendingOpen`), and `open(session:)` treats the Bot Chat's own id as a request to go back.
   Pills are fetched from 100 sessions, because routine runs fill most of a profile's 40 newest sessions.
 - **Only the Bot Chat follows the live feed.** A session moved off the Bot Chat streams through its run's own
   events, like a side chat. With the live feed too, every word arrived twice and the reply came out
@@ -85,6 +85,10 @@ Why things are built the way they are, and the traps already hit. Check here bef
 - **What's New** shows once after an update, on Home, from `WhatsNew.releases` (build numbers, newest last).
   `whatsNew.seenBuild` remembers the build last seen. A fresh install sees nothing; an update from before
   the screen existed counts from the build just before this one, so it still sees this build's notes.
+- **Keys that don't arrive.** `TerminalOutbox` sends one request at a time, in order. When one fails, what was
+  waiting is dropped, and so is anything typed without a 1.5 second pause after it: the end of a command whose
+  start was lost is a different command. Nothing is sent again by itself, since the lost request may have
+  arrived. The screen says "Not connected" until a key gets through.
 - **Who gets a shell.** Every holder of a device key could open the terminal, and device keys are easy to
   get: `/pair/new` takes any device key or the default bot's, so a bot can be asked for a pairing code, and
   `/access/enroll` trades a profile key for a device key. So the terminal is allowed per device
@@ -372,7 +376,17 @@ Why things are built the way they are, and the traps already hit. Check here bef
 
 ## Live Activities
 
-- `ContentState` in `Shared/BotActivity.swift` and `live_state` in the bridge must keep the same keys.
+- `ContentState` in `Shared/BotActivity.swift` and `live_state` in the bridge must keep the same keys. The one
+  exception is `problem`, which only the app sets and which is optional, so the bridge's pushes and activities
+  already running still read. A push replaces the whole state, which clears it.
+- Allow and Deny change the activity and the widget only once the Mac has answered (`ApprovalAnswer`). On a
+  failure the buttons stay, with a line saying why. The bridge gives the same error for a refusal and for an
+  approval that's gone, so the app then asks `/controls` whether the prompt is still waiting, and clears it if
+  not. A copy of Hermit in the background has about 30 seconds, so these requests give up after 18
+  (`Delivery.within`), and a timeout is worded as unsure, never as failed.
+- A notification's Reply, Allow, Deny and choices do the same: the card closes only after the run starts, and a
+  failure posts a local notification with the typed words. Tapping it opens that session with the words in the
+  composer. Nothing is sent again by itself.
 - `Activity` isn't Sendable, so anything touching it runs in a nonisolated function.
 - `Shared/` is one synchronized group in both the app and `HermitLive`. A `LiveActivityIntent` must exist in
   both, and iOS runs it in the app.
@@ -458,7 +472,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
 - Unread state lives in the bridge's `inbox.json`, keyed by `profile:session`. A chat seen for the first time
   starts read, or years of history would count as new.
 - Only final replies count. Rows with `tool_calls` are mid-turn text, and silent replies never show.
-- The app polls `/inbox/state` every 6 seconds on Home. A rising count triggers a full refresh for previews.
+- The app polls `/inbox/state` every 3 seconds on Home, slower when it's quiet (`HomePace`, below). A rising count triggers a full refresh for previews.
 - The bridge reads `Watcher.pending` directly and never calls `snapshot()`, because that marks the turn as
   being watched and would suppress the "Needs your OK" push.
 - `Bot.pinned` is false after unpinning, because nil lets a pin set in Hermes come back on the next sync.
@@ -659,6 +673,8 @@ Why things are built the way they are, and the traps already hit. Check here bef
 - An area is one `NavigationStack`: projects push with a back button named for the area. A card's subject chip
   hides on that project's own page (`shownProject`), since it opened the same page in a second drawer.
 - Pages above a chat close when it opens: AreaView dismisses on `pendingChat`, or the chat opened behind it.
+  Everything Home presents, the Terminal, the bot browser and the Mac's screen too, closes in one place,
+  `closeEverything`. A new sheet or cover on Home goes in there too.
 - `write_brief`: the project's people come from its cards' threads (the owner's domains left out), their mail
   from the last 45 days is read, and each thread's newest message decides who wrote last. A search's `from` is
   who started the thread: it once produced "Tina replied today" for the owner's own note. Items must cite
@@ -743,6 +759,9 @@ Why things are built the way they are, and the traps already hit. Check here bef
   a button labeled "Don't send".
 - `mail-sent.json` records `pending` before calling `gog`. Keep that order. A timeout may have sent, so
   it must block a retry instead of risking a second email.
+- "No Gmail account is set up" is said only when the Mac answered with none. If it couldn't be asked, the card
+  says that, and a tap on Send asks again. When the From address turns up only on that tap, the card shows it
+  and waits for a second tap, so nobody sends from an address they haven't seen.
 - launchd's `PATH` has no Homebrew, and `gog_env.sh` needs `timeout` and `op`. `run_gog` adds it.
 - `source gog_env.sh | something` runs in a subshell, which loses the export.
 
@@ -791,6 +810,9 @@ CallKit, the job, updates, typing, approvals, the transcript. Traps found buildi
   doesn't, since OpenAI refuses unknown fields.
 - `macCalls` is in `ON_UNLESS_OFF` on the bridge, so a missing setting means on, and an app too old to know
   the switch leaves it as it was.
+
+A call the voice service ends goes to CallKit too (`reportCall(with:endedAt:reason:)`), or the phone kept showing
+a call that was over.
 
 The Call Bot shortcut sets `pendingCall` and `pendingProfile`. The chat starts the call after it has
 loaded, so the call begins with the chat's context. Its Siri phrases avoid the word "call": Hermit uses
@@ -922,6 +944,8 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   its stretch finished is dropped (`finishedUpTo`). The Mac engine doesn't do it: a request a second over
   the network to someone's computer. `HERMES_DICTATION_LIVE=1` (debug) turns it on for any engine. The
   voice log has each look's time and a total at Stop.
+- A chat can be left while iOS is still asking about the microphone. Both dictation paths note their generation
+  before the wait and stop if it changed, or the microphone came on for a chat no longer on screen.
 - Hold to talk is in `ChatView.dictateButton`: a `DragGesture` held 0.35 s starts dictation, and letting go
   calls `stop(then:)` and sends. The button and its hold state share one branch of `trailingControls`, or
   the touch is lost when recording starts and the controls change. A touch taken away, such as by the first
@@ -1262,6 +1286,12 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
 - Refreshes of one kind share a run (`AppStore.once`): a second call made while one is going waits for it.
   Coming back from the background does the full refresh. Coming back from a Face ID prompt, Control Center
   or a banner only refreshes the counts.
+- Home asks every 3 seconds, and every 12 after about a minute with no news and no bot working (5 beside a chat
+  on an iPad or a Mac, which leaves the asking to Home). Any change, a touch anywhere in the window
+  (`TouchNotice`, which never claims the touch) or coming back to the app or the list brings back 3. All rows
+  reload every half minute, or every two minutes when quiet.
+- A `.task` keeps the `@Environment` values it started with. Home's loop checked `scenePhase` inside itself,
+  read `inactive` from a cold launch for good, and never polled. Put the phase in the task's `id`.
 - A view that needs one fast-changing value should be a small view of its own (`WaitingTray` in the chat),
   so the value's changes redraw that view and not its parent.
 - A streaming reply's finished paragraphs are parsed once (`StreamingMarkdown`). Only the text after the
@@ -1370,7 +1400,7 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
   on the chosen bot, with `MorningBrief.prompt` and a cron line like `30 7 * * 1-5`. Moving it to another bot
   deletes it from the first, so there's one.
 - `reply_push` gives that routine's reply the `hermit.brief` category: **Call** (foreground) sets
-  `pendingProfile`, `pendingSession` and `pendingCall`, so the chat opens and calls, the same path as the
+  `pendingOpen` and `pendingCall`, so the chat opens and calls, the same path as the
   Call Bot shortcut. The call's context already includes recent chat, so the brief is in it.
 - Ringing is general, not the brief's: see Bot calls.
 
@@ -1386,6 +1416,11 @@ queued behind the turn or still uploading also keeps the chat where it is, since
 The box and any unsent message are set aside with their session (`parked`) and come back with it. A load checks
 the session after every await, since one started for the old session could publish over the new one. Coming back, the
 session's working state comes from the inbox (`awayActivity`), like a turn started on another device.
+
+What to open is one value, `AppStore.pendingOpen` (bot, session, message, words for the composer). It was three
+properties read by two handlers, and a session left behind by one could be opened in the next bot's chat. When
+the chat can't switch (`canSwitch`), it stays on its session and says so, rather than jumping to a message that
+isn't there.
 
 `turnSubmitted` goes false again the moment `run()` passes its cancellation check, not at the very end. The
 tail after it (a 250 ms wait, `finishPacing`, the reload) runs for seconds, and a switch inside it cancelled

@@ -2,6 +2,19 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
+## Actions that fail say so (2026-12-27, unreleased, app only)
+
+- Allow and Deny on the Live Activity and widget, notification answers, terminal keys, mail cards, group messages,
+  project changes and put-off cards no longer look done when the Mac didn't take them. A lost notification reply
+  comes back as a note, and tapping it puts the words in that chat's composer. A notification opens the right
+  session over whatever is on screen, or says the bot is busy. Home asks for news from a cold launch, every 3
+  seconds, or every 12 when quiet.
+- **iPhone simulator, against a fake server, and unit tests:** all of the above, except as listed next.
+- **Not tested:** the widget's failure line, notification Allow, Deny and choice buttons, closing the bot browser,
+  and the iPad and Mac layouts.
+- **Needs a real phone:** the call screen closing when the voice service hangs up, the microphone staying off when
+  a chat is left during the permission question, and scrolling on Home with the touch watcher.
+
 ## Lost text in chats (2026-12-27, unreleased, app only)
 
 - Queued, steered, uploading and failed messages, and the half of a stopped or interrupted reply, stay on screen

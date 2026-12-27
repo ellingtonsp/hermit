@@ -33,18 +33,14 @@ final class AppStore {
     private(set) var groupPrefs: [String: GroupPrefs] = [:]
     /// Names for every Hermes bot, including ones not paired on this phone.
     private(set) var botNames: [String: String] = [:]
-    /// Set by tapping a notification, and cleared once that chat opens.
-    var pendingProfile: String?
-    /// Set by tapping the call strip, which goes back to the call's chat from anywhere.
-    var pendingChat: Bot?
+    /// The chat a tapped notification, a card or the call strip asks for, cleared once it opens. See `ChatOpening`.
+    var pendingOpen: ChatOpening?
     /// A screen a tapped notification asks for, such as "watch-guide" when a bot proposes a line for it.
     var pendingScreen: String?
     /// New Project was chosen from a menu, for Projects to start once it's showing.
     var startsProject = false
     /// Text to leave in the composer of that bot's chat, for the user to read and send.
     var pendingDraft: PendingAsk?
-    /// The session a tapped notification came from, so a chat moved to another session goes back to it.
-    var pendingSession: String?
     /// Set by the Mac's Settings menu item, and cleared once Settings is showing.
     var wantsSettings = false
     /// Whether Tidings is switched on, as the Mac last said. Kept so the feed's button is there at launch.
@@ -728,19 +724,23 @@ final class AppStore {
 
     /// Puts a card off until a day, or brings it back now with nil. Shown at once, and put back if the Mac
     /// didn't save it.
-    func moveCard(_ card: String, session: String, profile: String, to day: String?) {
+    /// The task's answer is whether the Mac saved it, for a page that showed it as moved.
+    @discardableResult
+    func moveCard(_ card: String, session: String, profile: String, to day: String?) -> Task<Bool, Never>? {
         let before = inbox[session]
         inbox[session] = before?.moving(card: card, to: day)
         publishSnapshot()
-        guard let api = api(for: profile) else { return }
-        Task {
+        guard let api = api(for: profile) else { return nil }
+        return Task {
             do {
                 try await api.moveCard(session: session, card: card, day: day)
                 moveProblem = nil
+                return true
             } catch {
                 inbox[session] = before
                 publishSnapshot()
                 moveProblem = Self.friendly(error)
+                return false
             }
         }
     }

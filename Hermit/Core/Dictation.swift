@@ -123,6 +123,8 @@ final class StretchDictation {
     /// Bumped on every start and on a failure, so stretches from an old session are dropped.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var isStarting = false
+    /// Replaced in tests, which can't answer the system's question.
+    @ObservationIgnored var askPermission: () async -> Bool = { await AVAudioApplication.requestRecordPermission() }
     /// The stretch being said, as last written out, shown after the finished pieces until its own piece lands.
     @ObservationIgnored private(set) var saying = ""
     @ObservationIgnored private var liveWatch: Task<Void, Never>?
@@ -167,7 +169,11 @@ final class StretchDictation {
         errorText = nil
         // Only the microphone: the words are written out by the Mac or by Whisper, not by Apple.
         VoiceLog.note("dictation: starting with \(type(of: transcriber))")
-        guard await AVAudioApplication.requestRecordPermission() else {
+        // The question can sit there while the chat is left, which cancels this one: the microphone stays off.
+        let asked = generation
+        let allowed = await askPermission()
+        guard asked == generation else { return }
+        guard allowed else {
             VoiceLog.note("dictation: no microphone permission")
             errorText = "Allow the microphone for Hermit in Settings."
             return

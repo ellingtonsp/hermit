@@ -390,9 +390,7 @@ struct AreaView: View {
                     guard let bot = store.bots.first(where: { $0.profile == card.profile }) else { return }
                     Haptics.step()
                     dismiss()
-                    store.pendingJump = .init(profile: bot.profile, message: card.message)
-                    if let session = card.session, session != bot.sessionId { store.pendingSession = session }
-                    store.pendingChat = bot
+                    store.openChat(bot, session: card.session, message: card.message)
                 }
                 let suggestions = answers.left(page?.suggestions)
                 if !suggestions.isEmpty {
@@ -658,9 +656,7 @@ struct AreaView: View {
         guard let bot = store.bots.first(where: { $0.profile == item.profile }) else { return }
         Haptics.step()
         dismiss()
-        store.pendingJump = .init(profile: bot.profile, message: item.message)
-        if item.session != bot.sessionId { store.pendingSession = item.session }
-        store.pendingChat = bot
+        store.openChat(bot, session: item.session, message: item.message)
     }
 
     // MARK: Changes

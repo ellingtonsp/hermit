@@ -60,9 +60,6 @@ struct DecisionDeck: View {
                 HStack {
                     SectionLabel(text: title, tint: tint, symbol: "hand.tap", help: Help.deck).padding(.leading, -6)
                     Spacer()
-                    if let problem {
-                        Text(problem).font(.system(size: scaled(12))).foregroundStyle(Theme.secondary).lineLimit(1)
-                    }
                     if live.count > 1 {
                         let index = (live.firstIndex { $0.id == current(live) } ?? 0) + 1
                         Text("\(index) of \(live.count)").font(.system(size: scaled(13), weight: .medium))
@@ -71,6 +68,11 @@ struct DecisionDeck: View {
                     }
                 }
                 .padding(.horizontal, 6)
+                // On its own line, since beside the title it was cut off after a few words.
+                if let problem {
+                    Text(problem).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6)
+                }
                 if live.count > 1 {
                     // Where you are in the stack, as dots, a few at most.
                     HStack(spacing: 5) {
@@ -247,8 +249,20 @@ struct DecisionDeck: View {
     private func put(off card: DeckCard, until day: String?) {
         guard let day, let session = card.session ?? bot(card)?.sessionId else { return }
         handled[card.id] = "Moved"
-        store.moveCard(card.message, session: session, profile: card.profile, to: day)
         tray.add(card, label: "Moved", note: "Upcoming, \(CardDay.name(day))")
+        let saving = store.moveCard(card.message, session: session, profile: card.profile, to: day)
+        Task {
+            if await saving?.value == true {
+                problem = nil
+                return
+            }
+            // The Mac didn't save it, so the card comes back.
+            withAnimation(.snappy) {
+                handled[card.id] = nil
+                tray.remove(card)
+            }
+            problem = "Not moved. " + (store.moveProblem ?? "Connect to your \(Host.name) first.")
+        }
     }
 
     /// A card in a loaded chat: answered there as in the chat itself, which runs it apart or queues it when the
@@ -382,6 +396,8 @@ private struct SideOpen: Shape {
         items.removeAll { $0.id == card.id }
         items.insert(Item(id: card.id, card: card, label: label, job: job, inChat: inChat, note: note, started: .now), at: 0)
     }
+
+    func remove(_ card: DeckCard) { items.removeAll { $0.id == card.id } }
 
     func clear() { items.removeAll() }
 

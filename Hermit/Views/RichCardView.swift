@@ -167,7 +167,8 @@ struct RichCardView: View {
         }
         .onAppear { if inputs.isEmpty { inputs = CardBlocksView.defaults(card.blocks) } }
         .task(id: isDraft) {
-            if isDraft, let mail { accounts = await mail.mailAccounts }
+            // Asked again on coming back into view while there are none, in case the Mac was out of reach.
+            if isDraft, accounts.isEmpty, let mail { accounts = (try? await mail.mailAccounts()) ?? [] }
         }
         .foregroundStyle(Theme.primary)
         .padding(18)
@@ -478,20 +479,10 @@ struct RichCardView: View {
                 cheers += 1
                 return
             }
-            guard let from = fromAddress else {
-                sendError = "No Gmail account is set up on the \(Host.name)."
-                return
-            }
             sending = true
             sendError = nil
             Task {
-                do {
-                    try await mail.sendMail(finalDraft, from: from, onCard: mailCard, session: mailSession)
-                    cheers += 1
-                } catch {
-                    sendError = AppStore.friendly(error)
-                    Haptics.warning()
-                }
+                await sendMail(mail, onCard: mailCard)
                 sending = false
             }
         } else if action.call != nil, action.confirm != false {
@@ -500,6 +491,30 @@ struct RichCardView: View {
         } else {
             // Discarding has no text to preserve. Anything else carries the exact final version.
             perform(filled(action), isDraft && action == primary ? finalDraft : nil)
+        }
+    }
+
+    /// The accounts are asked for again when there are none yet, since not hearing from the Mac isn't the same as
+    /// it having no Gmail account. An address that only turns up now is shown first, never sent from unseen.
+    private func sendMail(_ mail: ChatModel, onCard id: String) async {
+        do {
+            if accounts.isEmpty {
+                let shown = finalDraft.fields?.first { $0.label.lowercased() == "from" }?.value
+                accounts = try await mail.mailAccounts()
+                if let from = fromAddress, from != shown {
+                    sendError = "This goes from \(from). Tap again to send it."
+                    return
+                }
+            }
+            guard let from = fromAddress else {
+                sendError = "No Gmail account is set up on the \(Host.name)."
+                return
+            }
+            try await mail.sendMail(finalDraft, from: from, onCard: id, session: mailSession)
+            cheers += 1
+        } catch {
+            sendError = AppStore.friendly(error)
+            Haptics.warning()
         }
     }
 

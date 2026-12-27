@@ -46,6 +46,9 @@ struct HomeView: View {
     @State private var openRoom: GroupRoom?
     @State private var showModels = false
     @State private var showVoices = false
+    /// How often to ask for news, and a count that starts the asking over when it had slowed down.
+    @State private var pace = HomePace()
+    @State private var wakes = 0
     /// Set in the background, so coming back can tell a real return from a passing Face ID prompt.
     @State private var wasAway = false
     @FocusState private var searchFocused: Bool
@@ -200,17 +203,9 @@ struct HomeView: View {
         .onChange(of: store.pendingScreen, initial: true) { _, screen in
             guard screen == "watch-guide" || screen == "tidings" else { return }
             store.pendingScreen = nil
-            dismissSheets()
-            TerminalStore.shared.isPresented = false
+            closeEverything()
             // A bot's proposal opens the guide; a meeting prep card opens the feed it's in.
             if screen == "watch-guide" { showWatchGuide = true } else { go(.tidings) }
-        }
-        .onChange(of: store.pendingChat) { _, bot in
-            guard let bot else { return }
-            store.pendingChat = nil
-            dismissSheets()
-            TerminalStore.shared.isPresented = false
-            show(bot)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             hasRoom = $0 >= Self.splitWidth
@@ -281,31 +276,39 @@ struct HomeView: View {
             #endif
         }
         .task {
-            // Status every three seconds, which also reloads a row the moment it changes. Every half minute
-            // all the rows are reloaded anyway, for anything the status can't show.
-            var ticks = 0
             await store.refreshTidings()
             await store.refreshOverview()
             await store.refreshPluginUpdate()
+        }
+        // Status every few seconds, which also reloads a row the moment it changes, and now and then all the rows
+        // anyway, for anything the status can't show. Slower while nothing happens (see `HomePace`).
+        // Started over when the app becomes active, not checked inside: a task keeps the `scenePhase` it began
+        // with, which at a cold launch is inactive, and then it would never ask at all.
+        .task(id: Polling(active: scenePhase == .active, wakes: wakes)) {
+            guard scenePhase == .active else { return }
+            if wakes > 0 { await store.refreshInbox() }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: .seconds(pace.wait(besideChat: isSplit)))
                 // An open chat on a phone covers the list and keeps the status fresh itself.
-                guard scenePhase == .active, isSplit || path.isEmpty else { continue }
-                ticks += 1
-                if ticks % 10 == 0 {
+                guard !Task.isCancelled, isSplit || path.isEmpty else { continue }
+                let before = store.inbox
+                if pace.wantsFull() {
                     await store.refresh()
                     await store.refreshTidings()
                     await store.refreshOverview()
                 }
                 await store.refreshInbox()
+                pace.round(changed: store.inbox != before, busy: store.inbox.values.contains(where: \.working))
             }
         }
+        .background { TouchNotice { wakePolling() }.accessibilityHidden(true) }
         // Coming back to the app or to the list is when it has to be right, so don't wait for the next tick.
         // Only a return from the background reloads everything. Face ID, Control Center and a notification
         // banner also pass through inactive and back, and the counts are enough for those.
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { wasAway = true }
             guard phase == .active else { return }
+            wakePolling()
             let full = wasAway
             wasAway = false
             Task {
@@ -320,6 +323,7 @@ struct HomeView: View {
         }
         .onChange(of: path.count) { _, depth in
             guard depth == 0 else { return }
+            wakePolling()
             Task {
                 await store.refreshInbox()
                 await store.refresh()
@@ -340,7 +344,7 @@ struct HomeView: View {
         }
         // Also as the inbox first appears, and again once the bots are known. A shortcut that starts the app
         // names its bot before there's an inbox to hear it, and the chat never opened.
-        .onChange(of: store.pendingProfile, initial: true) { openPending() }
+        .onChange(of: store.pendingOpen, initial: true) { openPending() }
         .onChange(of: store.bots.map(\.profile)) { openPending() }
         .onChange(of: store.bots.map(\.name), initial: true) { store.publishShortcutNames() }
     }
@@ -368,7 +372,7 @@ struct HomeView: View {
         .task {
             // A moment after opening, so it doesn't land on top of a chat a notification is opening.
             try? await Task.sleep(for: .seconds(1))
-            guard !store.isDemo, store.pendingProfile == nil else { return }
+            guard !store.isDemo, store.pendingOpen == nil else { return }
             whatsNew = WhatsNew.pending(paired: !store.bots.isEmpty)
         }
         // So the button's dot shows sessions already running on the Mac.
@@ -762,8 +766,8 @@ struct HomeView: View {
         store.startsProject = true
     }
 
-    /// A notification tap lands in its chat, not under whatever sheet happened to be open.
-    private func dismissSheets() {
+    /// A notification tap lands in its chat, not under whatever happened to be open.
+    private func closeEverything() {
         showSettings = false
         showRoutines = false
         showHub = false
@@ -776,7 +780,14 @@ struct HomeView: View {
         showTidingsSettings = false
         showWatching = false
         showWatchGuide = false
+        showPlaces = false
+        showBrief = false
+        showBrowser = false
+        showScreen = false
+        whatsNew = []
         editor = nil
+        TerminalStore.shared.isPresented = false
+        FilePresenter.closeAll()
     }
 
     private var header: some View {
@@ -1067,19 +1078,45 @@ struct HomeView: View {
         #endif
     }
 
-    /// Opens the chat a notification or a shortcut asked for.
+    /// What the polling starts over for.
+    private struct Polling: Equatable {
+        let active: Bool
+        let wakes: Int
+    }
+
+    /// Back to asking often. Only when it had slowed down does the wait start over, so a touch costs nothing.
+    private func wakePolling() {
+        let slow = pace.isSlow
+        pace.wake()
+        if slow { wakes += 1 }
+    }
+
+    /// Opens the chat a notification, a card or a shortcut asked for, in the session it's about.
     private func openPending() {
-        guard let profile = store.pendingProfile,
-              let bot = store.bots.first(where: { $0.profile == profile && $0.usesBotChat }) else { return }
-        store.pendingProfile = nil
-        let session = store.pendingSession
-        store.pendingSession = nil
-        // A chat moved to another session goes back to the one the notification is about.
-        if let session, session != bot.sessionId {
-            store.chat(for: bot).open(session: session)
+        guard let opening = store.pendingOpen, let bot = opening.bot(in: store.bots) else { return }
+        store.pendingOpen = nil
+        let chat = store.chat(for: bot)
+        // A chat moved to another session goes back to the one asked for. One that can't leave where it is says
+        // so, rather than showing another conversation as if it were that one.
+        if let session = opening.session, session != chat.bot.sessionId {
+            if chat.canSwitch {
+                chat.open(session: session)
+            } else {
+                chat.errorText = "That's in another conversation. \(bot.name) is busy in this one, so open it again in a moment."
+                // Not in this composer, where it would go to the wrong conversation, but not lost either.
+                if let draft = opening.draft { chat.errorText? += " Your reply was: \(draft)" }
+                return finishOpening(chat, message: nil, draft: nil)
+            }
         }
-        dismissSheets()
-        show(bot)
+        finishOpening(chat, message: opening.message, draft: opening.draft)
+    }
+
+    private func finishOpening(_ chat: ChatModel, message: String?, draft: String?) {
+        // Replaced even with nothing: a jump whose message never loaded would scroll a later chat.
+        store.pendingJump = message.map { .init(profile: chat.bot.profile, message: $0) }
+        if let draft { chat.composer.giveBack(draft) }
+        closeEverything()
+        show(chat.bot)
     }
 
     private var showsPluginUpdate: Bool {

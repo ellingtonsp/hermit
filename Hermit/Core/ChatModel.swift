@@ -1024,8 +1024,10 @@ final class ChatModel {
     /// What Hermes keeps in place of a turn a plugin answered itself, such as a card call. Never shown.
     nonisolated static let withheldPrompt = "[Message withheld: a pre_llm_call policy hook blocked it.]"
 
-    var mailAccounts: [MailAccount] {
-        get async { (try? await api?.mailAccounts()) ?? [] }
+    /// Throws when the Mac can't be asked, so a card can tell that from a Mac with no Gmail account.
+    func mailAccounts() async throws -> [MailAccount] {
+        guard let api else { throw APIError(status: 0, message: "Pair Hermes first.") }
+        return try await api.mailAccounts()
     }
 
     /// Sends the email directly from the Mac. The agent only hears about it afterwards, so a turn

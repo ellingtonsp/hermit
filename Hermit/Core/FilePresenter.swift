@@ -66,6 +66,21 @@ enum FilePresenter {
         top.present(UIHostingController(rootView: viewer), animated: true)
     }
 
+    /// Closes what's still over the app's own screen: a file, or a sheet some other screen put up, such as a
+    /// chat's history or a page with the bot browser open. After a moment, so sheets already told to close go first.
+    static func closeAll() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                // The browser's small picture has a window of its own, whose live view closes too.
+                for window in scene.windows {
+                    guard let root = window.rootViewController, let shown = root.presentedViewController, !shown.isBeingDismissed else { continue }
+                    root.dismiss(animated: true)
+                }
+            }
+        }
+    }
+
     private static func topScreen() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
