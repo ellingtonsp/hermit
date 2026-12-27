@@ -490,6 +490,7 @@ struct ChatView: View {
         switch MediaViewing.opening(refs, tapped: index, state: { MediaSizes.shared.state($0.id) }) {
         case .viewer(let shown, let start): FilePresenter.view(shown, start: start)
         case .file(let item): open(item)
+        case .load(let url): PictureGate.allow(url)
         case nil: break
         }
     }

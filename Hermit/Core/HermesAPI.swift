@@ -326,6 +326,11 @@ struct HermesAPI: Sendable {
         try JSONDecoder().decode(DeviceKeys.self, from: await accessPost("/access/terminal", ["id": id, "on": on]))
     }
 
+    /// The same for the screen, bot browser, saved logins and Watching.
+    func allowComputer(device id: String, _ on: Bool) async throws -> DeviceKeys {
+        try JSONDecoder().decode(DeviceKeys.self, from: await accessPost("/access/computer", ["id": id, "on": on]))
+    }
+
     func onlyDeviceKeys(_ on: Bool) async throws -> DeviceKeys {
         try JSONDecoder().decode(DeviceKeys.self, from: await accessPost("/access/settings", ["only": on]))
     }

@@ -46,6 +46,7 @@ final class MediaTileView: UIView {
         accessibilityTraits = [.image, .button]
         accessibilityLabel = ref.item.alt.isEmpty ? ref.item.name : ref.item.alt
         accessibilityHint = "Opens the picture"
+        NotificationCenter.default.addObserver(self, selector: #selector(siteAllowed(_:)), name: PictureGate.allowed, object: nil)
         load()
     }
 
@@ -86,7 +87,9 @@ final class MediaTileView: UIView {
 
     private func load() {
         if let known = MediaStore.shared.cached(ref) { return fill(known, fades: false) }
-        if MediaSizes.shared.state(ref.id) == .unavailable { showUnavailable() }
+        let state = MediaSizes.shared.state(ref.id)
+        if state == .held { return showHeld() }
+        if state == .unavailable { showUnavailable() }
         let ref = ref
         loading = Task { [weak self] in
             let found = await MediaStore.shared.picture(for: ref)
@@ -99,8 +102,26 @@ final class MediaTileView: UIView {
         }
     }
 
+    /// The note stays until the picture is here, so a tap never leaves an empty box.
+    @objc private func siteAllowed(_ note: Notification) {
+        guard picture.image == nil, case .remote(let url) = ref.item.source, note.object as? String == PictureGate.site(url) else { return }
+        load()
+    }
+
+    private func showHeld() {
+        guard case .remote(let url) = ref.item.source else { return }
+        note.numberOfLines = 3
+        note.lineBreakMode = .byTruncatingTail
+        note.text = "Tap to load picture from \(PictureGate.site(url))"
+        note.isHidden = false
+        accessibilityLabel = "Picture from \(PictureGate.site(url)), not loaded"
+        accessibilityHint = "Loads the picture"
+    }
+
     private func fill(_ found: MediaStore.Picture, fades: Bool) {
         note.isHidden = true
+        accessibilityLabel = ref.item.alt.isEmpty ? ref.item.name : ref.item.alt
+        accessibilityHint = "Opens the picture"
         picture.image = found.image
         setNeedsLayout()
         if more == 0 { badge.isHidden = !found.isStillOfGIF }

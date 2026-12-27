@@ -1,6 +1,45 @@
 # Status
 
-Last updated 2026-12-25. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
+
+## Bridge security pass (2026-12-27, bridge 0.75.41, unpublished)
+
+- A connection whose request body wasn't read is closed, and unclear lengths are refused. The computer's screen,
+  bot browser, saved logins and turning on Watching take a device that's been allowed, chosen first with
+  `hermes hermit setup --computer` and then in Settings, under Devices. A device allowed the terminal has it
+  already. Mini app servers can't reach socket files, `launchctl` or other apps, get a temporary folder of their
+  own, and ask again when their code changes. Redirects are checked hop by hop, and email addresses with an
+  apostrophe are read whole.
+- **Tests:** bridge and plugin suites. Python and Node servers ran under the real macOS sandbox with HTTPS
+  working, and Docker's socket and `launchctl` were refused.
+- **iPhone simulator, against a scratch bridge:** the refusals, the setup command and the switches in Devices.
+- **Not tested:** a real phone, the new-device notification arriving, an older app build, Linux.
+- **Next:** a token on the plugin's events, sent in one release and required in a later one.
+
+## App security and privacy pass (2026-12-27, unreleased, app only)
+
+- The Face ID lock covers sheets and full-screen pages on iPhone and iPad. Mac updates are checked against a
+  full signing requirement and Gatekeeper. Links in mini apps ask before opening. A Mac switch changed while the
+  Mac is out of reach is kept and sent later, and one the Mac refuses goes back and says why. Disconnect clears
+  saved chats, pictures, pins, groups and widgets. Removed bots stay removed. Pairing with profile keys replaces
+  a device key from another server. The share sheet sends once however often it's retried. Saved chats and the
+  pictures in memory have limits.
+- **iPhone simulator:** the lock, switches, share retry and mini app links. **iPad simulator:** the lock.
+- **Unit tests:** pairing, removal, Disconnect and switches against a stand-in server.
+- **On a Mac:** the updater's checks on real disk images refused a forged app, a tampered one and one with the
+  wrong ID, and passed a notarized copy. The Mac app builds.
+- **Not tested:** a real phone, a full Mac update, a retried share with a file, and the lock over sheets on the
+  Mac, where it's still an overlay.
+
+## Web pictures that wait for a tap (2026-12-27, unreleased, app only)
+
+- A web picture whose address looks like it carries text shows "Tap to load picture from …" in a reply or on a
+  card. The tap loads it and allows that site from then on. Other pictures load as before.
+- **iPhone simulator (iOS 27, demo data):** one held in a reply and one on a card each loaded on a tap, and a
+  plain address beside them loaded at once.
+- **Unit tests:** which addresses wait, one site allowed and not its neighbour, and that a held picture is
+  never asked for by the chat or the viewer.
+- **Not tested:** a grid with a held picture in it, VoiceOver, a real phone, a real bot.
 
 ## Connector icons on a step (2026-12-26, unreleased, bridge 0.75.39)
 

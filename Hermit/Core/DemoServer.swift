@@ -277,11 +277,11 @@ enum DemoServer {
             throw cannot
         case (true, "recap"):
             return ["text": DemoFixtures.profile(call.profile).recap, "at": now - 1_800] as [String: Any]
-        case (true, "access/devices"), (false, "access/revoke"), (false, "access/settings"):
+        case (true, "access/devices"), (false, "access/revoke"), (false, "access/settings"), (false, "access/computer"):
             // Two made-up devices, so the screen has something to show. A demo holds no keys to give or take.
-            return ["only": false, "devices": [
-                ["id": "demo-phone", "name": "Alex's iPhone", "made": now - 40 * 86_400, "seen": now - 60, "this": true],
-                ["id": "demo-pad", "name": "Alex's iPad", "made": now - 12 * 86_400, "seen": now - 3 * 86_400, "this": false],
+            return ["only": false, "computerApproving": true, "devices": [
+                ["id": "demo-phone", "name": "Alex's iPhone", "made": now - 40 * 86_400, "seen": now - 60, "this": true, "computer": true],
+                ["id": "demo-pad", "name": "Alex's iPad", "made": now - 12 * 86_400, "seen": now - 3 * 86_400, "this": false, "computer": false],
             ]] as [String: Any]
         case (true, "overview"), (false, "overview/settings"), (false, "overview/refresh"):
             // The inbox's own summary, switched on and already written.

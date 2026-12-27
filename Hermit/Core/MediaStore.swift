@@ -48,7 +48,11 @@ final class MediaSizes: @unchecked Sendable {
     func state(_ id: String) -> MediaLayout.State {
         lock.lock()
         defer { lock.unlock() }
-        guard let entry = known[id] else { return .unknown }
+        guard let entry = known[id] else {
+            // Only a picture never fetched: the site of one seen before already has its address.
+            if id.hasPrefix("https://"), let url = URL(string: id), PictureGate.holds(url) { return .held }
+            return .unknown
+        }
         return entry.refused != nil ? .unavailable : .sized(CGSize(width: entry.w, height: entry.h))
     }
 
@@ -225,7 +229,7 @@ final class MediaStore: @unchecked Sendable {
 
     /// Fetched again each time and kept by nobody but the viewer, so the chat's own pictures stay small.
     func original(for ref: MediaRef) async -> Original? {
-        guard let data = try? await fetch(ref), data.count <= Self.largest else { return nil }
+        guard sizes.state(ref.id) != .held, let data = try? await fetch(ref), data.count <= Self.largest else { return nil }
         return await Task.detached(priority: .userInitiated) {
             guard let size = Self.pixelSize(of: data) else { return nil }
             let limits = GIFLimits(bytes: Self.largest, frames: 400, decoded: 96 * 1024 * 1024)
@@ -244,6 +248,7 @@ final class MediaStore: @unchecked Sendable {
     func clear() {
         memory.removeAllObjects()
         sizes.clear()
+        UserDefaults.standard.removeObject(forKey: PictureGate.key)
         if let folder { try? FileManager.default.removeItem(at: folder) }
     }
 
@@ -253,7 +258,7 @@ final class MediaStore: @unchecked Sendable {
         if let file, let data = try? Data(contentsOf: file), let picture = Self.decode(data, shrunkFrom: sizes.state(ref.id)) {
             return keep(picture, for: ref)
         }
-        guard !sizes.wasJustRefused(ref.id) else { return nil }
+        guard !sizes.wasJustRefused(ref.id), sizes.state(ref.id) != .held else { return nil }
         do {
             let data = try await fetch(ref)
             guard data.count <= Self.largest, let picture = Self.decode(data) else { throw Failure.refused }
