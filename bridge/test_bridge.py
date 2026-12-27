@@ -4188,8 +4188,19 @@ class StatusAndMiniAppTests(unittest.TestCase):
         other.listen(1)
         self.addCleanup(other.close)
         private = pathlib.Path.home() / ".hermes"
+        # A socket file and a note another program left in the temporary folder, as Docker and others do.
+        shared = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        left, plugged = shared / "note", shared / "s"
+        left.write_text("not for a mini app")
+        listener = socket.socket(socket.AF_UNIX)
+        self.addCleanup(listener.close)
+        listener.bind(str(plugged))
+        listener.listen(1)
         self.serving(body=(
-            "import json, os, socket, pathlib\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\n"
+            "import json, os, socket, pathlib, subprocess, tempfile\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\n"
+            "FINDER = 'tell application id \"com.apple.finder\" to count windows'\n"
+            "def joined(path):\n"
+            "    with socket.socket(socket.AF_UNIX) as one: one.settimeout(3); one.connect(path)\n"
             "def tried(work):\n"
             "    try: work(); return 'ok'\n"
             "    except Exception as error: return type(error).__name__\n"
@@ -4198,15 +4209,34 @@ class StatusAndMiniAppTests(unittest.TestCase):
             f"        data = json.dumps({{'hermes': tried(lambda: os.listdir({str(private)!r})),\n"
             "                           'home': tried(lambda: (pathlib.Path.home() / 'hermit-sandbox-test').write_text('x')),\n"
             f"                           'other': tried(lambda: socket.create_connection(('127.0.0.1', {other.getsockname()[1]}), 2)),\n"
-            "                           'own': tried(lambda: pathlib.Path('notes.json').write_text('x'))}).encode()\n"
+            "                           'own': tried(lambda: pathlib.Path('notes.json').write_text('x')),\n"
+            "                           'temp': tried(lambda: (pathlib.Path(os.environ['TMPDIR']) / 'x').write_text('x')),\n"
+            "                           'tempfile': tried(lambda: tempfile.TemporaryFile().close()),\n"
+            "                           'shared temp': tried(lambda: pathlib.Path('/private/tmp/hermit-sandbox-test').write_text('x')),\n"
+            f"                           'others temp': tried(lambda: pathlib.Path({str(left)!r}).read_text()),\n"
+            f"                           'socket file': tried(lambda: joined({str(plugged)!r})),\n"
+            "                           'docker': tried(lambda: joined('/var/run/docker.sock')),\n"
+            "                           'names': tried(lambda: joined('/private/var/run/mDNSResponder')),\n"
+            "                           'launchctl': tried(lambda: subprocess.run(['launchctl', 'version'])),\n"
+            "                           'app': tried(lambda: subprocess.run(['osascript', '-e', FINDER], check=True))}).encode()\n"
             "        self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(data)\n"
             "    def log_message(self, *a): pass\n"
             "HTTPServer(('127.0.0.1', int(os.environ['PORT'])), H).serve_forever()\n"))
         self.assertEqual(self.allow()["state"], "running")
         ticket = bridge.open_mini_app("bot", "home-os")["path"].split("/")[2]
         status, data, _ = self.ask(ticket, "api/try")
-        self.assertEqual((status, json.loads(data)), (200, {"hermes": "PermissionError", "home": "PermissionError",
-                                                            "other": "PermissionError", "own": "ok"}))
+        self.assertEqual(status, 200)
+        tried = json.loads(data)
+        docker = tried.pop("docker")  # a Mac without Docker has no such file, and one with it is refused
+        self.assertIn(docker, ("PermissionError", "FileNotFoundError"))
+        refused = ("hermes", "home", "other", "shared temp", "others temp", "socket file", "launchctl")
+        self.assertEqual(tried, {**{name: "PermissionError" for name in refused}, "app": "CalledProcessError",
+                                 **{name: "ok" for name in ("own", "temp", "tempfile", "names")}})
+        temp = bridge.running_servers[("bot", "home-os")]["temp"]
+        self.assertTrue(temp.is_dir())
+        self.assertEqual(temp.stat().st_mode & 0o777, 0o700)
+        bridge.allow_server("bot", "home-os", False)
+        self.assertFalse(temp.exists())
         self.assertFalse((pathlib.Path.home() / "hermit-sandbox-test").exists())
 
     def test_a_feed_is_fetched_from_the_address_that_was_checked(self):
@@ -4355,6 +4385,51 @@ class StatusAndMiniAppTests(unittest.TestCase):
         bridge.tend_servers()
         self.assertEqual(bridge.running_servers, {})
 
+    def test_changed_code_stops_a_server_and_asks_again_but_its_data_doesnt(self):
+        self.serving()
+        self.assertEqual(self.allow()["state"], "running")
+        # What a server writes as it runs, and its page, are not its code.
+        (self.app / "data.json").write_text('{"door": "open"}')
+        (self.app / "index.html").write_text("<p>new</p>")
+        (self.app / "page.js").write_text("new")
+        (self.app / "__pycache__").mkdir()
+        (self.app / "__pycache__/server.cpython-311.pyc").write_bytes(b"x")
+        bridge.tend_servers()
+        self.assertEqual(self.server_state(), {"state": "running"})
+        source = (self.app / "server.py").read_text()
+
+        def changes():
+            (self.app / "server.py").write_text(source + "# more\n")
+            yield "its file"
+            (self.app / "json.py").write_text("")
+            yield "a file it would import"
+            (self.app / "json.py").unlink()
+            (self.app / "lib").symlink_to(self.home)
+            yield "a link to elsewhere"
+        for change in changes():
+            self.assertEqual(self.server_state(), {"state": "needs_ok"}, change)
+            bridge.tend_servers()
+            self.assertEqual(bridge.running_servers, {}, change)
+            self.assertEqual(self.allow()["state"], "running", change)
+
+    def test_code_with_its_old_size_and_time_put_back_still_counts_as_changed(self):
+        self.serving(body="a = 1\n")
+        before = bridge.server_detail("bot", "home-os")["mark"]
+        was = (self.app / "server.py").stat()
+        (self.app / "server.py").write_text("a = 2\n")
+        os.utime(self.app / "server.py", ns=(was.st_atime_ns, was.st_mtime_ns))
+        self.assertNotEqual(bridge.server_detail("bot", "home-os")["mark"], before)
+
+    def test_node_code_and_a_file_the_command_names_count(self):
+        def mark(*command):
+            return bridge.server_spec({"server": {"command": list(command)}}, self.app)["mark"]
+        node, named, plain = mark("node", "s.mjs"), mark("python3", "./run.txt"), mark("python3", "server.py")
+        (self.app / "s.mjs").write_text("1")
+        self.assertNotEqual(mark("node", "s.mjs"), node)
+        (self.app / "run.txt").write_text("1")
+        self.assertNotEqual(mark("python3", "./run.txt"), named)
+        self.assertEqual(mark("python3", "server.py"), plain)
+
     def test_the_page_reaches_its_server_and_gets_only_named_secrets(self):
         self.serving(secrets=["DEMO_TOKEN"])
         # Hermes decides which names are its own, and CI has no Hermes, where everything is refused.
@@ -4412,8 +4487,8 @@ class StatusAndMiniAppTests(unittest.TestCase):
         for name in ("API_SERVER_KEY", "HERMES_WEBHOOK_SECRET", "GATEWAY_RELAY_TOKEN", "AUXILIARY_VISION_API_KEY", "HERMIT_STATUS_TOKEN", "lower", "A"):
             self.assertFalse(bridge.secret_allowed(name), name)
         self.assertEqual(bridge.plain_env(self.home), {"API_SERVER_KEY": "secret"})
-        self.assertIsNone(bridge.server_spec({"server": {"command": ["bash", "-c", "rm -rf /"]}}))
-        self.assertIsNone(bridge.server_spec({"server": {"command": "python3 server.py"}}))
+        self.assertIsNone(bridge.server_spec({"server": {"command": ["bash", "-c", "rm -rf /"]}}, self.app))
+        self.assertIsNone(bridge.server_spec({"server": {"command": "python3 server.py"}}, self.app))
 
     def test_a_status_never_carries_a_bad_link_or_a_missing_app(self):
         self.assertEqual(self.status({"text": "ok", "url": "javascript:alert(1)", "app": "nope"}), {"text": "ok"})

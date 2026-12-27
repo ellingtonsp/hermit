@@ -1870,7 +1870,7 @@ def mini_apps(home: pathlib.Path, profile: str | None = None) -> list[dict]:
         icon = str(details.get("icon") or "")
         app = {"name": folder.name, "title": title, "icon": icon if re.fullmatch(r"[a-z0-9.]{1,60}", icon) else None}
         if profile and "server" in details:
-            app["server"] = server_summary(profile, folder.name, server_spec(details))
+            app["server"] = server_summary(profile, folder.name, server_spec(details, folder))
         found.append(app)
     return found[:20]
 
@@ -1920,8 +1920,50 @@ def server_program(name: str) -> str | None:
     return None
 
 
-def server_spec(details: dict) -> dict | None:
-    """What a mini app says its server needs, or None if it doesn't describe one the bridge will run."""
+# What each program can load as code from the app's folder. The rest of the folder is its page and data, which a
+# server writes as it runs, and which must not ask the owner again each time.
+SERVER_CODE = {"python": {".py", ".pyc", ".pth", ".so", ".dylib", ".sh"},
+               "node": {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".node", ".wasm", ".so", ".dylib", ".sh"}}
+code_hashes: dict[str, tuple[tuple, str]] = {}
+
+
+def server_code_hash(folder: pathlib.Path, command: list[str]) -> str:
+    """A hash of the files a server's code is in, by its kind of file or because the command names it. The
+    files are read again only when one has changed, since the bridge looks every ten seconds."""
+    kinds = SERVER_CODE["node" if command[0] == "node" else "python"]
+    named = {os.path.normpath(part) for part in command[1:]}
+    found = []
+    for root, folders, files in os.walk(folder):
+        # Python keeps its compiled copies elsewhere while a server runs, so these are never loaded.
+        folders[:] = [name for name in folders if name != "__pycache__"]
+        for name in files + [name for name in folders if os.path.islink(os.path.join(root, name))]:
+            path = os.path.join(root, name)
+            relative = os.path.relpath(path, folder)
+            link = os.readlink(path) if os.path.islink(path) else ""
+            if link or os.path.splitext(name)[1].lower() in kinds or relative in named or (kinds is SERVER_CODE["node"] and name == "package.json"):
+                try:
+                    about = os.stat(path)
+                    found.append((relative, link, about.st_ino, about.st_size, about.st_mtime_ns, about.st_ctime_ns))
+                except OSError:
+                    found.append((relative, link, 0, 0, 0, 0))
+    seen = tuple(sorted(found))
+    kept = code_hashes.get(str(folder))
+    if kept and kept[0] == seen:
+        return kept[1]
+    total = hashlib.sha256()
+    for relative, link, *_ in seen:
+        path = folder / relative
+        try:
+            data = path.read_bytes() if path.is_file() else b""
+        except OSError:
+            data = b""
+        total.update(json.dumps([relative, link, hashlib.sha256(data).hexdigest()]).encode())
+    code_hashes[str(folder)] = (seen, total.hexdigest())
+    return code_hashes[str(folder)][1]
+
+
+def server_spec(details: dict, folder: pathlib.Path) -> dict | None:
+    """What a mini app in this folder says its server needs, or None if it doesn't describe one the bridge will run."""
     server = details.get("server") if isinstance(details, dict) else None
     command = server.get("command") if isinstance(server, dict) else None
     if not isinstance(command, list) or not 1 <= len(command) <= 12 or not all(isinstance(part, str) and 0 < len(part) <= 300 for part in command):
@@ -1931,8 +1973,9 @@ def server_spec(details: dict) -> dict | None:
     names = server.get("secrets") if isinstance(server.get("secrets"), list) else []
     names = list(dict.fromkeys(str(name) for name in names))[:12]
     spec = {"command": command, "secrets": names}
-    # The owner's OK is for exactly this command and these secrets. Change either and it's asked again.
-    return spec | {"mark": hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:16]}
+    # The owner's OK is for exactly this command, these secrets and this code. Change any and it's asked again.
+    approved = spec | {"code": server_code_hash(folder, command)}
+    return spec | {"mark": hashlib.sha256(json.dumps(approved, sort_keys=True).encode()).hexdigest()[:16]}
 
 
 def secret_allowed(name: str) -> bool:
@@ -2014,9 +2057,10 @@ def save_bot_secret(home: pathlib.Path, name: str, value: str) -> None:
 SANDBOX = "/usr/bin/sandbox-exec"
 
 
-def sandbox_profile(folder: pathlib.Path, program: str) -> str:
-    """What a mini app's server may touch on a Mac: its own folder, the internet, and the bridge.
-    Not the owner's files, not Hermes's (every bot's keys are in there), and no other program on this Mac."""
+def sandbox_profile(folder: pathlib.Path, program: str, temp: pathlib.Path) -> str:
+    """What a mini app's server may touch on a Mac: its own folder and temporary folder, the internet, and the
+    bridge. Not the owner's files, not Hermes's (every bot's keys are in there), and no other program on this
+    Mac, whether over the network, a socket file, launchd or Apple Events."""
     def quoted(path) -> str:
         return json.dumps(str(path))
     home = pathlib.Path.home()
@@ -2024,22 +2068,31 @@ def sandbox_profile(folder: pathlib.Path, program: str) -> str:
     readable = [folder, HOME / "hermes-agent", runtime, pathlib.Path(sys.base_prefix)]
     return "\n".join([
         "(version 1)", "(allow default)",
-        f"(deny file-read* (subpath {quoted(home)}))",
-        "(allow file-read* " + " ".join(f"(subpath {quoted(path)})" for path in readable) + ")",
-        f"(allow file-read-metadata (subpath {quoted(home)}))",
+        # Other programs leave files and sockets in the shared temporary folders.
+        f'(deny file-read* (subpath {quoted(home)}) (subpath "/private/tmp") (subpath "/private/var/folders"))',
+        "(allow file-read* " + " ".join(f"(subpath {quoted(path)})" for path in [*readable, temp]) + ")",
+        f'(allow file-read-metadata (subpath {quoted(home)}) (subpath "/private/tmp") (subpath "/private/var/folders"))',
         '(deny file-write* (subpath "/"))',
-        f'(allow file-write* (subpath {quoted(folder)}) (subpath "/private/tmp") (subpath "/private/var/folders") '
+        f'(allow file-write* (subpath {quoted(folder)}) (subpath {quoted(temp)}) '
         '(literal "/dev/null") (literal "/dev/dtracehelper"))',
         '(deny network-outbound (remote ip "localhost:*"))',
         f'(allow network-outbound (remote ip "localhost:{HTTP_PORT}"))',
+        # Socket files lead to other programs, Docker among them. Looking up names needs just the one.
+        "(deny network-outbound (remote unix-socket))",
+        '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',
+        # Work handed to launchd or another app would run outside this sandbox. launchd takes no new job from a
+        # sandboxed program, but would still start and stop the ones it has, so its command is refused too.
+        '(deny process-exec (literal "/bin/launchctl"))',
+        # A macOS that doesn't know one of these would refuse the whole profile, so each is asked for first.
+        *(f"(when (defined? '{name}) (deny {name}))" for name in ("job-creation", "appleevent-send", "lsopen")),
     ])
 
 
-def sandboxed(command: list[str], folder: pathlib.Path) -> list[str]:
+def sandboxed(command: list[str], folder: pathlib.Path, temp: pathlib.Path) -> list[str]:
     """The command wrapped in macOS's sandbox. Elsewhere it runs as it is, as the bot's own commands do."""
     if sys.platform != "darwin" or not os.path.exists(SANDBOX):
         return command
-    return [SANDBOX, "-p", sandbox_profile(folder, command[0]), *command]
+    return [SANDBOX, "-p", sandbox_profile(folder, command[0], temp), *command]
 
 
 def stop_group(pid: int, signal_number: int) -> None:
@@ -2096,7 +2149,7 @@ def server_detail(profile: str, name: str) -> dict:
     details = app_details(home, name)
     if "server" not in details:
         raise FileProblem(404, "That mini app has no server.")
-    spec = server_spec(details)
+    spec = server_spec(details, app_folder(home, name))
     detail = server_summary(profile, name, spec)
     if spec:
         have = bot_secrets(home, spec["secrets"])
@@ -2122,12 +2175,11 @@ def app_folder(home: pathlib.Path, name: str) -> pathlib.Path:
 
 def allow_server(profile: str, name: str, allow: bool, mark: str | None = None) -> dict:
     home = homes()[profile]
-    app_folder(home, name)
-    spec = server_spec(app_details(home, name))
+    spec = server_spec(app_details(home, name), app_folder(home, name))
     if spec is None:
         raise FileProblem(400, "That mini app has no server Hermit can run.")
     if allow and mark != spec["mark"]:
-        # The OK is for the command and secrets that were on screen. If they changed since, it's shown again.
+        # The OK is for the command, secrets and code as they were on screen. If any changed since, it's shown again.
         raise FileProblem(409, "This mini app's server changed while you were looking. Check it again.")
     with servers_lock:
         saved = servers_allowed()
@@ -2146,7 +2198,7 @@ def allow_server(profile: str, name: str, allow: bool, mark: str | None = None) 
 def add_server_secret(profile: str, name: str, fields: dict) -> dict:
     """The owner typing in a secret a mini app asked for. Only a name that app asks for can be saved."""
     home = homes()[profile]
-    spec = server_spec(app_details(home, name))
+    spec = server_spec(app_details(home, name), app_folder(home, name))
     secret = str(fields.get("name") or "")
     if spec is None or secret not in spec["secrets"] or not secret_allowed(secret):
         raise FileProblem(400, "That mini app doesn't ask for a secret by that name.")
@@ -2221,9 +2273,10 @@ def start_server(profile: str, name: str, home: pathlib.Path, spec: dict) -> boo
             note["problem"] = "Its folder isn't where a mini app's should be."
             return False
         port, token = free_port(), secrets.token_urlsafe(32)
+        temp = pathlib.Path(tempfile.mkdtemp(prefix="hermit-app-")).resolve()
         # Nothing of Hermes's or the bridge's own environment goes along: only these, and the named secrets.
         base = {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", "HOME": str(pathlib.Path.home()), "LANG": "en_US.UTF-8",
-               "TMPDIR": tempfile.gettempdir(), "PYTHONUNBUFFERED": "1", "HOST": "127.0.0.1", "PORT": str(port),
+               "TMPDIR": str(temp), "PYTHONUNBUFFERED": "1", "PYTHONPYCACHEPREFIX": str(temp / "pycache"), "HOST": "127.0.0.1", "PORT": str(port),
                "HERMIT_APP_DIR": str(folder), "HERMIT_STATUS_URL": f"http://127.0.0.1:{HTTP_PORT}/servers/bar",
                "HERMIT_STATUS_TOKEN": token}
         env = secrets_found | base  # the server's own settings always win over a secret of the same name
@@ -2233,15 +2286,16 @@ def start_server(profile: str, name: str, home: pathlib.Path, spec: dict) -> boo
             log.write_bytes(log.read_bytes()[-50_000:])
         try:
             with open(log, "ab") as output:
-                process = subprocess.Popen(sandboxed([program, *spec["command"][1:]], folder), cwd=folder, env=env,
+                process = subprocess.Popen(sandboxed([program, *spec["command"][1:]], folder, temp), cwd=folder, env=env,
                                            stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
                                            start_new_session=True)
         except OSError as error:
+            shutil.rmtree(temp, ignore_errors=True)
             note["problem"] = f"It couldn't start: {error.strerror or type(error).__name__}."
             return False
         note["starts"].append(now)
         note.pop("problem", None)
-        running_servers[key] = {"process": process, "port": port, "mark": spec["mark"], "token": token,
+        running_servers[key] = {"process": process, "port": port, "mark": spec["mark"], "token": token, "temp": temp,
                                 "started": process_started(process.pid)}
         server_tokens[token] = key
         note_pids()
@@ -2262,6 +2316,7 @@ def stop_server(profile: str, name: str) -> None:
         process.wait(timeout=3)
     except subprocess.TimeoutExpired:
         stop_group(process.pid, 9)
+    shutil.rmtree(entry["temp"], ignore_errors=True)
 
 
 def tend_servers() -> None:
@@ -2269,7 +2324,7 @@ def tend_servers() -> None:
     wanted: dict[tuple[str, str], tuple[pathlib.Path, dict]] = {}
     for profile, home in homes().items():
         for app in mini_apps(home):
-            spec = server_spec(app_details(home, app["name"]))
+            spec = server_spec(app_details(home, app["name"]), home / "hermit" / "apps" / app["name"])
             if spec and server_is_allowed(profile, app["name"], spec):
                 wanted[(profile, app["name"])] = (home, spec)
     with servers_lock:

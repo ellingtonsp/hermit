@@ -1332,7 +1332,7 @@ APP_SCHEMA = {
         "environment variables it needs, such as [\"TESLA_TOKEN\"]. Write the server to listen on 127.0.0.1 "
         "at the port in the PORT environment variable and answer under /api/. The page calls it with relative "
         "addresses like fetch(\"api/state\"). The user's Mac runs it, keeps it running and restarts it, but "
-        "only after the user allows it in the app, and again whenever command or secrets change, so tell them "
+        "only after the user allows it in the app, and again whenever command, secrets or its code change, so tell them "
         "to open the mini app and allow it. Secrets come from the user's own Hermes secrets (their secrets "
         "manager or this bot's .env) as environment variables, and the app lets the user type in any that are "
         "missing: never ask for a secret's value in chat, never write one into a file, and never print one. "
@@ -1608,7 +1608,7 @@ def handle_mini_app(args, **_kwargs):
         elif "server" in args:
             details["server"] = build_server(args.get("server"))
             note += (" Write the server too. It starts once the user opens the mini app and allows it, and they'll be "
-                     "asked again if its command or secrets change.")
+                     "asked again if its command, secrets or code change.")
         _write_json(about, details)
         return json.dumps({"folder": str(folder), "has_page": (folder / "index.html").exists(),
                            "server": details.get("server"), "note": note})
