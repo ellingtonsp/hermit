@@ -63,7 +63,13 @@ by day for Focus and Active projects, and for a quiet one when you open it or so
   yours look like the same thing, it offers to merge them. It doesn't offer again what you turned down.
 - Accept a bot's suggestion on Projects ("Acme Corp: 3 cards in 14 days").
 - Hold a pulse item on an area's page and choose **Make a project**.
-- Ask a bot. Bots can propose areas and projects; each proposal waits for your yes.
+- Ask a bot, or let one offer. Bots can suggest areas and projects fully set up, such as "Get our hiring organized in
+  Hermit". Each suggestion shows every line of its setup and waits for your yes.
+
+**What bots do by themselves.** They fill in what's blank on a project: what done looks like, its day, its dashboard. They can
+also correct what a bot filled in. Anything you set, and anything about an area, shows on Projects as **Change** with
+what it says now, and nothing changes until you tap. Which bots work in an area, whether they add projects and whether
+they prepare work are only yours to set.
 
 **Asking a bot.** The bar at the bottom of a project's page, or the speech-bubble button on an area's, asks a bot about it: pick the bot, type what
 you want ("What did they say about pricing?", "Draft my next step") or tap a suggestion. The bot answers in its

@@ -1677,6 +1677,95 @@ class AreaTests(SubjectTests):
         bridge.answer_suggestion({"suggestion": area["id"], "answer": "accept"})
         self.assertIn("Fundraising", [a["name"] for a in bridge.projects_view()["areas"]])
 
+    def propose(self, by="chief", **raw):
+        store = bridge.load_projects()
+        bridge.take_proposal(store, raw, by)
+        bridge.write_json(bridge.PROJECTS, store)
+        return bridge.projects_view()["suggestions"]
+
+    def test_a_new_area_is_suggested_whole_and_made_as_shown(self):
+        [offer] = self.propose(kind="area", name="Travel", about="Family trips", project_is="one trip", stages=["Planning", "Booked", "Home"],
+                               finished=["Home"], raising="Only refunds.", apps=["gmail", "nope"], symbol="airplane", color="mauve",
+                               prepares=True, bots_add=True, bots=["family"])
+        self.assertEqual([(x["label"], x["value"]) for x in offer["design"]],
+                         [("What it's about", "Family trips"), ("A project here is", "one trip"), ("Stages", "Planning, Booked, Home"),
+                          ("Finished stages", "Home"), ("What's worth raising", "Only refunds."), ("Where it lives", "Gmail"),
+                          ("Symbol", "airplane")])  # a color the app doesn't have is left out
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        area = bridge.load_projects()["areas"]["travel"]
+        self.assertEqual((area["stages"], area["finished"], area["raising"], area["symbol"]), (["Planning", "Booked", "Home"], ["Home"], "Only refunds.", "airplane"))
+        # What bots may do is the owner's to say, and only the bot that suggested it joins.
+        self.assertEqual((area["prepares"], area["bots_add"], area["bots"]), (False, False, ["chief"]))
+
+    def test_a_project_suggested_beside_its_area_joins_it_whichever_is_added_first(self):
+        for first, second in (("area", "project"), ("project", "area")):
+            self.propose(kind="area", name=f"Home {first}", project_is="one job")
+            offers = {x["kind"]: x["id"] for x in self.propose(kind="project", name=f"Kitchen {first}", area=f"Home {first}", outcome="Built")}
+            with mock.patch.object(bridge, "build_project"):
+                for kind in (first, second):
+                    bridge.answer_suggestion({"suggestion": offers[kind], "answer": "accept", "design": True})
+            project = next(p for p in bridge.load_projects()["projects"].values() if p["name"] == f"Kitchen {first}")
+            self.assertEqual((project["area"], project["outcome"]), (f"home {first}", "Built"))
+
+    def test_an_area_is_given_only_connectors_a_bot_has(self):
+        with mock.patch.object(bridge, "all_connectors", return_value=[{"kind": "mcp:wispr-flow", "name": "Wispr Flow", "bots": ["chief"]}]):
+            [offer] = self.propose(kind="area", name="Travel", apps=["gmail", "mcp:wispr_flow", "mcp:nothing"])
+        self.assertEqual(offer["design"], [{"label": "Where it lives", "value": "Gmail, Wispr Flow"}])
+
+    def test_an_older_app_agrees_only_to_what_it_shows(self):
+        [offer] = self.propose(kind="area", name="Travel", about="Family trips", raising="Only refunds.")
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept"})
+        area = bridge.load_projects()["areas"]["travel"]
+        self.assertEqual((area["about"], area["raising"]), ("Family trips", ""))
+        [offer] = self.propose(kind="area", name="Travel", raising="Only refunds.")
+        with self.assertRaises(bridge.VoiceError):
+            bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept"})
+        self.assertEqual(len(bridge.projects_view()["suggestions"]), 1)  # still there to answer
+
+    def test_a_change_to_an_area_shows_what_it_says_now_and_keeps_the_rest(self):
+        self.assertEqual(self.propose(kind="area", name="acme sales", about="Selling Acme"), [])  # nothing new
+        self.propose(kind="area", name="acme sales", stages=["Lead", "Won"])
+        [offer] = self.propose(kind="area", name="acme sales", about="Selling Acme", stages=["Lead", "Demo", "Proposal", "Lost"], finished=[])
+        self.assertTrue(offer["changes"])
+        self.assertEqual(offer["design"], [{"label": "Stages", "value": "Lead, Demo, Proposal, Lost", "was": "Lead, Demo, Proposal"},
+                                           {"label": "Finished stages", "value": "None of them"}])
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        area = bridge.load_projects()["areas"]["acme sales"]
+        self.assertEqual((area["stages"][-1], area["finished"], area["quiet_days"], area["bots"]), ("Lost", [], 10, ["family"]))
+        [offer] = self.propose(kind="area", name="Acme sales", about="Everything")
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "decline"})
+        self.assertEqual(self.propose(kind="area", name="Acme sales", about="Everything"), [])  # no is remembered
+        self.assertEqual(len(self.propose(kind="area", name="Acme sales", about="Selling Acme abroad")), 1)
+
+    def test_a_bot_fills_a_projects_blanks_and_asks_before_changing_what_the_owner_set(self):
+        bridge.shape_project({"name": "Globex", "area": "Acme sales", "due": "2027-03-01"})
+        [offer] = self.propose(kind="project", name="globex", outcome="Signed", due="2027-04-01", dashboard="figures")
+        project = bridge.load_projects()["projects"]["globex"]
+        self.assertEqual((project["outcome"], project["dashboard"], project["due"]), ("Signed", "figures", {"date": "2027-03-01"}))
+        self.assertEqual(offer["design"], [{"label": "Due", "value": "2027-04-01", "was": "2027-03-01"}])
+        # What a bot set, a bot can correct.
+        self.assertEqual(len(self.propose(by="family", kind="project", name="Globex", outcome="Signed and paid", due="2027-04-01")), 1)
+        self.assertEqual(bridge.load_projects()["projects"]["globex"]["outcome"], "Signed and paid")
+        # Once the owner chooses, it's theirs.
+        bridge.shape_project({"name": "Globex", "dashboard": "checklist"})
+        self.propose(kind="project", name="Globex", dashboard="trend")
+        self.assertEqual(bridge.load_projects()["projects"]["globex"]["dashboard"], "checklist")
+        [offer] = bridge.projects_view()["suggestions"]
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        project = bridge.load_projects()["projects"]["globex"]
+        self.assertEqual((project["dashboard"], sorted(project["filled"])), ("trend", ["outcome"]))
+
+    def test_a_new_project_comes_set_up_and_never_with_a_stage_its_record_keeps(self):
+        with mock.patch.object(bridge, "build_project"):
+            [offer] = self.propose(kind="project", name="Globex", area="Acme sales", outcome="Signed", stage="Demo", due="someday")
+            bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True, "rename": "Globex deal"})
+        project = next(p for p in bridge.load_projects()["projects"].values() if p["name"] == "Globex deal" and not p.get("merged"))
+        self.assertEqual((project["outcome"], project["stage"], project.get("due")), ("Signed", "Demo", None))
+        bridge.change_area({"name": "Acme sales", "record": "Acme CRM", "bots_add": True})
+        self.assertEqual(self.propose(kind="project", name="Birch", area="Acme sales", outcome="Signed", stage="Demo"), [])
+        birch = bridge.load_projects()["projects"]["birch"]
+        self.assertEqual((birch["outcome"], birch.get("stage"), birch["filled"]), ("Signed", None, {"outcome": "chief"}))
+
     def test_a_card_in_no_project_is_its_areas_pulse_and_can_become_one(self):
         self.subject_card("", "CI spend $280 of $300")
         message = str(self.db.execute("select max(id) from messages").fetchone()[0])

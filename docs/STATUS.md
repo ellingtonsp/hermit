@@ -2,6 +2,17 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
+## Area and project design skills (2026-12-27, bridge 0.75.44, unpublished)
+
+- Bots can set up whole areas and projects, and two skills teach them how. They fill a project's blanks themselves and
+  suggest the rest, shown line by line on Projects.
+- **With and without the skills on Sonnet, six made-up pieces of work, three tries each:** 78 of 78 things a good design has
+  with them, 69 of 78 without. Most of the gain was a new area matching the owner's own board, and giving a trip its day.
+  The checks were written with the skills, so this shows they're followed more than that every design is good.
+- **iPhone simulator, on a scratch bridge:** a new area, a new project and a change shown on Projects, and accepting them.
+- **Not tested:** a real bot using them, whether bots offer without being asked, a small model, iPad, the Mac app and a
+  real phone.
+
 ## Finished stages and what's worth raising (2026-12-27, bridge 0.75.43, unpublished)
 
 - An area's owner picks the stages that mean a project is over and says what's worth raising, and a bot can change those

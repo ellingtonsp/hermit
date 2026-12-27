@@ -579,6 +579,16 @@ Why things are built the way they are, and the traps already hit. Check here bef
   misled by an email could still do it, so the change is kept with the bot's name and the owner's own words before
   it (`raising_by`) for Undo. The worst it can do is change what's listed: the words reach only the brief's prompt, and
   `PREPARE_ASK` says nothing goes out until a card is tapped, whatever an item says.
+- **Designs (bridge 0.75.44).** `hermit_project` with `design` sends a whole setup, and `take_proposal` sorts it: fill what's
+  blank, ask before changing what the owner set, never touch permissions (`AREA_DESIGN` and `PROJECT_DESIGN` are all a
+  bot can name). A project's `filled` says which parts a bot set, so a bot can correct them; `shape_project` and an
+  agreed design take a part off it. An area always asks, since its setup reaches every project in it.
+- An app from before designs would show only a name and a reason, so the app says `design: true` when it answers one it
+  showed. Without that a new area or project is made without its design, and a change is refused.
+- Bots often suggest an area and its first project together. The project keeps `for_area` until that area is there,
+  whichever is accepted first.
+- The plugin refuses a design that's too long or names something unknown, with the reason, rather than cutting it. Its
+  lists of apps, colors, symbols and dashboards are copies of the bridge's and the app's (`AreaLook`): change them together.
 - An app knows the bridge has these by `raising` being there at all, since a null `finished` looks the same as none. It
   sends only what changed, and `change_area` leaves alone what an older app doesn't send.
 - `scripts/brief-eval.py` compares prompts on made-up projects. Telling it to leave out anything a note doesn't tie to the
