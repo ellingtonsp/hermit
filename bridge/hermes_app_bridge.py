@@ -140,7 +140,7 @@ FILE_HISTORY_KEPT = 5
 LINKS = STATE / "links.json"
 INTEGRATIONS = STATE / "integrations.json"
 # What Hermit may watch on its own, without being asked: each source and each bot's connectors. All off
-# until the owner turns one on, and only a device's own key can turn one on. See WATCH_SOURCES.
+# until the owner turns one on, and only a device allowed the computer can turn one on. See WATCH_SOURCES.
 WATCHING = STATE / "watching.json"
 # Which signed-in Google accounts the bridge may use (mail watch, calendar, meeting prep, invites). A JSON
 # list of addresses. Missing means all of them. Kept in its own file so no other state save can drop it.
@@ -13236,7 +13236,7 @@ def udp_loop() -> None:
 # The bot browser's live view (spike). One Chromium the bots share, reached through its DevTools port
 # (bot_browser_loop forwards it from the sandbox). The app watches one tab at a time: Chrome's own
 # screencast sends a picture whenever the page changes, and taps, drags and typing go back as input events.
-# Only a device with its own key may watch or touch it, since the tab is signed in as the owner.
+# Only a device allowed the computer may watch or touch it, since the tab is signed in as the owner.
 BOT_BROWSER_CDP = os.getenv("HERMIT_BOT_BROWSER_CDP") or "http://127.0.0.1:9230"
 BROWSER_IDLE = 60
 BROWSER_FRAME_WAIT = 5.0

@@ -24,8 +24,10 @@ This needs no viewer, no VNC and no password.
 ## What guards it
 
 - The switch, kept on the Mac (`macScreen`), off until turned on. The bridge refuses every screen request
-  while it's off.
-- A device's own key, as the terminal and the bot browser need. A bot's API key is refused.
+  while it's off, and only a device that's allowed can turn it on.
+- The device has to be allowed the computer, in **Settings → Devices**, as the bot browser needs too. A bot's API
+  key is refused, and so is a device that was only paired. Choose the first at the Mac with
+  `hermes hermit setup --computer`; it can allow the others. A device allowed the terminal has it already.
 - macOS itself. The program that runs the bridge needs **Screen Recording** for the pictures and
   **Accessibility** for the pointer and keys. Only a person at the Mac can grant them, in System Settings →
   Privacy & Security. **Settings → Integrations → Screen permissions** shows both, and **Ask on the Mac** has
