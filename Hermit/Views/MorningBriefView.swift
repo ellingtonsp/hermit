@@ -185,6 +185,36 @@ enum MorningBrief {
     Always write the brief, even on a quiet day, when one sentence saying so is enough. Never answer [SILENT].
     """
 
+    /// The brief already set up, on whichever paired bot has it.
+    @MainActor static func existing(in store: AppStore) async -> (profile: String, job: Job)? {
+        for bot in store.bots where bot.usesBotChat {
+            if let job = try? await store.api(for: bot.profile)?.jobs().first(where: { $0.name == MorningBriefView.name }) {
+                return (bot.profile, job)
+            }
+        }
+        return nil
+    }
+
+    /// When the next one comes, by this device's clock.
+    static func next(time: Date, weekdaysOnly: Bool, after now: Date = .now, calendar: Calendar = .current) -> Date? {
+        let clock = calendar.dateComponents([.hour, .minute], from: time)
+        var from = now
+        for _ in 0..<7 {
+            guard let day = calendar.nextDate(after: from, matching: clock, matchingPolicy: .nextTime) else { return nil }
+            if !weekdaysOnly || !calendar.isDateInWeekend(day) { return day }
+            from = day
+        }
+        return nil
+    }
+
+    /// "today at 7:30 AM", "tomorrow at 7:30 AM", "Monday at 7:30 AM".
+    static func words(for date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let clock = date.formatted(date: .omitted, time: .shortened)
+        if calendar.isDate(date, inSameDayAs: now) { return "today at \(clock)" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) { return "tomorrow at \(clock)" }
+        return "\(date.formatted(.dateTime.weekday(.wide))) at \(clock)"
+    }
+
     static var defaultTime: Date {
         Calendar.current.date(bySettingHour: 7, minute: 30, second: 0, of: Date()) ?? Date()
     }

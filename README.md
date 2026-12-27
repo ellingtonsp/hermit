@@ -1,9 +1,22 @@
 # Hermit
 
-Hermit is a native client for [Hermes Agent](https://github.com/NousResearch/hermes-agent) on iPhone, iPad
-and Mac. It gives each Hermes profile a place in a messages-style inbox, with real faces, streaming replies,
-rich cards, group chats, push notifications, Live Activities, phone calls, native Calendar, Reminders and
-Messages cards, and Tidings, a feed of suggestions drawn from the chats you allow.
+**Your agents come to you.** Most AI waits for you to ask. Hermit brings your
+[Hermes](https://github.com/NousResearch/hermes-agent) agents to you: what they noticed, what they need you to
+decide, and a way to act on it in one tap. It's a native app for iPhone, iPad and Mac.
+
+- **Insights: they notice.** Say what matters in your own words, and your agents look out for it in the chats,
+  calendars, mail and apps you choose. (Watch guide, Tidings, Morning brief)
+- **Information: they bring it to you.** What they find arrives as a card made for the subject, not a wall of
+  text. Ask a bot to design your own for anything you check often. (Cards, Card designs)
+- **Decisions: they wait for you.** When something needs you, it stays in Waiting on You until you deal with
+  it, on every device.
+- **Actions: you finish it.** Send, accept or update right from the card, the Lock Screen or a notification.
+
+A customer writes back unhappy. Hermit notices, shows you what they said with a reply drafted, and keeps it
+waiting until you tap Send.
+
+Around that is a full client: a messages-style inbox with a bot for each Hermes profile, streaming replies,
+group chats, phone calls, Live Activities, widgets, projects, a shared bot browser and your Mac's screen.
 
 The app talks to your own Hermes install over Tailscale. There's no hosted backend, and nothing is
 reachable from the public internet.
@@ -837,7 +850,7 @@ hermes hermit setup --check   # reports what's ready and changes nothing
 hermes hermit setup           # asks before each change
 ```
 
-Or tap **Copy Setup Prompt** on Hermit's first screen and send it to a bot, which runs the same steps. From
+Or tap **I Have Hermes** on Hermit's first screen, then **Copy Setup Prompt**, and send it to a bot, which runs the same steps. From
 a clone of this repo, `bridge/install.sh` runs the same setup.
 
 On Linux, turn on lingering once so the bridge keeps running after you log out
@@ -883,9 +896,14 @@ team keys and workspace. The app picks up changes the next time it refreshes.
 Run `scripts/fetch-webrtc.sh` once to download the voice framework. Then open `Hermit.xcodeproj`, set your
 team, and run on your iPhone. On the first screen, enter the address and the short code from setup.
 
-New to Hermes? The **New to Hermes?** card on that screen (also **Settings → Quick start**) explains what a
-personal agent does that a chat app doesn't, gives everyday things to ask it, and walks through installing
-Hermes and Tailscale with commands to copy.
+New to Hermes? Tap **I'm New Here** on the first screen. It goes one step at a time, from picking a computer to
+the code that connects Hermit, with a way to send each command to that computer, and it keeps your place.
+
+After pairing for the first time, Hermit takes a few minutes to show the loop with your own bot: say what
+matters (kept in the watch guide), let a bot look for one thing and bring it as a card, set the morning brief,
+and choose what may be watched. The look is an ordinary message in that bot's chat, which tells it to contact no
+one and change nothing. Any step can be skipped, and Home offers to carry on. **Settings → Get more from
+Hermit** lists everything else, with what's on, what's ready to try and what needs a step on the computer.
 
 The same screen has three other ways in: **Sign In with Hermes Dashboard**, which asks the bot there to
 install the plugin and then pairs, **Enter an API key instead** for one profile's address and key, and

@@ -2,7 +2,19 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
-## Faster inbox checks, Projects and Areas (2026-12-27, bridge 0.75.42, unpublished)
+## First screen, first few minutes and Get more from Hermit (2026-12-27, unreleased, app only)
+
+- The first screen says what Hermit is for and asks one thing: have Hermes, or new here. Setup for someone new is
+  one step at a time. A first pairing leads to four short steps (what matters, a first look, the morning brief,
+  what's watched), and Get more from Hermit replaces the quick start guide. The demo opens on Waiting on You.
+- **iPhone simulator, with a real bot on a large model:** a first look brought a card in under a minute, and
+  notifications weren't asked about before their step.
+- **iPhone and iPad simulators, demo data:** each screen's layout. **Unit tests:** the steps, carrying on after a
+  relaunch, which card counts, and when the first brief comes.
+- **Not tested:** a first look on a small model (one that sends no card gets a labeled example), pairing from
+  scratch with a real code, turning on the brief or watching from these steps, the Mac app and a real phone.
+
+## Faster inbox checks, Projects and Areas (2026-12-27, bridge 0.75.42)
 
 - The bridge opened a bot's decisions database again for every card ever put away, and made its tables each time.
   It now opens it once per chat, looks without making a writing bot wait, and keeps each bot's list of card
