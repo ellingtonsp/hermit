@@ -162,12 +162,17 @@ struct ChatView: View {
                 launching = MiniAppLaunch(app: app)
             }
             #endif
-            // Often while something is happening, so a status never sits stale. Slower once it's been quiet.
+        }
+        // Often while something is happening, so a status never sits stale. Slower once it's been quiet.
+        // Started over when the app becomes active, not checked inside: a task keeps the `scenePhase` it began
+        // with, so a chat opened as the app launched would never ask at all.
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
             var quiet = 0
             while !Task.isCancelled {
                 let busy = chat.isRunning || chat.awayActivity != nil || chat.pendingControl != nil
                 try? await Task.sleep(for: .seconds(busy || quiet < 15 ? 2 : 5))
-                guard scenePhase == .active else { continue }
+                guard !Task.isCancelled else { return }
                 let before = chat.lines.last?.id
                 // Beside the list, the list already asks every three seconds, so asking here too doubled it.
                 if !besideList { await store.refreshInbox() }
