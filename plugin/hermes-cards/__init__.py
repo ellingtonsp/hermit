@@ -1846,6 +1846,8 @@ def _setup_arguments(parser):
     parser.add_argument("--url", help="your own https:// address, instead of Tailscale")
     parser.add_argument("--no-restart", action="store_true", help="leave restarting the gateway to you")
     parser.add_argument("--terminal", action="store_true", help="choose the first device allowed the terminal")
+    parser.add_argument("--computer", action="store_true",
+                        help="choose the first device allowed the screen, bot browser and saved logins")
     parser.add_argument("--proxy-allow", action="append", metavar="EMAIL", help="who may pair once your sign-in proxy signs them in")
     parser.add_argument("--proxy-jwks", metavar="URL", help="where your proxy publishes its token signing keys")
     parser.add_argument("--proxy-jwt-header", metavar="NAME", help="the header carrying the signed token")
@@ -1872,7 +1874,8 @@ def _run_setup(args):
     script = folder / ("hermes_app_bridge.py" if args.action == "bridge" else "hermit_setup.py")
     flags = [] if args.action == "bridge" else [
         flag for flag, on in (("--check", args.check), ("--yes", args.yes), ("--no-restart", args.no_restart),
-                              ("--terminal", getattr(args, "terminal", False))) if on
+                              ("--terminal", getattr(args, "terminal", False)),
+                              ("--computer", getattr(args, "computer", False))) if on
     ] + (["--url", args.url] if args.url else []) + _proxy_flags(args)
     python = pathlib.Path.home() / ".hermes/hermes-agent/venv/bin/python3"
     if python.exists():

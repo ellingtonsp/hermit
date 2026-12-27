@@ -29,6 +29,9 @@ import hermit_setup
 # No test may start a real bot. One that needs Hermes puts its own stand-in here.
 bridge.hermes_binary = lambda: "/usr/bin/false"
 BUILD_PROJECT = bridge.build_project
+# Nor may one notify the owner's real devices.
+DEVICE_NOTICE = bridge.device_notice
+bridge.device_notice = lambda title, text, data: None
 
 ACCOUNTS = [{"email": "me@example.com", "account": "me@example.com", "default": True},
             {"email": "alias@example.com", "account": "me@example.com", "default": False}]
@@ -3654,36 +3657,38 @@ class TerminalTests(unittest.TestCase):
                 bridge.save_access({"only": False, "devices": {d: {"name": d, "hash": d} for d in ("phone", "ipad", "new")}})
                 # None allowed yet: a pairing code is all a device needs to get here, so none may start it.
                 with self.assertRaises(PermissionError) as refused:
-                    bridge.set_terminal_device("phone", "phone", True)
+                    bridge.set_allowance("phone", "phone", True, "terminal")
                 self.assertIn("hermes hermit setup --terminal", str(refused.exception))
-                self.assertFalse(bridge.can_approve_terminal("phone"))
+                self.assertFalse(bridge.can_approve("phone", "terminal"))
                 self.assertEqual(bridge.terminal_devices(), set())
-                bridge.allow_terminal_here("phone")  # what setup does, run at the Mac
-                self.assertTrue(bridge.can_approve_terminal("phone"))
-                bridge.set_terminal_device("phone", "ipad", True)
+                bridge.allow_device_here("phone", "terminal")  # what setup does, run at the Mac
+                self.assertTrue(bridge.can_approve("phone", "terminal"))
+                bridge.set_allowance("phone", "ipad", True, "terminal")
                 with self.assertRaises(PermissionError):
-                    bridge.set_terminal_device("new", "new", True)
+                    bridge.set_allowance("new", "new", True, "terminal")
                 self.assertEqual(bridge.terminal_devices(), {"phone", "ipad"})
-                self.assertFalse(bridge.can_approve_terminal("new"))
-                bridge.set_terminal_device("ipad", "phone", False)
+                self.assertFalse(bridge.can_approve("new", "terminal"))
+                bridge.set_allowance("ipad", "phone", False, "terminal")
                 self.assertEqual(bridge.terminal_devices(), {"ipad"})
                 # The last one gone, by its own hand or by being removed: still nobody allows themselves.
                 bridge.revoke_device("ipad")
                 for device in ("phone", "new"):
                     with self.assertRaises(PermissionError):
-                        bridge.set_terminal_device(device, device, True)
+                        bridge.set_allowance(device, device, True, "terminal")
                 self.assertEqual(bridge.terminal_devices(), set())
                 with self.assertRaises(KeyError):
-                    bridge.allow_terminal_here("gone")
+                    bridge.allow_device_here("gone", "terminal")
 
     def test_the_refusal_says_where_the_first_one_is_allowed(self):
         key = "Bearer " + bridge.DEVICE_PREFIX + "abc"
         with mock.patch.object(bridge, "authorized", return_value=True), \
-                mock.patch.object(bridge, "integration_on", return_value=True):
+                mock.patch.object(bridge, "device_for", return_value="phone"):
             with mock.patch.object(bridge, "terminal_devices", return_value=set()):
                 self.assertIn("hermes hermit setup --terminal", bridge.terminal_refusal(key))
-            with mock.patch.object(bridge, "terminal_devices", return_value={"phone"}):
+            with mock.patch.object(bridge, "terminal_devices", return_value={"pad"}):
                 self.assertIn("under Devices", bridge.terminal_refusal(key))
+            with mock.patch.object(bridge, "terminal_devices", return_value={"phone"}):
+                self.assertIn("Turn on Terminal", bridge.terminal_refusal(key))
 
     def test_an_idle_plain_shell_closes_but_a_multiplexer_lives_on(self):
         plain, kept = mock.Mock(ended=None, typed=0, created=1, host={"mux": "", "name": "a"}), \
@@ -5109,7 +5114,7 @@ class TerminalSetupTests(unittest.TestCase):
 
     def run_it(self, answers, tty=True):
         answers = iter(answers)
-        return hermit_setup.allow_terminal(bridge, ask=lambda _: next(answers), say=self.said.append, tty=tty)
+        return hermit_setup.allow_device(bridge, "terminal", ask=lambda _: next(answers), say=self.said.append, tty=tty)
 
     def test_the_owner_picks_a_device_by_number(self):
         phone, _ = bridge.new_device("Phone")
@@ -5129,6 +5134,14 @@ class TerminalSetupTests(unittest.TestCase):
         self.assertEqual(bridge.terminal_devices(), set())
         self.assertIn("yourself", "\n".join(self.said))
 
+    def test_the_computer_is_allowed_the_same_way(self):
+        phone, _ = bridge.new_device("Phone")
+        run = lambda tty: hermit_setup.allow_device(bridge, "computer", ask=lambda _: "1", say=self.said.append, tty=tty)
+        self.assertEqual(run(False), 1)
+        self.assertIn("hermes hermit setup --computer", "\n".join(self.said))
+        self.assertEqual(run(True), 0)
+        self.assertEqual((bridge.allowed_devices("computer"), bridge.terminal_devices()), ({phone}, set()))
+
     def test_a_wrong_answer_or_no_devices_changes_nothing(self):
         self.assertEqual(self.run_it([]), 1)
         self.assertIn("Pair", "\n".join(self.said))
@@ -5136,7 +5149,7 @@ class TerminalSetupTests(unittest.TestCase):
         for answer in ("", "0", "7", "phone"):
             self.assertEqual(self.run_it([answer]), 1)
         with mock.patch.object(hermit_setup, "input", side_effect=EOFError, create=True):
-            self.assertEqual(hermit_setup.allow_terminal(bridge, ask=hermit_setup.input, say=self.said.append, tty=True), 1)
+            self.assertEqual(hermit_setup.allow_device(bridge, "terminal", ask=hermit_setup.input, say=self.said.append, tty=True), 1)
         self.assertEqual(bridge.terminal_devices(), set())
 
 class BridgeStartTests(unittest.TestCase):
@@ -5797,6 +5810,7 @@ class DeviceDataTests(unittest.TestCase):
         (self.home / ".env").write_text("API_SERVER_KEY=k-default\n")
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
                         mock.patch.object(bridge, "DEVICE_DATA", self.root / "state" / "device-data.json"),
@@ -5879,6 +5893,7 @@ class WatchingTests(unittest.TestCase):
         (self.home / ".env").write_text("API_SERVER_KEY=k-default\n")
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
@@ -5930,7 +5945,7 @@ class WatchingTests(unittest.TestCase):
         bridge.change_watching({"sources": {"calendar": True}}, "device-1")
         self.assertTrue(bridge.tidings_view()["calendar"])
         # An older app still sets it through Tidings.
-        bridge.change_tidings({"reminders": True})
+        bridge.change_tidings({"reminders": True}, "device-1")
         self.assertTrue(bridge.watching_on("reminders"))
         self.assertNotIn("reminders", json.loads((self.root / "state" / "tidings.json").read_text()))
         bridge.change_tidings({"on": True})
@@ -5977,6 +5992,7 @@ class WatchGuideTests(unittest.TestCase):
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
                         mock.patch.object(bridge, "TIDINGS_RUNS", self.root / "state" / "tidings-runs"),
@@ -6079,6 +6095,7 @@ class MeetingPrepTests(unittest.TestCase):
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "SIGNALS_STATE", self.root / "state" / "signals.json"),
                         mock.patch.object(bridge, "PREP_STATE", self.root / "state" / "meeting-prep.json"),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
@@ -6353,6 +6370,7 @@ class SignalsTests(unittest.TestCase):
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "SIGNALS_STATE", self.root / "state" / "signals.json"),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "TIDINGS_EVALS", self.root / "state" / "tidings-evals.jsonl"),
@@ -6813,6 +6831,7 @@ class TidingsTests(unittest.TestCase):
                         mock.patch.object(bridge, "gateway_starting", return_value=False),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
                         mock.patch.object(bridge, "TIDINGS_EVALS", self.root / "state" / "tidings-evals.jsonl"),
@@ -6980,7 +6999,7 @@ class TidingsTests(unittest.TestCase):
         self.assertFalse(bridge.same_subject({"key": "", "title": ""}, [{"key": "", "title": ""}]))
 
     def test_calendar_and_reminders_only_when_switched_on(self):
-        bridge.change_tidings({"on": True, "calendar": True})
+        bridge.change_tidings({"on": True, "calendar": True}, "device-1")
         kept = bridge.take_tidings_context({"calendar": ["Fri: Flight to Lisbon", 7, " "], "reminders": ["Buy milk"]})
         self.assertEqual(kept, {"kept": ["calendar"]})
         material, bots, _ = bridge.tidings_material(bridge.tidings_state())
@@ -6993,11 +7012,11 @@ class TidingsTests(unittest.TestCase):
         bridge.change_tidings({"calendar": False})
         self.assertEqual(bridge.tidings_context(), {})
         self.assertEqual(bridge.tidings_material(bridge.tidings_state())[0], "")
-        bridge.change_tidings({"on": False, "calendar": True})
+        bridge.change_tidings({"on": False, "calendar": True}, "device-1")
         self.assertEqual(bridge.take_tidings_context({"calendar": ["x"]}), {"kept": []})
 
     def test_a_device_takes_back_only_what_it_sent(self):
-        bridge.change_tidings({"on": True, "calendar": True, "reminders": True})
+        bridge.change_tidings({"on": True, "calendar": True, "reminders": True}, "device-1")
         bridge.take_tidings_context({"device": "phone", "calendar": ["Fri: Flight"], "reminders": ["Buy milk"]})
         bridge.take_tidings_context({"device": "mac", "reminders": ["Call Sam"]})
         # The phone switches both off. Its calendar goes, and the Mac's reminders stay.
@@ -7021,7 +7040,7 @@ class TidingsTests(unittest.TestCase):
         self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ")
 
     def test_a_card_can_open_the_event_or_reminder_it_is_about(self):
-        bridge.change_tidings({"on": True, "calendar": True, "reminders": True})
+        bridge.change_tidings({"on": True, "calendar": True, "reminders": True}, "device-1")
         bridge.take_tidings_context({"calendar": ["Fri: Flight to Lisbon", "Sat: Dinner"], "calendar_open": ["100", "200"],
                                      "reminders": ["Buy milk"], "reminders_open": ["one", "too", "many"]})
         material, _, opens = bridge.tidings_material(bridge.tidings_state())
@@ -8112,7 +8131,7 @@ class DeviceKeyTests(unittest.TestCase):
         """Pairing codes are easy to come by. Forty new devices used to push out the owner's phone, leave no
         device allowed, and let the next one allow itself."""
         phone, phone_key = bridge.new_device("Phone")
-        bridge.allow_terminal_here(phone)
+        bridge.allow_device_here(phone, "terminal")
         state = bridge.load_access()
         state["devices"][phone]["seen"] = 1.0  # long unseen, so the first to go by age
         bridge.save_access(state)
@@ -8123,7 +8142,7 @@ class DeviceKeyTests(unittest.TestCase):
             self.assertTrue(bridge.authorized(f"Bearer {phone_key}"))
             self.assertTrue(bridge.authorized(f"Bearer {made[-1][1]}"))
             # Every place taken by an allowed device: the new one still gets in, and none of them goes.
-            bridge.set_terminal_device(phone, made[-1][0], True)
+            bridge.set_allowance(phone, made[-1][0], True, "terminal")
             extra, extra_key = bridge.new_device("One more")
             self.assertEqual(set(bridge.load_access()["devices"]), {phone, made[-1][0], extra})
             self.assertTrue(bridge.authorized(f"Bearer {extra_key}"))
@@ -8149,7 +8168,7 @@ class DeviceKeyTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertIn("hermes hermit setup --terminal", body["error"]["message"])
         self.assertEqual(post("default-key", other)[0], 401)
-        bridge.allow_terminal_here(phone)
+        bridge.allow_device_here(phone, "terminal")
         self.assertEqual(post(other_key, other)[0], 403)
         status, body = post(phone_key, other)
         self.assertEqual(status, 200)
@@ -8183,6 +8202,183 @@ class ServerTests(unittest.TestCase):
             for caller in callers:
                 caller.join()
         self.assertEqual(answers, [200] * 120)
+
+
+class AllowanceTests(unittest.TestCase):
+    """A device key is easy to come by, so it alone opens neither the computer nor what guards it. Over real requests."""
+
+    def setUp(self):
+        self.root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        home = self.root / "home"
+        home.mkdir()
+        (home / ".env").write_text("API_SERVER_KEY=default-key\n")
+        self.switches = self.root / "integrations.json"
+        self.switches.write_text(json.dumps({"macScreen": True, "botBrowser": True, "terminal": False}))
+        for name, value in (("ACCESS", self.root / "access.json"), ("STATE", self.root), ("HOME", home),
+                            ("INTEGRATIONS", self.switches), ("WATCHING", self.root / "watching.json"),
+                            ("TIDINGS_STATE", self.root / "tidings.json"), ("TIDINGS_CONTEXT", self.root / "context.json"),
+                            ("DEVICE_DATA", self.root / "device-data.json"), ("WATCH_GUIDE", self.root / "watch-guide.json")):
+            self.enterContext(mock.patch.object(bridge, name, value))
+        self.enterContext(mock.patch.object(bridge, "integration_senders", {}))
+        self.enterContext(mock.patch.object(bridge, "watch_connectors", return_value=[]))
+        self.enterContext(mock.patch.object(bridge, "ensure_tidings", lambda: None))
+        self.enterContext(mock.patch.object(bridge, "browser_tabs", return_value=[]))
+        self.enterContext(mock.patch.object(bridge, "browser_bots", return_value=[]))
+        self.enterContext(mock.patch.object(bridge, "vault_status", return_value={"bots": []}))
+        self.enterContext(mock.patch.object(bridge, "browser_logins", return_value={"site": "s", "logins": [], "note": None}))
+        self.enterContext(mock.patch.object(bridge.hermit_screen, "status", return_value={"supported": True, "capture": True, "control": True}))
+        self.acted = self.enterContext(mock.patch.object(bridge.hermit_screen, "act"))
+        self.asked = self.enterContext(mock.patch.object(bridge.hermit_screen, "ask"))
+        self.filled = self.enterContext(mock.patch.object(bridge, "browser_login"))
+        self.notices = self.enterContext(mock.patch.object(bridge, "device_notice"))
+        server = bridge.Server(("127.0.0.1", 0), bridge.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.port = server.server_address[1]
+
+    def ask(self, key, path, fields=None):
+        caller = bridge.http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        self.addCleanup(caller.close)
+        caller.request("GET" if fields is None else "POST", path, None if fields is None else json.dumps(fields),
+                       {"Authorization": f"Bearer {key}"})
+        answer = caller.getresponse()
+        body = json.loads(answer.read() or b"{}")
+        error = body.get("error") if isinstance(body, dict) else None
+        return answer.status, (error.get("message") if isinstance(error, dict) else error) or body
+
+    def traded(self):
+        """A device key got with nothing but a bot's key."""
+        return self.ask("default-key", "/access/enroll", {"name": "Someone"})[1]
+
+    GUARDED = (("/screen", None), ("/screen/frame", None), ("/screen/input", {"kind": "tap"}), ("/screen/ask", {}),
+               ("/browser/tabs", None), ("/browser/frame?tab=t", None), ("/browser/open", {"url": "https://example.com"}),
+               ("/browser/input", {"kind": "tap", "tab": "t"}), ("/browser/fill", {}), ("/browser/signin", {}),
+               ("/browser/login", {}), ("/browser/vault", None))
+
+    def test_a_key_traded_for_a_bots_key_opens_none_of_it(self):
+        made = self.traded()
+        self.assertEqual(self.ask(made["token"], "/bots")[0], 200)  # it still does what a paired device needs
+        for path, fields in self.GUARDED:
+            status, said = self.ask(made["token"], path, fields)
+            self.assertEqual(status, 403, path)
+            self.assertIn("hermes hermit setup --computer", said, path)
+            status, said = self.ask("default-key", path, fields)
+            self.assertEqual(status, 403, path)
+            self.assertIn("own key", said, path)
+        # The list of logins says so where every version of the app shows a note.
+        status, said = self.ask(made["token"], "/browser/logins?site=https://acme.example")
+        self.assertEqual((status, said["logins"]), (200, []))
+        self.assertIn("hermes hermit setup --computer", said["note"])
+        self.assertEqual(self.ask("default-key", "/browser/logins?tab=t")[0], 403)
+        for done in (self.acted, self.asked, self.filled, bridge.browser_logins, bridge.vault_status, bridge.browser_tabs):
+            done.assert_not_called()
+
+    def test_it_cant_allow_itself_and_an_allowed_device_can(self):
+        phone, phone_key = bridge.new_device("Phone")
+        made = self.traded()
+        for key in (made["token"], phone_key):
+            status, said = self.ask(key, "/access/computer", {"id": made["device"], "on": True})
+            self.assertEqual(status, 403)
+            self.assertIn("hermes hermit setup --computer", said)
+        self.assertEqual(self.ask("default-key", "/access/computer", {"id": made["device"], "on": True})[0], 401)
+        bridge.allow_device_here(phone, "computer")
+        self.assertEqual(self.ask(made["token"], "/access/computer", {"id": made["device"], "on": True})[0], 403)
+        # Told both ways: from a device that's allowed, or at the computer when that one is gone.
+        said = self.ask(made["token"], "/screen")[1]
+        self.assertIn("under Devices", said)
+        self.assertIn("hermes hermit setup --computer", said)
+        status, view = self.ask(phone_key, "/access/computer", {"id": made["device"], "on": True})
+        self.assertEqual((status, view["computerApproving"], view["terminalApproving"]), (200, True, False))
+        self.assertEqual({device["id"]: device["computer"] for device in view["devices"]}, {phone: True, made["device"]: True})
+        self.assertEqual(self.ask(made["token"], "/screen")[0], 200)
+        self.assertEqual(self.ask(phone_key, "/access/computer", {"id": made["device"], "on": False})[0], 200)
+        self.assertEqual(self.ask(made["token"], "/screen")[0], 403)
+
+    def test_the_terminal_brings_the_computer_and_not_the_other_way_round(self):
+        phone, phone_key = bridge.new_device("Phone")
+        pad, pad_key = bridge.new_device("Pad")
+        bridge.allow_device_here(phone, "terminal")
+        for path, fields in (("/screen", None), ("/screen/input", {"kind": "tap"}), ("/browser/tabs", None), ("/browser/vault", None),
+                             ("/browser/logins?tab=t", None), ("/browser/login", {})):
+            self.assertEqual(self.ask(phone_key, path, fields)[0], 200, path)
+        self.assertEqual(self.ask(phone_key, "/access/computer", {"id": pad, "on": True})[0], 200)
+        self.assertEqual(self.ask(pad_key, "/screen")[0], 200)
+        self.assertEqual(self.ask(pad_key, "/access/terminal", {"id": pad, "on": True})[0], 403)
+        self.assertEqual(self.ask(pad_key, "/integrations", {"terminal": True, "changed": ["terminal"]})[0], 403)
+        self.assertEqual(bridge.terminal_devices(), {phone})
+
+    def test_an_allowed_device_is_never_pushed_out(self):
+        phone, phone_key = bridge.new_device("Phone")
+        bridge.allow_device_here(phone, "computer")
+        state = bridge.load_access()
+        state["devices"][phone]["seen"] = 1.0
+        bridge.save_access(state)
+        with mock.patch.object(bridge, "DEVICES_KEPT", 2):
+            for _ in range(5):
+                self.traded()
+        self.assertEqual(self.ask(phone_key, "/screen")[0], 200)
+
+    def test_only_an_allowed_device_turns_a_guarded_switch_on_and_any_key_turns_it_off(self):
+        phone, phone_key = bridge.new_device("Phone")
+        made = self.traded()
+        for name in bridge.GUARDED_INTEGRATIONS:
+            self.assertEqual(self.ask("default-key", "/integrations", {name: False, "changed": [name]})[0], 200)
+            self.assertFalse(bridge.integration_on(name))
+            for key in ("default-key", made["token"]):
+                # An older app names no change: its first word is only noted, and the next one differs.
+                self.ask(key, "/integrations", {name: False})
+                for fields in ({name: True, "changed": [name]}, {name: True}):
+                    self.assertEqual(self.ask(key, "/integrations", fields)[0], 403, (name, fields))
+                    self.assertFalse(bridge.integration_on(name))
+        self.assertIn("hermes hermit setup --terminal", self.ask(made["token"], "/integrations", {"terminal": True, "changed": ["terminal"]})[1])
+        # What came along with it is saved all the same, and sending one that's on already isn't turning it on.
+        self.assertEqual(self.ask("default-key", "/integrations", {"notes": True, "macScreen": True, "changed": ["notes", "macScreen"]})[0], 403)
+        self.assertEqual((bridge.integration_on("notes"), bridge.integration_on("macScreen")), (True, False))
+        bridge.allow_device_here(phone, "terminal")
+        for name in bridge.GUARDED_INTEGRATIONS:
+            self.assertEqual(self.ask(phone_key, "/integrations", {name: True, "changed": [name]})[0], 200, name)
+            self.assertEqual(self.ask("default-key", "/integrations", {name: True, "changed": [name]})[0], 200, name)
+        # With no settings saved yet, an older app's first word doesn't turn one on either.
+        self.switches.unlink()
+        self.assertEqual(self.ask("default-key", "/integrations", {"notes": True, "terminal": True, "browserLogins": True})[0], 403)
+        self.assertEqual((bridge.integration_on("notes"), bridge.integration_on("terminal"), bridge.integration_on("browserLogins")),
+                         (True, False, True))
+
+    def test_watching_widens_only_from_an_allowed_device(self):
+        phone, phone_key = bridge.new_device("Phone")
+        made = self.traded()
+        widening = ({"sources": {"mail": True}}, {"connectors": {"default/gmail": True}}, {"readers": {"health": {"default": True}}})
+        for fields in widening:
+            for key in ("default-key", made["token"]):
+                self.assertEqual(self.ask(key, "/watching", fields)[0], 403)
+        # The way in that older apps use for Calendar and Reminders is held to the same.
+        for key in ("default-key", made["token"]):
+            status, said = self.ask(key, "/tidings/settings", {"calendar": True})
+            self.assertEqual(status, 409)
+            self.assertIn("own key" if key == "default-key" else "hermes hermit setup --computer", said)
+        self.assertFalse(any(bridge.watching_state()["sources"].values()))
+        bridge.allow_device_here(phone, "computer")
+        for fields in (*widening, {"sources": {"calendar": True}}):
+            self.assertEqual(self.ask(phone_key, "/watching", fields)[0], 200)
+        # Sent again by any key it changes nothing, and any key can turn it off.
+        self.assertEqual(self.ask(made["token"], "/watching", {"sources": {"mail": True}})[0], 200)
+        self.assertEqual(self.ask("default-key", "/tidings/settings", {"calendar": True})[0], 200)
+        self.assertEqual(self.ask("default-key", "/watching", {"sources": {"mail": False}})[0], 200)
+        self.assertFalse(bridge.watching_on("mail"))
+
+    def test_every_new_key_is_announced(self):
+        made = self.traded()
+        deadline = time.time() + 5
+        while not self.notices.called and time.time() < deadline:
+            time.sleep(0.01)
+        title, text, data = self.notices.call_args.args
+        self.assertEqual((title, data), ("New device", {"access": True}))
+        self.assertIn("Someone", text)
+        self.assertNotIn(made["token"], text)
+        with mock.patch.object(bridge, "use_relay", return_value=True), mock.patch.object(bridge, "push") as push:
+            DEVICE_NOTICE("New device", "Someone", {"access": True})
+        push.assert_called_once_with("default", "Someone", {"access": True}, title="New device")
 
 
 class KeptAliveTests(unittest.TestCase):
@@ -8654,13 +8850,15 @@ class BotBrowserTests(unittest.TestCase):
         view.keep_in_front()
         self.assertEqual([m for m, _ in view.sent], ["Runtime.evaluate"])
 
-    def test_only_a_device_with_its_own_key_may_use_it(self):
+    def test_only_an_allowed_device_may_use_it(self):
         with mock.patch.object(bridge, "authorized", return_value=True), \
-                mock.patch.object(bridge, "device_for", side_effect=lambda token: "phone" if token == "hd_x" else None):
-            self.assertTrue(bridge.browser_allowed("Bearer hd_x"))
-            self.assertFalse(bridge.browser_allowed("Bearer a-bots-key"))
+                mock.patch.object(bridge, "allowed_devices", return_value={"phone"}), \
+                mock.patch.object(bridge, "device_for", side_effect={"hd_x": "phone", "hd_new": "new"}.get):
+            self.assertIsNone(bridge.browser_refusal("Bearer hd_x"))
+            self.assertIn("own key", bridge.browser_refusal("Bearer a-bots-key"))
+            self.assertIn("isn't allowed", bridge.browser_refusal("Bearer hd_new"))
         with mock.patch.object(bridge, "authorized", return_value=False):
-            self.assertFalse(bridge.browser_allowed("Bearer hd_x"))
+            self.assertIn("own key", bridge.browser_refusal("Bearer hd_x"))
 
     def test_a_tap_lands_where_it_was_made_on_the_page(self):
         view = self.view()
@@ -8807,10 +9005,11 @@ class BotBrowserTests(unittest.TestCase):
             self.assertEqual(bridge.browser_owners, {})
 
     def test_the_screen_takes_its_switch_and_a_devices_own_key(self):
-        with mock.patch.object(bridge, "browser_allowed", return_value=False), \
+        with mock.patch.object(bridge, "key_device", return_value=None), \
                 mock.patch.object(bridge, "integration_on", return_value=True):
             self.assertIn("own key", bridge.screen_refusal("Bearer x"))
-        with mock.patch.object(bridge, "browser_allowed", return_value=True):
+        with mock.patch.object(bridge, "key_device", return_value="phone"), \
+                mock.patch.object(bridge, "allowed_devices", return_value={"phone"}):
             with mock.patch.object(bridge, "integration_on", return_value=False):
                 self.assertIn("Turn on Computer screen", bridge.screen_refusal("Bearer x"))
             with mock.patch.object(bridge, "integration_on", return_value=True):
@@ -8938,13 +9137,12 @@ class BotBrowserTests(unittest.TestCase):
                 bridge.browser_logins("gone", "sales")
 
     def test_a_saved_login_is_filled_only_into_a_tab_on_its_own_site_and_only_while_on(self):
-        with mock.patch.object(bridge, "browser_allowed", return_value=True):
+        with mock.patch.object(bridge, "browser_refusal", return_value=None):
             with mock.patch.object(bridge, "integration_on", return_value=False):
                 self.assertIn("Turn on Saved logins", bridge.logins_refusal("Bearer x"))
             with mock.patch.object(bridge, "integration_on", return_value=True):
                 self.assertIsNone(bridge.logins_refusal("Bearer x"))
-        with mock.patch.object(bridge, "browser_allowed", return_value=False):
-            self.assertIn("own key", bridge.logins_refusal("Bearer x"))
+        self.assertIn("own key", bridge.logins_refusal("Bearer x"))
         self.assertIn("browserLogins", bridge.ON_UNLESS_OFF)
         tabs = [{"id": "t1", "url": "https://acme.example/login", "title": "Sign in"}]
         view = mock.Mock()

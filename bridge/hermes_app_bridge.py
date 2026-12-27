@@ -392,10 +392,10 @@ def new_device(name: str) -> tuple[str, str]:
         state = load_access()
         state["devices"][device] = {"name": clipped(" ".join(str(name or "").split()) or "A device", 60),
                                     "hash": key_hash(token), "made": time.time(), "seen": time.time()}
-        # The oldest go when there are too many, so the list can't grow for ever. A device the terminal is
-        # allowed on never goes this way, and nor does this new one: pairing codes are easy to come by, and
+        # The oldest go when there are too many, so the list can't grow for ever. A device allowed the terminal
+        # or the computer never goes this way, and nor does this new one: pairing codes are easy to come by, and
         # enough new devices used to push the owner's phone out and leave nobody allowed.
-        held = {item for item, entry in state["devices"].items() if entry.get("terminal") is True} | {device}
+        held = {item for item, entry in state["devices"].items() if holds_allowance(entry, "computer")} | {device}
         newest = sorted((item for item in state["devices"].items() if item[0] not in held),
                         key=lambda item: float(item[1].get("seen") or 0), reverse=True)
         kept = {item for item, _ in newest[:max(0, DEVICES_KEPT - len(held))]} | held
@@ -433,56 +433,96 @@ def devices_view(header: str | None) -> dict:
     token = (header or "").removeprefix("Bearer ").strip()
     mine = device_for(token) if token.startswith(DEVICE_PREFIX) else None
     state = load_access()
-    return {"only": state["only"], "terminalApproving": can_approve_terminal(mine), "devices": [
+    return {"only": state["only"], "terminalApproving": can_approve(mine, "terminal"),
+            "computerApproving": can_approve(mine, "computer"), "devices": [
         {"id": device, "name": entry.get("name"), "made": entry.get("made"), "seen": entry.get("seen"), "this": device == mine,
-         "terminal": entry.get("terminal") is True}
+         "terminal": entry.get("terminal") is True, "computer": holds_allowance(entry, "computer")}
         for device, entry in sorted(state["devices"].items(), key=lambda item: -float(item[1].get("seen") or 0))]}
 
 
+# What a device may do only once it's allowed, and the command that allows the first one. "computer" is the
+# screen, the bot browser, saved logins, and turning on what Hermit watches. A shell reaches all of that anyway,
+# so a device allowed the terminal has it too, but not the other way round.
+ALLOWANCES = {"terminal": "hermes hermit setup --terminal", "computer": "hermes hermit setup --computer"}
+
+
+def holds_allowance(entry: dict, what: str) -> bool:
+    return entry.get("terminal") is True or entry.get(what) is True
+
+
+def allowed_devices(what: str) -> set[str]:
+    return {device for device, entry in load_access()["devices"].items() if holds_allowance(entry, what)}
+
+
 def terminal_devices() -> set[str]:
-    return {device for device, entry in load_access()["devices"].items() if entry.get("terminal") is True}
+    return allowed_devices("terminal")
 
 
-TERMINAL_FIRST = "hermes hermit setup --terminal"
-
-
-def can_approve_terminal(device: str | None) -> bool:
-    """A device the terminal is allowed on can allow it on others, and nothing else can. A newly paired
-    device, from a bot's pairing code or a leaked key, never gets a shell on its own. The first used to
+def can_approve(device: str | None, what: str) -> bool:
+    """A device that's allowed something can allow it on others, and nothing else can. A newly paired
+    device, from a bot's pairing code or a leaked key, never gets it on its own. The first used to
     allow itself, which let any device do it whenever none was allowed: before the owner got to it, or once
-    the allowed ones had gone. The first is now chosen at the computer, by `allow_terminal_here`."""
-    return device is not None and device in terminal_devices()
+    the allowed ones had gone. The first is now chosen at the computer, by `allow_device_here`."""
+    return device is not None and device in allowed_devices(what)
 
 
-def allow_terminal_here(device: str) -> str:
+def allow_device_here(device: str, what: str) -> str:
     """Setup's side of it, run by someone at this computer: no device asks, so there's none to check."""
     with access_lock:
         state = load_access()
         if device not in state["devices"]:
             raise KeyError(device)
-        state["devices"][device]["terminal"] = True
+        state["devices"][device][what] = True
         save_access(state)
     name = str(state["devices"][device].get("name") or "A device")
-    print(f"access: terminal allowed for {name!r}, at this {host_word()}", flush=True)
+    print(f"access: {what} allowed for {name!r}, at this {host_word()}", flush=True)
     return name
 
 
-def set_terminal_device(asking: str, device: str, on: bool) -> None:
+def set_allowance(asking: str, device: str, on: bool, what: str) -> None:
     with access_lock:
         state = load_access()
-        allowed = {item for item, entry in state["devices"].items() if entry.get("terminal") is True}
+        allowed = {item for item, entry in state["devices"].items() if holds_allowance(entry, what)}
         if not allowed:
-            raise PermissionError(f"No device may use the terminal yet. On your {host_word()}, run: {TERMINAL_FIRST}")
+            raise PermissionError(allowance_refusal(what))
         if asking not in allowed:
-            raise PermissionError("Allow the terminal from a device it's already allowed on.")
+            raise PermissionError("Allow the terminal from a device it's already allowed on." if what == "terminal"
+                                  else "Allow the computer from a device that already has it.")
         if device not in state["devices"]:
             raise KeyError(device)
         if on:
-            state["devices"][device]["terminal"] = True
+            state["devices"][device][what] = True
         else:
-            state["devices"][device].pop("terminal", None)
+            state["devices"][device].pop(what, None)
         save_access(state)
-    print(f"access: terminal {'allowed' if on else 'taken away'} for {state['devices'][device].get('name')!r}", flush=True)
+    print(f"access: {what} {'allowed' if on else 'taken away'} for {state['devices'][device].get('name')!r}", flush=True)
+
+
+def allowance_refusal(what: str) -> str:
+    """What a device that isn't allowed is told: where to allow it, whether or not another device can."""
+    if what == "terminal":
+        if not terminal_devices():
+            return f"No device may use the terminal yet. On your {host_word()}, run: {ALLOWANCES[what]}"
+        return "Allow the terminal on this device in Settings, under Devices."
+    command = f"On your {host_word()}, run: {ALLOWANCES[what]}"
+    if not allowed_devices(what):
+        return f"This device isn't allowed to use your {host_word()} yet. {command}"
+    return (f"This device isn't allowed to use your {host_word()} yet. Allow it on a device that is, in Settings, under "
+            f"Devices. Or {command[0].lower()}{command[1:]}")
+
+
+def key_device(header: str | None) -> str | None:
+    """The device whose own key made the request, or None for a bot's key or one that isn't known."""
+    token = (header or "").removeprefix("Bearer ").strip()
+    return device_for(token) if token.startswith(DEVICE_PREFIX) and authorized(header) else None
+
+
+def computer_refusal(header: str | None, thing: str) -> str | None:
+    """Why this caller can't have `thing`, or None when its device is allowed the computer."""
+    device = key_device(header)
+    if device is None:
+        return f"{thing} needs this device's own key."
+    return None if device in allowed_devices("computer") else allowance_refusal("computer")
 
 
 def client_locked(client: str, now: float | None = None) -> bool:
@@ -2973,10 +3013,7 @@ terminals: dict[str, "Terminal"] = {}
 
 def terminal_device(header: str | None) -> str | None:
     """The device asking, when it may use the terminal: its own key, the switch on, and allowed in Devices."""
-    token = (header or "").removeprefix("Bearer ").strip()
-    if not token.startswith(DEVICE_PREFIX) or not authorized(header) or not integration_on("terminal"):
-        return None
-    device = device_for(token)
+    device = key_device(header) if integration_on("terminal") else None
     return device if device in terminal_devices() else None
 
 
@@ -2985,14 +3022,12 @@ def terminal_allowed(header: str | None) -> bool:
 
 
 def terminal_refusal(header: str | None) -> str:
-    token = (header or "").removeprefix("Bearer ").strip()
-    if not integration_on("terminal"):
-        return "Turn on Terminal in Settings, under Integrations."
-    if token.startswith(DEVICE_PREFIX) and authorized(header):
-        if not terminal_devices():
-            return f"No device may use the terminal yet. On your {host_word()}, run: {TERMINAL_FIRST}"
-        return "Allow the terminal on this device in Settings, under Devices."
-    return "The terminal needs this device's own key."
+    device = key_device(header)
+    if device is None:
+        return "The terminal needs this device's own key."
+    # Being allowed comes first, since only an allowed device can turn the switch on.
+    return ("Turn on Terminal in Settings, under Integrations." if device in terminal_devices()
+            else allowance_refusal("terminal"))
 
 
 def terminal_hosts() -> list[dict]:
@@ -3240,16 +3275,29 @@ def terminal_reaper() -> None:
 terminal_reaper_started = False
 
 
-def announce_terminal(device: str, host: dict) -> None:
-    """Every device hears that a session opened, and from where, so one opened by someone else stands out."""
-    name = load_access()["devices"].get(device, {}).get("name") or "A device"
+def device_notice(title: str, text: str, data: dict) -> None:
+    """Tells every device something about access to this computer, so what the owner didn't do stands out."""
     profile = "default" if "default" in homes() else next(iter(homes()), None)
     if profile is None or not (use_relay() or APNS_CONFIG.exists()):
         return
     try:
-        push(profile, f"{name} opened {host.get('name') or 'a session'}.", {"terminal": True}, title="Terminal")
-    except Exception as error:  # the session opens whether or not the notice goes out
-        print(f"terminal: notice failed: {type(error).__name__}", flush=True)
+        push(profile, text, data, title=title)
+    except Exception as error:  # what it's about goes ahead whether or not the notice goes out
+        print(f"access: notice failed: {type(error).__name__}", flush=True)
+
+
+def announce_terminal(device: str, host: dict) -> None:
+    """Every device hears that a session opened, and from where, so one opened by someone else stands out."""
+    name = load_access()["devices"].get(device, {}).get("name") or "A device"
+    device_notice("Terminal", f"{name} opened {host.get('name') or 'a session'}.", {"terminal": True})
+
+
+def announce_device(device: str) -> None:
+    """Every device hears that another was given a key, since a pairing code or a bot's key is all that takes."""
+    name = load_access()["devices"].get(device, {}).get("name") or "A device"
+    threading.Thread(target=device_notice, daemon=True, args=(
+        "New device", f"{name} can now use Hermit with your bots. If that isn't you, remove it in Settings, under Devices.",
+        {"access": True})).start()
 
 
 def terminal_open(fields: dict, device: str | None = None) -> dict:
@@ -10410,7 +10458,7 @@ def ensure_tidings(run=subprocess.run) -> None:
     print("tidings: profile made", flush=True)
 
 
-def change_tidings(fields: dict) -> dict:
+def change_tidings(fields: dict, device: str | None = None) -> dict:
     with tidings_lock:
         state = tidings_state()
         for name in ("on", "web", "asks", "thumbs", "learns", "prep", "live", "clearPast", "pictures", "photos", *PHOTO_SOURCES):
@@ -10423,6 +10471,11 @@ def change_tidings(fields: dict) -> dict:
         if shared:
             with watching_lock:
                 watching = watching_state()
+                if any(value and not watching["sources"][name] for name, value in shared.items()):
+                    try:
+                        may_widen_watching(device)
+                    except PermissionError as error:
+                        raise VoiceError(str(error)) from None
                 watching["sources"].update(shared)
                 WATCHING.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 write_json(WATCHING, watching)
@@ -11823,6 +11876,9 @@ def integration_on(name: str) -> bool:
     return value is not False if name in ON_UNLESS_OFF else value is True
 
 
+# Switches that open the computer itself, and what a device must be allowed before it can turn one on. Any key
+# can turn one off.
+GUARDED_INTEGRATIONS = {"terminal": "terminal", "macScreen": "computer", "botBrowser": "computer", "browserLogins": "computer"}
 integrations_lock = threading.Lock()
 # What each copy of an older app last sent, to tell a switch it changed from one it only repeated.
 integration_senders: dict[str, dict] = {}
@@ -11832,12 +11888,15 @@ def integrations_view() -> dict:
     return {key: integration_on(key) for key in MAC_INTEGRATIONS + KEPT_INTEGRATIONS}
 
 
-def take_integrations(fields: dict, sender: str) -> dict:
+def take_integrations(fields: dict, sender: str, device: str | None = None) -> dict:
     """These switches are the Mac's, and every copy of the app shows them. An app says which one the owner
     just changed, and only that one is saved. Before 0.33.5 each copy sent all of its own switches every
     time it synced, so a phone, a Mac or a simulator that still had Notes off switched it off for the rest
     within the minute. An older app still sends everything, so for it only what differs from what the same
-    copy sent last time counts as a change, and its first word after the bridge starts changes nothing."""
+    copy sent last time counts as a change, and its first word after the bridge starts changes nothing.
+
+    One of GUARDED_INTEGRATIONS is turned on only by a `device` that's allowed it. The other changes are
+    saved all the same, then the refusal is raised."""
     sent = {key: fields.get(key) is True for key in MAC_INTEGRATIONS + KEPT_INTEGRATIONS if key in fields or key in MAC_INTEGRATIONS}
     with integrations_lock:
         first = not INTEGRATIONS.exists()
@@ -11850,12 +11909,18 @@ def take_integrations(fields: dict, sender: str) -> dict:
             if len(integration_senders) > 200:
                 integration_senders.pop(next(iter(integration_senders)))
             changed = list(sent) if first else [key for key in sent if before is not None and before.get(key) != sent[key]]
+        refused = [key for key in changed if sent[key] and not settings[key] and key in GUARDED_INTEGRATIONS
+                   and (device is None or device not in allowed_devices(GUARDED_INTEGRATIONS[key]))]
+        changed = [key for key in changed if key not in refused]
         if changed or first:
             settings.update({key: sent[key] for key in changed})
             INTEGRATIONS.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             write_json(INTEGRATIONS, settings)
             if changed and not first:
                 print("integrations: " + ", ".join(f"{key} {'on' if sent[key] else 'off'}" for key in changed), flush=True)
+    if refused:
+        raise PermissionError("Turn this on from the app, on a device paired with its own key." if device is None
+                              else allowance_refusal(GUARDED_INTEGRATIONS[refused[0]]))
     return settings
 
 
@@ -11984,9 +12049,17 @@ def source_reader(profile: str, source: str) -> bool:
     return source in READABLE_SOURCES and state["sources"].get(source, False) and profile in state["readers"][source]
 
 
+def may_widen_watching(device: str | None) -> None:
+    if device is None:
+        raise PermissionError("Turn watching on from the app, on a device paired with its own key.")
+    if device not in allowed_devices("computer"):
+        raise PermissionError(allowance_refusal("computer"))
+
+
 def change_watching(fields: dict, device: str | None) -> dict:
-    """Turns sources and connectors on or off. Off works with any key; on needs a device's own key, since a bot
-    holds its profile's key and mustn't be able to widen what Hermit reads."""
+    """Turns sources and connectors on or off. Off works with any key; on needs a device that's allowed the
+    computer, since a bot holds its profile's key, can trade it for a device key, and mustn't be able to widen
+    what Hermit reads."""
     sources = fields.get("sources") if isinstance(fields.get("sources"), dict) else {}
     connectors_sent = fields.get("connectors") if isinstance(fields.get("connectors"), dict) else {}
     wanted = {name: value for name, value in sources.items() if name in WATCH_SOURCES and isinstance(value, bool)}
@@ -12003,10 +12076,14 @@ def change_watching(fields: dict, device: str | None) -> dict:
             for bot, value in bots.items():
                 if bot in known and bot != TIDINGS and isinstance(value, bool):
                     wanted_readers[(source, bot)] = value
-    if device is None and (any(wanted.values()) or any(wanted_connectors.values()) or any(wanted_readers.values())):
-        raise PermissionError("Turn watching on from the app, on a device paired with its own key.")
     with watching_lock:
         state = watching_state()
+        # What's on already and is only sent again widens nothing.
+        widens = (any(value and not state["sources"][name] for name, value in wanted.items())
+                  or any(value and key not in state["connectors"] for key, value in wanted_connectors.items())
+                  or any(value and bot not in state["readers"][source] for (source, bot), value in wanted_readers.items()))
+        if widens:
+            may_widen_watching(device)
         state["sources"].update(wanted)
         for key, value in wanted_connectors.items():
             if value:
@@ -13684,8 +13761,8 @@ def vault_bot(profile: str | None) -> hermit_vault.Bot:
 
 
 def logins_refusal(header: str | None) -> str | None:
-    if not browser_allowed(header):
-        return "The bot browser needs this device's own key."
+    if refusal := browser_refusal(header):
+        return refusal
     if not integration_on("browserLogins"):
         return "Turn on Saved logins in Settings, under Integrations."
     return None
@@ -14072,16 +14149,16 @@ def bot_browser_loop() -> None:
         time.sleep(30)
 
 
-def browser_allowed(header: str | None) -> bool:
-    token = (header or "").removeprefix("Bearer ").strip()
-    return authorized(header) and device_for(token) is not None
+def browser_refusal(header: str | None) -> str | None:
+    """Why this caller can't watch or use the bot browser, or None when it can. Its tabs are signed in as the owner."""
+    return computer_refusal(header, "The bot browser")
 
 
 def screen_refusal(header: str | None) -> str | None:
     """Why this caller can't see or use the computer's screen, or None when it can. The whole computer is behind
-    this, so it takes the switch (off until turned on) and a device's own key, as the terminal does."""
-    if not browser_allowed(header):
-        return "The computer's screen needs this device's own key."
+    this, so it takes the switch (off until turned on) and a device that's allowed, as the terminal does."""
+    if refusal := computer_refusal(header, "The computer's screen"):
+        return refusal
     if not integration_on("macScreen"):
         return "Turn on Computer screen in Settings, under Integrations."
     return None
@@ -14557,8 +14634,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(401, {"error": "unauthorized"})
             return self.json(200, integrations_view())
         if url.path in ("/browser/logins", "/browser/vault"):
-            if (refusal := logins_refusal(header)) and not (url.path == "/browser/vault" and browser_allowed(header)):
-                return self.json(401 if "own key" in refusal else 409, {"error": refusal})
+            refusal = browser_refusal(header)
+            if refusal and url.path == "/browser/logins" and key_device(header):
+                # In place of the list, where every version of the app shows a note.
+                return self.json(200, {"site": (query.get("site") or [""])[0], "logins": [], "note": refusal})
+            if refusal:
+                return self.json(403, {"error": refusal})
+            if url.path == "/browser/logins" and (refusal := logins_refusal(header)):
+                return self.json(409, {"error": refusal})
             try:
                 if url.path == "/browser/vault":
                     return self.json(200, vault_status())
@@ -14568,12 +14651,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(503, {"error": str(error) or "The saved logins couldn't be read"})
         if url.path == "/screen":
             # What's allowed, readable with the switch off, so Settings can say what the computer still needs.
-            if not browser_allowed(header):
-                return self.json(401, {"error": "The computer's screen needs this device's own key."})
+            if refusal := computer_refusal(header, "The computer's screen"):
+                return self.json(403, {"error": refusal})
             return self.json(200, screen_state())
         if url.path == "/screen/frame":
             if (refusal := screen_refusal(header)):
-                return self.json(401, {"error": refusal})
+                return self.json(403, {"error": refusal})
             try:
                 after = int((query.get("after") or ["0"])[0] or 0)
                 limit = int((query.get("size") or ["0"])[0] or hermit_screen.SIZES[-1])
@@ -14592,8 +14675,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(frame)
             return
         if url.path in ("/browser/tabs", "/browser/frame"):
-            if not browser_allowed(header):
-                return self.json(401, {"error": "The bot browser needs this device's own key."})
+            if refusal := browser_refusal(header):
+                return self.json(403, {"error": refusal})
             try:
                 if url.path == "/browser/tabs":
                     return self.json(200, {"tabs": browser_tabs(), "bots": browser_bots()})
@@ -14980,6 +15063,7 @@ class Handler(BaseHTTPRequestHandler):
             fields = json.loads(self.body(4096) or b"{}")
             name = str((fields.get("device") or {}).get("name") or "") if isinstance(fields.get("device"), dict) else ""
             device, token = new_device(name)
+            announce_device(device)
             print(f"access: paired through the sign-in proxy as {email}", flush=True)
             bots = [{"profile": profile} for profile, home in homes().items() if api_key(home)]
             url = str(trust.get("url") or "").rstrip("/") or f"https://{self.headers.get('Host') or 'localhost'}"
@@ -14992,6 +15076,7 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(fields.get("device"), dict):
                 # An app that names itself gets a key of its own, and no profile keys at all.
                 device, token = new_device(str(fields["device"].get("name") or ""))
+                announce_device(device)
                 claimed = {"url": claimed["url"], "device": device, "token": token,
                            "bots": [{"profile": bot["profile"]} for bot in claimed["bots"]]}
             return self.json(200, claimed)
@@ -14999,15 +15084,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.hermes_proxy()
         if path.startswith("/terminal/"):
             return self.terminal_action(path, header)
-        if path == "/access/terminal":
+        if path in ("/access/terminal", "/access/computer"):
             data = self.body(4096)
-            token = (header or "").removeprefix("Bearer ").strip()
-            asking = device_for(token) if token.startswith(DEVICE_PREFIX) and authorized(header) else None
+            asking = key_device(header)
             if asking is None:
                 return self.json(401, {"error": {"message": "This needs a device's own key."}})
             try:
                 fields = json.loads(data or b"{}")
-                set_terminal_device(asking, str(fields.get("id") or ""), fields.get("on") is True)
+                set_allowance(asking, str(fields.get("id") or ""), fields.get("on") is True, path.rsplit("/", 1)[1])
             except PermissionError as error:
                 return self.json(403, {"error": {"message": str(error)}})
             except (KeyError, ValueError, AttributeError):
@@ -15027,6 +15111,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/access/enroll":
                 # A device paired before device keys existed trades the keys it holds for one of its own.
                 device, token = new_device(str(fields.get("name") or ""))
+                announce_device(device)
                 return self.json(200, {"device": device, "token": token, "bots": [{"profile": name} for name in homes()]})
             if path == "/access/revoke":
                 if not revoke_device(str(fields.get("id") or "")):
@@ -15211,7 +15296,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(400, {"error": {"message": "That request couldn't be read"}})
             sender = hashlib.sha256("\n".join(self.headers.get(name) or "" for name in
                                               ("Authorization", "User-Agent", "X-Forwarded-For")).encode()).hexdigest()
-            return self.json(200, take_integrations(fields, sender))
+            try:
+                return self.json(200, take_integrations(fields, sender, key_device(header)))
+            except PermissionError as error:
+                return self.json(403, {"error": {"message": str(error)}})
         if path == "/watch-guide":
             data = self.body()
             if not authorized(header):
@@ -15233,7 +15321,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, value)
         if path in ("/screen/input", "/screen/ask"):
             if (refusal := screen_refusal(header)):
-                return self.json(401, {"error": refusal})
+                return self.json(403, {"error": refusal})
             fields = json.loads(self.body(65536) or b"{}")
             try:
                 if path == "/screen/ask":
@@ -15244,8 +15332,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(503, {"error": str(error) or "The computer didn't take that"})
             return self.json(200, {"ok": True})
         if path in ("/browser/open", "/browser/input", "/browser/fill", "/browser/signin", "/browser/login"):
-            if not browser_allowed(header):
-                return self.json(401, {"error": "The bot browser needs this device's own key."})
+            if refusal := browser_refusal(header):
+                return self.json(403, {"error": refusal})
             fields = json.loads(self.body(65536) or b"{}")
             try:
                 if path == "/browser/login":
@@ -15380,7 +15468,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(fields, dict):
                 return self.json(400, {"error": {"message": "That request couldn't be read"}})
             if path == "/tidings/settings":
-                return self.guarded(lambda: change_tidings(fields))
+                return self.guarded(lambda: change_tidings(fields, key_device(header)))
             if path == "/tidings/refresh":
                 started = start_tidings(pressed=True)
                 return self.json(200, tidings_view() | {"started": started})
