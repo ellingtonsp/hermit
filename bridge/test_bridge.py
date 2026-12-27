@@ -4764,6 +4764,25 @@ class DurableInboxTests(InboxTests):
         self.assertEqual(found[0][2], card["decision"]["token"])
         self.assertEqual(found[0][3]["subject"], "Launch")
 
+    def test_a_bots_chats_are_gone_through_again_only_once_they_change(self):
+        def titles(since=0):
+            return [row[3]["title"] for row in bridge.recent_cards(since)]
+
+        def scans(since=0):
+            with mock.patch.object(bridge, "read_only", wraps=bridge.read_only) as reads:
+                titles(since)
+            return reads.call_count
+        now = time.time()
+        self.add("tool", json.dumps({"card": {"app": "News", "title": "Old"}}), tool="hermes_card", age=900)
+        self.assertEqual(titles(), ["Old"])
+        self.assertEqual((scans(), scans(now - 60)), (0, 0))
+        self.add("tool", json.dumps({"card": {"app": "News", "title": "New"}}), tool="hermes_card", age=30)
+        self.assertEqual(titles(now - 60), ["New"])
+        self.assertEqual(titles(), ["New", "Old"])  # further back than was kept
+        self.db.execute("delete from messages where content like '%Old%'")
+        self.db.commit()
+        self.assertEqual(titles(), ["New"])
+
     def test_compacted_rows_use_one_token_and_closed_state_survives(self):
         card = self.publish()
         self.add("tool", json.dumps({"card": card}), tool="hermes_card")
