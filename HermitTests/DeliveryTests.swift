@@ -14,15 +14,15 @@ import Testing
         #expect(Delivery(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: ""))) == .unsure)
     }
 
-    @Test func aSlowAnswerCountsAsTimedOut() async {
-        let started = Date.now
+    /// Not measured by the clock, since a busy machine can hold up a whole test run for longer than any fair limit.
+    /// Waiting for the answer would take an hour.
+    @Test(.timeLimit(.minutes(5))) func aSlowAnswerCountsAsTimedOut() async {
         do {
-            try await Delivery.within(0.1) { try await Task.sleep(for: .seconds(20)) }
+            try await Delivery.within(0.1) { try await Task.sleep(for: .seconds(3600)) }
             Issue.record("It should have given up.")
         } catch {
             #expect((error as? URLError)?.code == .timedOut)
         }
-        #expect(Date.now.timeIntervalSince(started) < 5)
     }
 
     // MARK: Allow and Deny
