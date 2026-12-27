@@ -40,10 +40,16 @@ final class VoiceSession: NSObject {
         guard !isStarting else { return }
         isStarting = true
         defer { isStarting = false }
-        guard await authorize() else { return }
         stopListening()
         generation += 1
         let session = generation
+        // The question can sit there while the chat is left, which stops this one: the microphone stays off.
+        let allowed = await askPermission()
+        guard session == generation else { return }
+        guard allowed else {
+            errorText = "Allow Microphone and Speech Recognition in Settings."
+            return
+        }
         transcript = ""
         errorText = nil
         routeNote = nil
@@ -161,10 +167,10 @@ final class VoiceSession: NSObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    private func authorize() async -> Bool {
+    /// Replaced in tests, which can't answer the system's question.
+    @ObservationIgnored var askPermission: () async -> Bool = {
         let speech = await requestSpeechAccess()
         let microphone = await AVAudioApplication.requestRecordPermission()
-        if !(speech && microphone) { errorText = "Allow Microphone and Speech Recognition in Settings." }
         return speech && microphone
     }
 

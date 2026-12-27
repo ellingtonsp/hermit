@@ -274,7 +274,11 @@ final class CallSession: NSObject {
                 }
             }
             guard let voice else { return }
-            voice.onEvent = { [weak self] event in self?.handle(event) }
+            // Only this call's own voice: one still closing can't end the call after it.
+            voice.onEvent = { [weak self, weak voice] event in
+                guard let self, let voice, self.voice === voice else { return }
+                self.handle(event)
+            }
             try await voice.connect(CallSetup(api: api, bot: bot, service: service, briefing: briefing, context: context,
                                               session: shares ? chat.bot.sessionId : nil, status: status))
             mark("voice set up")
@@ -409,6 +413,9 @@ final class CallSession: NSObject {
         case .delegate(_, let request):
             startJob(request: request)
         case .closed:
+            // The voice service hung up. The phone has to be told, or its call screen stays up with the
+            // microphone on and nobody there.
+            if isActive, Self.usesCallKit { provider.reportCall(with: callID, endedAt: .now, reason: .remoteEnded) }
             finish()
         case .lost(let problem):
             VoiceLog.note("call: lost: \(problem)")
@@ -628,8 +635,7 @@ final class CallSession: NSObject {
         guard !isActive else { return false }
         start(chat: store.chat(for: bot), answering: call)
         guard isActive, callID == id else { return false }
-        store.pendingSession = call.session
-        store.pendingProfile = call.profile
+        store.pendingOpen = ChatOpening(profile: call.profile, session: call.session)
         return true
     }
 
