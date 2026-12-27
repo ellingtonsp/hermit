@@ -18,9 +18,16 @@ final class TerminalOutbox {
     /// How long a break in typing has to be before keys count as typed again, knowing it failed.
     static let pause: TimeInterval = 1.5
 
-    init(send: @escaping @MainActor (Data) async throws -> Void) { self.send = send }
+    /// The time, which tests set themselves: on a busy machine a second and a half can pass between two lines.
+    @ObservationIgnored private let clock: @MainActor () -> Date
 
-    func add(_ bytes: Data, at now: Date = .now) {
+    init(clock: @escaping @MainActor () -> Date = { .now }, send: @escaping @MainActor (Data) async throws -> Void) {
+        self.clock = clock
+        self.send = send
+    }
+
+    func add(_ bytes: Data) {
+        let now = clock()
         if let last = droppedAt {
             guard now.timeIntervalSince(last) >= Self.pause else {
                 droppedAt = now
@@ -44,7 +51,7 @@ final class TerminalOutbox {
                 if problem != nil { problem = nil }
             } catch {
                 waiting.removeAll()
-                droppedAt = .now
+                droppedAt = clock()
                 // A plain no from the Mac, such as the terminal being switched off, has its own words.
                 problem = Delivery(error) == .refused ? AppStore.friendly(error)
                     : "Not connected. Check the last thing you typed, then type again."

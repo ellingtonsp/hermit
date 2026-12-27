@@ -185,54 +185,60 @@ import Testing
             try await withCheckedThrowingContinuation { ends.append($0) }
         }
 
-        func waitFor(_ count: Int) async {
-            for _ in 0..<500 where ends.count < count { try? await Task.sleep(for: .milliseconds(5)) }
-        }
     }
 
-    private func settle() async { try? await Task.sleep(for: .milliseconds(50)) }
+    @MainActor private final class Clock {
+        var now = Date(timeIntervalSince1970: 0)
+    }
 
-    @Test func keysGoInOrderAndTogetherWhileOneIsOut() async {
+    /// Waits for something to happen, however slow the machine. A minute without it is a failure.
+    private func wait(_ what: Comment, until done: () -> Bool) async throws {
+        let limit = ContinuousClock.now + .seconds(60)
+        while !done(), ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(done(), what)
+    }
+
+    @Test func keysGoInOrderAndTogetherWhileOneIsOut() async throws {
         let wire = Wire()
         let outbox = TerminalOutbox { try await wire.send($0) }
         outbox.add(Data("l".utf8))
-        await wire.waitFor(1)
+        try await wait("the first key") { wire.ends.count == 1 }
         outbox.add(Data("s".utf8))
         outbox.add(Data("\r".utf8))
         wire.ends[0].resume()
-        await wire.waitFor(2)
+        try await wait("the rest") { wire.ends.count == 2 }
         #expect(wire.sent == ["l", "s\r"])
         wire.ends[1].resume()
     }
 
-    @Test func aFailureDropsTheRestOfTheCommand() async {
-        let wire = Wire()
-        let outbox = TerminalOutbox { try await wire.send($0) }
+    @Test func aFailureDropsTheRestOfTheCommand() async throws {
+        let wire = Wire(), clock = Clock()
+        let outbox = TerminalOutbox(clock: { clock.now }) { try await wire.send($0) }
         outbox.add(Data("rm -r ".utf8))
-        await wire.waitFor(1)
+        try await wait("the first keys") { wire.ends.count == 1 }
         outbox.add(Data("./old".utf8))
         wire.ends[0].resume(throwing: URLError(.timedOut))
-        await settle()
+        try await wait("the failure") { outbox.problem != nil }
         #expect(outbox.problem?.contains("Not connected") == true)
         // Still typing the same command, each key soon after the last.
-        let now = Date.now
-        outbox.add(Data("/logs".utf8), at: now.addingTimeInterval(0.5))
-        outbox.add(Data("\r".utf8), at: now.addingTimeInterval(1.6))
-        await settle()
+        clock.now += 0.5
+        outbox.add(Data("/logs".utf8))
+        clock.now += 1.1
+        outbox.add(Data("\r".utf8))
         #expect(wire.sent == ["rm -r "])
         // Stopped, saw it, and typed again.
-        outbox.add(Data("ls".utf8), at: now.addingTimeInterval(4))
-        await wire.waitFor(2)
+        clock.now += 2.4
+        outbox.add(Data("ls".utf8))
+        try await wait("what's typed again") { wire.ends.count == 2 }
         #expect(wire.sent == ["rm -r ", "ls"])
         wire.ends[1].resume()
-        await settle()
-        #expect(outbox.problem == nil)
+        try await wait("the problem to clear") { outbox.problem == nil }
     }
 
-    @Test func theMacsOwnRefusalIsShown() async {
+    @Test func theMacsOwnRefusalIsShown() async throws {
         let outbox = TerminalOutbox { _ in throw APIError(status: 403, message: "The terminal is off.") }
         outbox.add(Data("l".utf8))
-        await settle()
+        try await wait("the refusal") { outbox.problem != nil }
         #expect(outbox.problem == "The terminal is off.")
     }
 }
