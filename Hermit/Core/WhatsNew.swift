@@ -8,6 +8,8 @@ enum WhatsNew {
         let tint: Color
         let title: String
         let text: String
+        /// Only the Mac app shows it.
+        var macOnly = false
         var id: String { title }
     }
 
@@ -277,9 +279,13 @@ enum WhatsNew {
         ]),
         Release(build: 55, items: [
             Item(symbol: "arrow.down.circle.fill", tint: .blue, title: "Updates find you on the Mac",
-                 text: "The Mac app looks for a new version while it's open, and Check for Updates is in the Hermit menu."),
+                 text: "The Mac app looks for a new version while it's open, and Check for Updates is in the Hermit menu.", macOnly: true),
             Item(symbol: "key.fill", tint: .yellow, title: "Signing in from the Mac",
-                 text: "The key in the bot browser opens your logins on the Mac, where it used to close the app."),
+                 text: "The key in the bot browser opens your logins on the Mac, where it used to close the app.", macOnly: true),
+        ]),
+        Release(build: 56, items: [
+            Item(symbol: "phone.fill", tint: .green, title: "Calls on your own OpenAI key",
+                 text: "A call on an API key hears you out, hands the work to your bot and tells you what it found, with OpenAI's newest voice. Needs the latest Hermit on your computer."),
         ]),
     ]
 
@@ -299,9 +305,17 @@ enum WhatsNew {
             defaults.set(current, forKey: seenKey)
             return []
         }
-        let due = releases.filter { $0.build > seen && $0.build <= current }.sorted { $0.build > $1.build }
+        let due = due(after: seen, upTo: current, onMac: Device.isMac)
         if due.isEmpty { defaults.set(current, forKey: seenKey) }
         return due
+    }
+
+    /// Newest first, without what this device can't have, or a build left with nothing to say.
+    static func due(after seen: Int, upTo current: Int, onMac: Bool) -> [Release] {
+        releases.filter { $0.build > seen && $0.build <= current }
+            .map { Release(build: $0.build, items: $0.items.filter { onMac || !$0.macOnly }) }
+            .filter { !$0.items.isEmpty }
+            .sorted { $0.build > $1.build }
     }
 
     static func markSeen() {
