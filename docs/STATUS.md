@@ -2,6 +2,17 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
+## Mac: signing in from the bot browser, and finding updates (2026-12-28, build 55)
+
+- The key in the bot browser closed the Mac app in build 54: a sheet over a full-screen page doesn't inherit the store
+  on a Mac. It's handed over now, there and in two other sheets. The sign-in sheet has a close button on the Mac.
+- An open Mac app looked for updates only at launch, since it's hardly ever in the background. It looks hourly now,
+  shows the notice beside every place, and has Check for Updates in the Hermit menu.
+- **Mac, debug build:** the crash reproduced with a made-up page, and the same steps open the sheet after the fix.
+- **Mac, a scratch copy told it was build 45:** it installed the published build 54 and reopened in a few seconds, and Check
+  for Updates said it was up to date.
+- **Not tested:** a real login filled from the Mac app, and the menu item by hand.
+
 ## Dictation through a pause, and after typing (2026-12-28)
 
 - Words said after a pause no longer wait for the last half minute to be written out again. That happens after Stop, or

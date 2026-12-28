@@ -235,7 +235,6 @@ struct HomeView: View {
             await store.refresh()
             await counts
             await checkAchievements()
-            await MacUpdater.shared.check()
             #if DEBUG
             let env = ProcessInfo.processInfo.environment
             if let name = env["HERMES_OPEN"], let bot = store.bots.first(where: { $0.name == name }) { show(bot) }
@@ -328,7 +327,6 @@ struct HomeView: View {
                 await store.refreshTidings()
                 await store.refreshOverview()
                 await store.refreshPluginUpdate()
-                await MacUpdater.shared.check()
             }
         }
         .onChange(of: path.count) { _, depth in
@@ -670,6 +668,7 @@ struct HomeView: View {
     private var feedPage: some View {
         placeList(place)
             .environment(\.placeSwitcher, switcher)
+            .macUpdateNotice()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
@@ -726,6 +725,7 @@ struct HomeView: View {
                     .environment(\.placeSwitcher, switcher)
             }
             .background(Theme.background)
+            .macUpdateNotice()
         }
     }
 

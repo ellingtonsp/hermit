@@ -60,6 +60,7 @@ struct HermitApp: App {
             }
             .task { lock.lock() }
             .task { MacDesktop.setUp() }
+            .macUpdates()
             .task { TextScale.styleSegments() }
         }
         .commands {
@@ -68,6 +69,12 @@ struct HermitApp: App {
                     .keyboardShortcut(",", modifiers: .command)
                     .disabled(!store.isPaired)
             }
+            #if targetEnvironment(macCatalyst)
+            CommandGroup(after: .appInfo) {
+                // Hermit Dev can't install the published app, which is Hermit itself under another ID.
+                if !AppIdentity.isDev { Button("Check for Updates…") { Task { await MacUpdater.shared.ask() } } }
+            }
+            #endif
         }
     }
 }

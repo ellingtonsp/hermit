@@ -101,6 +101,7 @@ struct CardDesignsView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { previewing = nil } } }
             }
+            .environment(AppStore.shared)
         }
         .sheet(isPresented: $showNew) { NewCardDesignView().environment(store) }
         .alert("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
