@@ -2,6 +2,14 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
+## Calls on an OpenAI API key (2026-12-28, bridge 0.75.46)
+
+- Calls on a key use `gpt-live-1.2`, and calls on a Codex subscription the name Codex itself uses.
+- Two faults made calls on a key useless, unnoticed since they had never been tried: the app didn't read that
+  service's transcript events, so a bot was never given the request, and lines outside a job, such as the opening, were refused.
+  Both are fixed in the app, so they need a build after 55.
+- **Tested:** the service's messages, with short calls made from a Mac on a real key. **Not tested:** a call in the app.
+
 ## Mac: signing in from the bot browser, and finding updates (2026-12-28, build 55)
 
 - The key in the bot browser closed the Mac app in build 54: a sheet over a full-screen page doesn't inherit the store

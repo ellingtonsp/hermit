@@ -37,10 +37,11 @@ There are two ways to reach GPT-Live, with no fallback between them:
 | | API key | ChatGPT subscription |
 |---|---|---|
 | Endpoint | `POST {base}/live/sessions` | `chatgpt.com/backend-api/codex/realtime/calls` |
-| Model, voice | `gpt-live-1`, `marin` | `gpt-live-1-codex`, `cove` |
-| Handoff event | `session.delegation.created` | `delegation.created` |
-| Spoken result | `session.commentary.append` | `delegation.context.append`, channel `speakable` |
-| Cost | $0.05 per minute of session time, idle included | No per-minute charge on a key |
+| Model, voice | `gpt-live-1.2`, `marin` | `gpt-live-1.1-codex`, `cove` |
+| Handoff event | `session.delegation.created`, with no wording | `delegation.created` |
+| What was heard | `session.input_transcript.delta` | `input_transcript.added` |
+| Spoken result | `session.commentary.append`, `delegation_id` null outside a job | `delegation.context.append`, channel `speakable` |
+| Cost | $0.05 per minute of session time (standby, unused here, is $0.02) | No per-minute charge on a key |
 | Risk | Public API | Looks like a private backend, and its terms for third-party use are unknown |
 
 ### Why it speaks a summary
@@ -346,7 +347,11 @@ Australia?" itself, which GPT-Live may well do too.
 
 ## Risks to test first
 
-1. **GPT-Live access:** confirmed on the Codex subscription. An API key still needs testing.
+1. **GPT-Live access:** confirmed on the Codex subscription, and on an API key with test calls from a Mac
+   (2026-12-28): the service names `gpt-live-1.2` back, a handoff and its spoken result work, and so does an opening
+   line. The subscription takes any model name, even a made-up one, and never says which answered. It refuses 1.2's
+   `speech_eagerness`, and couldn't see a picture 1.2 described on a key, so it isn't known to run 1.2.
+   `gpt-live-1` shuts down for API keys on 2027-06-01.
 2. **Updates during a job:** confirmed on the subscription. A `delegation.context.append` sent mid-job was
    paraphrased aloud ("Yep, still going through it"), and a later append still delivered the final result.
 3. **Idle timeout:** a call stayed connected through 130 seconds of silence. The real limit is still
