@@ -257,6 +257,24 @@ enum WhatsNew {
             Item(symbol: "arrow.forward.circle.fill", tint: .indigo, title: "A next step for every project",
                  text: "Each project's page opens with what to do next, even if that's to archive it. One tap does it, or pick another way."),
         ]),
+        Release(build: 54, items: [
+            Item(symbol: "mic.fill", tint: .red, title: "Dictation that keeps up",
+                 text: "Words flow in as you speak, a pause no longer holds them up, and you can type part of a message and say the rest."),
+            Item(symbol: "hand.raised.fill", tint: .orange, title: "Allow or deny from the Lock Screen",
+                 text: "On iPhone, a Live Activity shows what a bot wants to run, with Allow and Deny right there, and starts by itself when a bot gets to work."),
+            Item(symbol: "dock.rectangle", tint: .purple, title: "Everything a tap away",
+                 text: "On iPhone, Chats, Projects, Waiting on You, Tidings and Search sit in a bar at the bottom."),
+            Item(symbol: "square.grid.2x2.fill", tint: .blue, title: "Bots on your Home Screen",
+                 text: "Widgets for your bots and for any card you pin, and controls that ask or call a bot from Control Center."),
+            Item(symbol: "key.fill", tint: .yellow, title: "Saved logins in the bot browser",
+                 text: "Pick a login from your password manager by name, and it's filled in without the bot seeing it."),
+            Item(symbol: "app.connected.to.app.below.fill", tint: .teal, title: "See what a bot is using",
+                 text: "Each step shows the icon of the connector it calls or the site it opens."),
+            Item(symbol: "square.stack.3d.up.fill", tint: .indigo, title: "Bots that set up their workspace",
+                 text: "They fill in what's blank in your areas and projects, and ask before changing anything you set."),
+            Item(symbol: "lock.shield.fill", tint: .green, title: "Safer, and your words are kept",
+                 text: "Links and web pictures that could carry your information wait for a tap, and a message stays in the chat until it's delivered."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"
