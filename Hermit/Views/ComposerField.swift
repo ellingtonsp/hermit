@@ -7,21 +7,26 @@ struct ComposerField: UIViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
     let placeholder: String
+    /// What you might send next, in the placeholder's place. Space or Tab takes it.
+    var suggestion: String?
     let returnSends: Bool
     /// Dictation is writing into the box: its words flow in letter by letter, dimmed until it's done.
     var flows = false
+    var onTake: () -> Void = {}
     let onSend: () -> Void
     let onImage: (UIImage) -> Void
 
     /// At the owner's text size as it was when the composer was made. A chat opened after a change has the new size.
     private static var font: UIFont { UIFont.systemFont(ofSize: scaled(17)) }
     private static let maxHeight = font.lineHeight * 6
+    private static let suggestionLines = 3
 
     final class PastingTextView: UITextView {
         var onImage: ((UIImage) -> Void)?
         let placeholderLabel = UILabel()
 
         var onSend: (() -> Void)?
+        var onTake: (() -> Void)?
         var returnSends = false
         /// True while Shift-Return is adding a line, so it isn't taken for a send.
         private(set) var isAddingLine = false
@@ -36,6 +41,8 @@ struct ComposerField: UIViewRepresentable {
             if returnSends, markedTextRange == nil {
                 commands.append(UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(send)))
             }
+            // Otherwise Tab moves on to the next control.
+            if onTake != nil, text.isEmpty { commands.append(UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(take))) }
             commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
             return commands
         }
@@ -43,6 +50,8 @@ struct ComposerField: UIViewRepresentable {
         @objc private func send() {
             if !text.isEmpty { onSend?() }
         }
+
+        @objc private func take() { onTake?() }
 
         @objc private func addLine() {
             isAddingLine = true
@@ -80,6 +89,7 @@ struct ComposerField: UIViewRepresentable {
         NSLayoutConstraint.activate([
             view.placeholderLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             view.placeholderLabel.topAnchor.constraint(equalTo: view.topAnchor),
+            view.placeholderLabel.widthAnchor.constraint(lessThanOrEqualTo: view.frameLayoutGuide.widthAnchor),
         ])
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -92,7 +102,18 @@ struct ComposerField: UIViewRepresentable {
         view.onSend = onSend
         view.returnSends = returnSends
         view.returnKeyType = returnSends ? .send : .default
-        view.placeholderLabel.text = placeholder
+        view.onTake = suggestion == nil ? nil : onTake
+        let hint = suggestion ?? placeholder
+        if view.placeholderLabel.text != hint {
+            if view.placeholderLabel.text != nil, text.isEmpty { context.coordinator.fade(view) }
+            view.placeholderLabel.text = hint
+            view.placeholderLabel.numberOfLines = suggestion == nil ? 1 : Self.suggestionLines
+            view.accessibilityHint = suggestion.map { "Suggested: \($0)" }
+            view.accessibilityCustomActions = suggestion == nil ? nil : [UIAccessibilityCustomAction(name: "Use suggestion") { [weak view] _ in
+                view?.onTake?()
+                return true
+            }]
+        }
         view.placeholderLabel.isHidden = !text.isEmpty
         if view.text != text {
             view.unmarkText()
@@ -110,11 +131,19 @@ struct ComposerField: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: PastingTextView, context: Context) -> CGSize? {
         let width = proposal.width ?? 240
-        let fitted = context.coordinator.flowHeight(in: uiView, width: width)
+        let fitted = suggestionHeight(width: width) ?? context.coordinator.flowHeight(in: uiView, width: width)
             ?? uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         let height = min(max(fitted, Self.font.lineHeight), Self.maxHeight)
         uiView.isScrollEnabled = fitted > Self.maxHeight
         return CGSize(width: width, height: height)
+    }
+
+    private func suggestionHeight(width: CGFloat) -> CGFloat? {
+        guard text.isEmpty, let suggestion else { return nil }
+        let size = (suggestion as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: Self.font], context: nil)
+        return ceil(min(size.height, Self.font.lineHeight * CGFloat(Self.suggestionLines)))
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -240,7 +269,7 @@ struct ComposerField: UIViewRepresentable {
             height = 0
         }
 
-        private func fade(_ view: UITextView) {
+        func fade(_ view: UITextView) {
             guard !UIAccessibility.isReduceMotionEnabled else { return }
             let fade = CATransition()
             fade.type = .fade
@@ -249,6 +278,10 @@ struct ComposerField: UIViewRepresentable {
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            if parent.suggestion != nil, NextMessage.takes(text, into: view.text) {
+                parent.onTake()
+                return false
+            }
             guard text == "\n", parent.returnSends, (view as? PastingTextView)?.isAddingLine != true else { return true }
             if !view.text.isEmpty { parent.onSend() }
             return false

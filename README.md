@@ -1285,6 +1285,8 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `GET /calendar/accounts` | Any key | Google accounts `gog` can make events with |
 | `POST /calendar/invite` | Any key | Create an event with guests once, and have Google email them. `dry_run: true` checks without sending |
 | `GET /recap?profile=&session=` | That profile's key | Where a chat was left, written once for each state of the chat |
+| `GET /next-message?profile=&session=` | That profile's key | What the owner might send next, written once for each reply by the chat's own model, or `null` |
+| `GET /next-message/settings`, `POST` | Any key | The model that writes suggestions for every bot, or `null` for each bot's own, and the models to choose from |
 | `GET /overview` | Any key | The inbox's summary and what it reads. Asking also has a new one written when one is due |
 | `POST /overview/settings`, `/overview/refresh` | Any key | Switch it, choose its chats, or ask for a new one now |
 | `GET /speech` | Any key | Which voices the Mac can speak with |
@@ -1377,6 +1379,8 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   Ratings and saved run material stay on the Mac, for as long as "Keep run data" says.
 - **Inbox summary:** it reads only the chats switched on for it, from the last day and a half, and that
   text goes to the model chosen for Tidings. Switching it off deletes what it wrote.
+- **Suggested messages:** the end of the chat, up to eight messages, goes to the model that chat already uses, or to
+  the one you chose under Written by. Nothing is sent until you tap Send, and the suggestion isn't saved.
 - **Where we left off:** the summary is written by the Tidings bot, which has no tools, connectors or
   memory, from the one chat you opened, and that chat's recent text goes to the model chosen for Tidings.
   The Mac refuses to write one while the setting is off. Hermes's own voice may be a local model or a
@@ -1564,6 +1568,7 @@ types. Inside one, they inherit its isolation and crash at runtime. `VoiceSessio
 | Send invites isn't offered | A guest has no address yet, Meeting invitations is off, or `gog` has no Google account. Check `/calendar/accounts` |
 | No summary strip on Home | Inbox summary is off in Settings → Summaries, or the Mac's bridge is older than 0.31.0 |
 | The inbox summary looks out of date | It's rewritten when the chats it reads have moved on, at most every half hour. The arrow on the strip asks now |
+| No suggested message | It only shows when there's a clear next step, for six hours after a reply, with the box empty and nothing waiting on you. Check Settings → Features → Suggested messages, the switch on the bot's page, and that the plugin is up to date |
 | No "Where we left off" card | It's off until a time is chosen in Settings, the chat needs at least four messages, and a first visit only starts the clock |
 | The summary is read by the device's voice, not the chosen one | The Mac's voice or OpenAI didn't answer. Check `app-bridge.log` for `speech:` lines, and that `ffmpeg` is installed |
 | A file name in a reply isn't a link | Files is off in Integrations, the type isn't a document or image, or the screen doesn't know which bot it's from |

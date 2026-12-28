@@ -330,6 +330,7 @@ struct BotInfo: Decodable, Sendable {
     let avatar: Int?
     var voiceCalls: Bool? = nil
     var voiceContext: Bool? = nil
+    var nextMessage: Bool? = nil
 }
 
 struct BotInfoList: Decodable, Sendable { let bots: [BotInfo] }

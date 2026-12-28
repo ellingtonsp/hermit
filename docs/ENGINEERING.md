@@ -1165,6 +1165,21 @@ at most one second before revealing the rest; hidden chats and Reduce Motion rev
 The generation guard keeps a cancelled pacer from clearing a newer one after its sleep finishes.
 The final streamed-to-transcript swap and the existing layout/scroll anchoring remain the same.
 
+## Suggested messages
+
+- After a reply, the empty box shows a message you might send next (`NextMessage.swift`). A lone space or Tab takes it,
+  as does the small button, since on a phone the keyboard is often down. It's never sent by itself.
+- `NextMessageLoader` is a view of its own, so the chat screen isn't redrawn as messages come in. It asks when
+  `ChatModel.replyToFollow` changes, which is nil while the bot works, while a card or approval waits, or after your own
+  message. `suggestedFor` keeps the reply asked about, so one you typed over doesn't come back.
+- The bridge (`next_message`) reads up to eight messages and asks the chat's own model, so the words go nowhere new.
+  Any failure is only no suggestion. Answers, including none, are kept in memory for each reply.
+- A chat's provider comes from Hermes's settings when its model is the bot's own. The session row's `billing_provider`
+  can name another one, and says only "custom" for the owner's own servers (`next_model`).
+- `tidy_next` refuses commands, addresses, hidden characters and stock phrases: a chat can quote a stranger, and what's in
+  the box is one tap from being sent. Raise the bar in `NEXT_ASK`, then run `scripts/next-message-eval.py`.
+- It has its own `VoiceWorker`, so a slow model never holds up a call or dictation.
+
 ## Where we left off
 
 - A summary of one chat for an owner coming back to it. The app keeps, per device, when each chat was

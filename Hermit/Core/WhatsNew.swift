@@ -289,6 +289,10 @@ enum WhatsNew {
             Item(symbol: "square.grid.2x2.fill", tint: .teal, title: "Numbers that line up",
                  text: "Number tiles on a card are the same height, with their figures on one line."),
         ]),
+        Release(build: 57, items: [
+            Item(symbol: "text.cursor", tint: .indigo, title: "Your next message, suggested",
+                 text: "After a reply, the empty box may offer what to send next. Press space to use it, or type over it. Needs the latest Hermit on your computer."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

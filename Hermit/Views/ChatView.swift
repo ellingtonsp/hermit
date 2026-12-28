@@ -739,10 +739,24 @@ struct ChatView: View {
             }
             .accessibilityLabel("Add attachment")
             ComposerField(text: Bindable(chat.composer).draft, isFocused: $composerFocused, placeholder: "Ask \(chat.bot.name)",
-                          returnSends: returnSends, flows: dictation.isBusy, onSend: { sendDraft() }) { image in
+                          suggestion: suggestion, returnSends: returnSends, flows: dictation.isBusy, onTake: takeSuggestion,
+                          onSend: { sendDraft() }) { image in
                 addImage(image, name: "Pasted.jpg")
             }
             .padding(.vertical, 8)
+            .background { NextMessageLoader(chat: chat) }
+            if suggestion != nil {
+                Button(action: takeSuggestion) {
+                    Image(systemName: "arrow.right.to.line")
+                        .font(.system(size: scaled(14), weight: .medium))
+                        .foregroundStyle(Theme.tertiary)
+                        .frame(width: 28, height: 38)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Use suggestion")
+                .transition(.opacity)
+            }
             // Send, Stop and the microphone trade places with a small pop. Only these move: animating the row
             // would slide the words being typed.
             HStack(spacing: 8) { trailingControls }
@@ -750,6 +764,18 @@ struct ChatView: View {
         }
         .padding(6)
         .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    /// What you might send next, while the box is empty and nothing else is going on in it.
+    private var suggestion: String? {
+        guard chat.composer.isBlank, !chat.isRunning, !dictation.isBusy, !call.isActive else { return nil }
+        return chat.composer.suggestion
+    }
+
+    private func takeSuggestion() {
+        guard suggestion != nil else { return }
+        Haptics.step()
+        chat.composer.takeSuggestion()
     }
 
     private var hasDraft: Bool {
