@@ -14,8 +14,9 @@ Last updated 2026-12-27. Update this when something is confirmed, breaks, or the
 - Calls on a key use `gpt-live-1.2`, and calls on a Codex subscription the name Codex itself uses.
 - Two faults made calls on a key useless, unnoticed since they had never been tried: the app didn't read that
   service's transcript events, so a bot was never given the request, and lines outside a job, such as the opening, were refused.
-  Both are fixed in the app, so they need a build after 55.
-- **Tested:** the service's messages, with short calls made from a Mac on a real key. **Not tested:** a call in the app.
+  Both are fixed in build 56, which also keeps What's New about the Mac app off iPhone and iPad.
+- **Tested:** the service's messages, with short calls made from a Mac on a real key, and a call from
+  Hermit Dev on the owner's iPhone, which worked (2026-12-28).
 
 ## Mac: signing in from the bot browser, and finding updates (2026-12-28, build 55)
 
