@@ -665,11 +665,12 @@ While you dictate, with any engine, a small bar above the composer shows a wavef
 and how long it's been listening. It says when the microphone hears nothing at all, and where the sound went
 if it moves to AirPods. The words flow into the box a letter at a time, dimmed until dictation is done
 with them. Whisper writes out the sentence you're in the middle of about once a second (Words as you speak, in
-the Dictation settings). With the Mac or Whisper, the finished words land a moment after each pause, and at a longer pause
-the last few sentences are read over together, so a sentence is written out as a whole rather than in parts.
-Send is there while you dictate: it finishes the words first, then sends. It never waits on the tidy: the
-message shows straight away, as said, and goes to the bot tidied a moment later (the bubble changes to match),
-or as said if the Mac takes more than six seconds. A late tidy never changes a message already sent.
+the Dictation settings). With the Mac or Whisper, the finished words land a moment after each pause.
+Nothing is read over until you stop or send, so a pause never holds up what you say next.
+Send is there while you dictate: it finishes the words first, then sends. It never waits on the reading over or the tidy: with
+the Mac or Whisper, the message shows straight away, as said, and goes to the bot tidied a moment later (the bubble changes to match),
+or as said if the Mac takes more than eight seconds. A late tidy never changes a message already sent.
+The mic stays beside Send once the box has words, so you can type part of a message and say the rest.
 Touch and hold the mic to talk instead: let go and the words are finished and sent, tidied the same way. Slide your
 finger away before letting go to keep them in the box instead.
 

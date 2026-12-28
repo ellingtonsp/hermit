@@ -933,12 +933,17 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   never crossed. Dictation's detector starts at 0.004 and stays in speech down to 0.003 (both still raised by
   the room's own level). And as a net, Stop with nothing handed over yet but a session peak of 0.004 or more
   sends the last 25 s as one stretch, since the trimming of quiet had thrown that sound away.
-- **Second pass.** 1.4 s after a stretch with nothing new said, and again at Stop, the trailing stretches that
-  fit the transcriber's `window` (28 s for Whisper, 55 s for the Mac) are written out again as one piece of
-  sound and replace the parts. `DictationRevision.isFaithful` sets an answer aside unless most of the words
+- **Second pass, only once listening is over.** The stretches are read again as longer pieces of sound, grouped to
+  fit the transcriber's `window` (28 s for Whisper, 55 s for the Mac), by `Reread`, right before the tidy and in the
+  same task. So it's done in the composer after Stop, or carried by a sent message, and Send doesn't wait on it.
+  It used to run 1.4 s into a pause too. The transcriber does one thing at a time, so words said after the
+  pause didn't show until up to 28 s of sound had been written out again: don't put it back. A new dictation
+  stops it before its next group. `DictationRevision.isFaithful` sets an answer aside unless most of the words
   match in order (longest common run at least 60%, length within 0.6 to 1.6 times): Whisper given odd sound
   makes up sentences. `DictationDraft.revise` refuses once anything was typed mid-dictation, so a typed edit
   is never undone; that dictation keeps its first version.
+- **Dictate stays beside Send** once the box has words, so a typed message can go on by voice; dictated words go
+  after what's there. It also starts while the last dictation is being tidied, which then keeps its untidied words.
 - **Apple's engine** (`VoiceSession`) had four ways to lose words, all fixed: Stop called
   `cancelAndFinishNow()`, which drops what the analyzer hadn't finalized (now
   `finalizeAndFinishThroughEndOfInput()`, four seconds at most); nothing restarted the engine after a route
@@ -959,7 +964,7 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   was. Now `DictationController.send(then:)` waits only for the words to be written out (and Apple's
   read-over), then hands the composer a `TidyLater`: the tidy request already under way, the dictation's
   `DictationDraft` copy and the text as sent. `ChatModel.stage` shows the bubble at once, as said, and
-  queues the message under an id in `tidying`; when the answer comes (or after `tidyWait`, 6 s) the queued
+  queues the message under an id in `tidying`; when the answer comes (or after `tidyWait`, 8 s) the queued
   input and the bubble become the tidied text and `sendNextQueued` sends it. A queued message waiting only
   on its tidy isn't shown as pending, and "Reading your message" shows meanwhile. Order holds:
   `sendNextQueued` won't pass a message still tidying, and anything sent meanwhile is queued behind it (as

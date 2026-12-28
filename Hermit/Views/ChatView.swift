@@ -768,15 +768,7 @@ struct ChatView: View {
         // takes it along.
         if chat.isUploading || preparing > 0 || dictation.holdsSend {
             ProgressView().frame(width: 38, height: 38)
-        } else if holdingDictate || (!hasDraft && !chat.isRunning && !dictation.isRecording) {
-            // One branch for the button before and while it's held, so the finger's touch isn't lost when
-            // recording starts and the controls change.
-            dictateButton
-            if !holdingDictate, !store.isDemo, store.voicePrefs(for: chat.bot.profile).calls {
-                circleAction("waveform", label: "Start voice chat", foreground: accent.ink,
-                             background: accent.fill, action: startCall)
-            }
-        } else if dictation.isRecording {
+        } else if dictation.isRecording, !holdingDictate {
             circleAction("stop.fill", label: "Stop dictation", foreground: Theme.secondary, background: Theme.fill,
                          action: toggleDictation)
             // Send straight from dictation: the words are finished first, then sent.
@@ -785,14 +777,25 @@ struct ChatView: View {
                     dictation.send { sendDraft(tidy: $0) }
                 }
             }
-        } else if hasDraft {
-            if chat.isRunning {
-                busySendButton
-            } else {
-                circleAction("arrow.up", label: "Send", foreground: accent.ink, background: accent.fill) { sendDraft() }
-            }
         } else {
-            circleAction("stop.fill", label: "Stop", foreground: accent.ink, background: accent.fill) { chat.stop() }
+            // It stays beside Send once there are words, to go on by voice with what you typed. One branch for the
+            // button before and while it's held, so the finger's touch isn't lost when recording starts and the
+            // controls change.
+            if holdingDictate || hasDraft || !chat.isRunning { dictateButton }
+            if holdingDictate {
+                EmptyView()
+            } else if hasDraft {
+                if chat.isRunning {
+                    busySendButton
+                } else {
+                    circleAction("arrow.up", label: "Send", foreground: accent.ink, background: accent.fill) { sendDraft() }
+                }
+            } else if chat.isRunning {
+                circleAction("stop.fill", label: "Stop", foreground: accent.ink, background: accent.fill) { chat.stop() }
+            } else if !store.isDemo, store.voicePrefs(for: chat.bot.profile).calls {
+                circleAction("waveform", label: "Start voice chat", foreground: accent.ink,
+                             background: accent.fill, action: startCall)
+            }
         }
     }
 
@@ -850,7 +853,7 @@ struct ChatView: View {
 
     private func beginHold() {
         holdTimer = nil
-        guard !dictation.isBusy, !call.isActive else { return }
+        guard dictation.canStart, !call.isActive else { return }
         holdingDictate = true
         holdSlidAway = false
         Haptics.tap()
@@ -1031,7 +1034,7 @@ struct ChatView: View {
     private func toggleDictation() {
         if dictation.isRecording { return dictation.stop() }
         // A call has the microphone, and the last dictation may still be finishing.
-        guard !call.isActive, !dictation.isBusy else { return }
+        guard !call.isActive, dictation.canStart else { return }
         let engine = DictationEngine.chosen
         let transcriber = engine.hearsStretches ? stretchTranscriber(engine) : nil
         if engine.hearsStretches, transcriber == nil { return }

@@ -2,7 +2,18 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
-## Tighter limits on what bots set up (2026-12-27, bridge 0.75.45, unpublished)
+## Dictation through a pause, and after typing (2026-12-28)
+
+- Words said after a pause no longer wait for the last half minute to be written out again. That happens after Stop, or
+  after Send in the message itself.
+- The Dictate button stays beside Send once the box has words, and dictated words go after them.
+- **Unit tests:** nothing is read over while listening, long dictations are read in parts that fit, a new dictation
+  stops the old one's reread, and made-up sentences are still set aside.
+- **iPhone simulator, with the Mac's hearing and generated speech:** typed a few words, dictated after them through a
+  three-second gap, and nothing was read over until Stop (0.29 s there).
+- **Not tested:** a real phone with Whisper, where the pause was noticed, and how long the reread takes there.
+
+## Tighter limits on what bots set up (2026-12-27, bridge 0.75.45)
 
 - Five gaps an audit found: a yes could land on a version not shown; any bot could change any area's words or fill its
   projects; a private project's goal and sources were readable by every bot; a day taken off could come back; and a

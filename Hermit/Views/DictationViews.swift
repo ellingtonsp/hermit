@@ -105,7 +105,7 @@ struct DictationSettingsView: View {
                         }
                     }
                 }
-                Text("Your \(Host.name) writes out what you say each time you pause, so words land a moment after you stop. Whisper does too, and with Words as you speak on it also writes out the sentence you're in the middle of, so its last word or two can change. Both read the last few sentences over together at a longer pause. With any of them, Stop reads the whole thing over once more, and Tidy dictation, under Voice in Settings, has the model calls use on your \(Host.name) fix punctuation and the corrections you said out loud. Typing while you dictate still works. Nothing downloads until you tap Download, models aren't included in iCloud backups, and they stay on this \(Device.name) until you delete them.")
+                Text("Your \(Host.name) writes out what you say each time you pause, so words land a moment after you stop. Whisper does too, and with Words as you speak on it also writes out the sentence you're in the middle of, so its last word or two can change. Nothing is read over while you're talking. Once you stop or send, the whole thing is, and Tidy dictation, under Voice in Settings, has the model calls use on your \(Host.name) fix punctuation and the corrections you said out loud. Typing while you dictate still works. Nothing downloads until you tap Download, models aren't included in iCloud backups, and they stay on this \(Device.name) until you delete them.")
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Theme.secondary)
             }
