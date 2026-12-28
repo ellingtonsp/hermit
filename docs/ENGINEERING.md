@@ -1012,6 +1012,11 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
 
 ## iPad and Mac
 
+- **Hand every sheet the store.** On Mac Catalyst a sheet over a full-screen cover doesn't inherit
+  `@Environment(AppStore.self)`, and reading it crashes, though the same code works on an iPhone. Any sheet or cover
+  whose content, or anything inside it, reads the store needs `.environment(store)`.
+- **A Mac app is hardly ever in the background**, so work tied to returning from it may never run. Updates are looked
+  for on a timer (`MacUpdater.watch`).
 - The split view's column visibility follows `@AppStorage("sidebarHidden")`: `.detailOnly` when hidden,
   `.all` otherwise, so the system never slides the list over the chat on its own. `SidebarToggle` sits where the
   back button is on iPhone (`besideList`), in chats, group chats and the empty detail. The system's own toggle

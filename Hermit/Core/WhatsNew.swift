@@ -275,6 +275,12 @@ enum WhatsNew {
             Item(symbol: "lock.shield.fill", tint: .green, title: "Safer, and your words are kept",
                  text: "Links and web pictures that could carry your information wait for a tap, and a message stays in the chat until it's delivered."),
         ]),
+        Release(build: 55, items: [
+            Item(symbol: "arrow.down.circle.fill", tint: .blue, title: "Updates find you on the Mac",
+                 text: "The Mac app looks for a new version while it's open, and Check for Updates is in the Hermit menu."),
+            Item(symbol: "key.fill", tint: .yellow, title: "Signing in from the Mac",
+                 text: "The key in the bot browser opens your logins on the Mac, where it used to close the app."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

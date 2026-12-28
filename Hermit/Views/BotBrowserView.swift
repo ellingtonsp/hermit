@@ -230,6 +230,8 @@ struct BotBrowserView: View {
         .sheet(isPresented: $signingIn) {
             if let current {
                 BrowserSignInSheet(tab: current) { said in signingIn = false; show(said) }
+                    // On a Mac a sheet over a full-screen page doesn't inherit it, and reading it there crashes.
+                    .environment(store)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
@@ -650,6 +652,7 @@ private struct BrowserSignInSheet: View {
     /// Called once the page has the login, with what to tell the owner.
     let onDone: (String) -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var username = ""
     @State private var password = ""
     @State private var sending = false
@@ -663,7 +666,12 @@ private struct BrowserSignInSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Sign in").font(.system(size: scaled(18), weight: .semibold))
+            HStack {
+                Text("Sign in").font(.system(size: scaled(18), weight: .semibold))
+                Spacer()
+                // A sheet on a Mac can't be swiped away.
+                if Device.isMac { GlassCircleButton(systemName: "xmark", label: "Close") { dismiss() } }
+            }
             Label("Filled into \(URL(string: tab.url)?.host() ?? tab.url) only. No bot sees it.", systemImage: "lock.fill")
                 .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
             // Saved logins from the password manager on the computer, filled there. Below, the phone's own.
