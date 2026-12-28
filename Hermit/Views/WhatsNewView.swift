@@ -69,6 +69,8 @@ struct WhatsNewView: View {
             .padding(.bottom, 16)
         }
         .frame(maxWidth: 560)
+        // A sheet on a Mac or iPad is wider than that, and the color has to reach its edges.
+        .frame(maxWidth: .infinity)
         .foregroundStyle(Theme.primary)
         .background(Theme.surface.ignoresSafeArea())
         .onAppear { withAnimation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0.35)) { shown = true } }
