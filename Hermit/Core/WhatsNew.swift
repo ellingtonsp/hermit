@@ -281,6 +281,10 @@ enum WhatsNew {
             Item(symbol: "key.fill", tint: .yellow, title: "Signing in from the Mac",
                  text: "The key in the bot browser opens your logins on the Mac, where it used to close the app."),
         ]),
+        Release(build: 56, items: [
+            Item(symbol: "square.grid.2x2.fill", tint: .teal, title: "Numbers that line up",
+                 text: "Number tiles on a card are the same height, with their figures on one line."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

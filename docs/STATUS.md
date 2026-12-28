@@ -2,6 +2,13 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
+## Number tiles line up (2026-12-28)
+
+- Tiles in a card's `metrics` row are all as tall as the tallest, and their values share a line when a label wraps.
+- **Simulator (iPhone, demo chat with `HERMES_CARD`):** 2, 3 and 4 tiles, with a change on all, one or none, and a
+  two-line label, at Default and Largest text, light and dark. Each tile still reads as one VoiceOver element.
+- **Not tested:** a real phone, iPad or the Mac app. With 4 tiles at Largest, a change such as "+4%" wraps, as before.
+
 ## Calls on an OpenAI API key (2026-12-28, bridge 0.75.46)
 
 - Calls on a key use `gpt-live-1.2`, and calls on a Codex subscription the name Codex itself uses.
