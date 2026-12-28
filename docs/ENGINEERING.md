@@ -279,6 +279,9 @@ Why things are built the way they are, and the traps already hit. Check here bef
 - Bot Chat turns drop per-request instructions, so phone guidance rides on the U+2063 marker through
   `pre_llm_call`. A double marker means a call and adds the voice guide.
 - `clarify` can't reach the phone from Bot Chat, so questions are cards with `option` actions.
+- **Number tiles** (`MetricTiles`): each tile fills the row, and `fixedSize` keeps the row at the tallest one's
+  height; without it the tiles take all the room they're offered. Labels are measured so a short one keeps the
+  tallest one's room and the values share a line.
 - Information cards (`CARD_GUIDE`, `info`): bots answered in prose unless something needed approving, because
   the guide asked a card only for drafts and questions and told them to lead with the answer and "a few short
   bullets". The guide now asks for a card when the answer is something to look at. Two traps came with it.

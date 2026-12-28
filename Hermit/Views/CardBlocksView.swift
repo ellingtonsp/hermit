@@ -116,6 +116,45 @@ enum CardTint {
     }
 }
 
+/// Two to four headline numbers side by side. Every tile is as tall as the tallest, and the values share a line
+/// even when one label takes two.
+struct MetricTiles: View {
+    let items: [CardBlock.Item]
+    /// How tall each label is by itself, so a shorter one can keep the tallest one's room below it.
+    @State private var labelHeights: [Int: CGFloat] = [:]
+
+    private var labelHeight: CGFloat? { items.indices.compactMap { labelHeights[$0] }.max() }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                VStack(alignment: .leading, spacing: 3) {
+                    // Two lines, so "Due this week" fits beside two other tiles instead of trailing off.
+                    Text(item.label ?? "").font(.system(size: scaled(12))).foregroundStyle(Theme.secondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { labelHeights[index] = $0 }
+                        .frame(minHeight: labelHeight, alignment: .topLeading)
+                    Text(item.value ?? "").font(.system(size: scaled(22), weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                    if let delta = item.delta {
+                        Label(delta, systemImage: item.trend == "up" ? "arrow.up.right" : item.trend == "down" ? "arrow.down.right" : "arrow.right")
+                            .font(.system(size: scaled(12), weight: .medium))
+                            // Up is good by default; a tint says otherwise, for spend, burn or errors.
+                            .foregroundStyle(CardTint.color(item.tint) ?? (item.trend == "up" ? Color.green : item.trend == "down" ? Color.red : Theme.secondary))
+                            .labelStyle(.titleAndIcon)
+                    }
+                }
+                .padding(12)
+                // Before the background, so it fills the row's height too.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityElement(children: .combine)
+            }
+        }
+        // The tallest tile sets the height. Without this the tiles would take all the room they're offered.
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct CardBlockView: View {
     let block: CardBlock
 
@@ -124,7 +163,7 @@ private struct CardBlockView: View {
         case "text": text
         case "fields": fields
         case "chips": chips
-        case "metrics": metrics
+        case "metrics": MetricTiles(items: block.items ?? [])
         case "progress": progress
         case "list": list
         case "table": table
@@ -169,30 +208,6 @@ private struct CardBlockView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background((tint ?? Theme.secondary).opacity(0.14), in: Capsule())
-            }
-        }
-    }
-
-    private var metrics: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ForEach(Array((block.items ?? []).enumerated()), id: \.offset) { _, item in
-                VStack(alignment: .leading, spacing: 3) {
-                    // Two lines, so "Due this week" fits beside two other tiles instead of trailing off.
-                    Text(item.label ?? "").font(.system(size: scaled(12))).foregroundStyle(Theme.secondary)
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    Text(item.value ?? "").font(.system(size: scaled(22), weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                    if let delta = item.delta {
-                        Label(delta, systemImage: item.trend == "up" ? "arrow.up.right" : item.trend == "down" ? "arrow.down.right" : "arrow.right")
-                            .font(.system(size: scaled(12), weight: .medium))
-                            // Up is good by default; a tint says otherwise, for spend, burn or errors.
-                            .foregroundStyle(CardTint.color(item.tint) ?? (item.trend == "up" ? Color.green : item.trend == "down" ? Color.red : Theme.secondary))
-                            .labelStyle(.titleAndIcon)
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityElement(children: .combine)
             }
         }
     }
