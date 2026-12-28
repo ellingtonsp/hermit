@@ -3,12 +3,12 @@ import Observation
 
 /// The Mac's tidy of words sent before it came back: the whole text as it should go to the bot, or nil when the
 /// tidy failed, changed nothing or wasn't faithful to what was said. Off the main actor: nothing in it needs the
-/// screen, and it must never wait on it.
+/// screen, and it must never wait on it. With the Mac's or Whisper's hearing it first reads the stretches over.
 typealias TidyLater = @Sendable () async -> String?
 
 /// One composer's dictation, whichever engine hears it: what the waveform and the line above the composer show,
 /// where the words go, and what happens after Stop. Stop first lets the engine finish what it heard, then has
-/// the whole of it written out again in one go, so it's read as a whole, then has the model calls use on the Mac
+/// the whole of it read over, never while you're still talking, then has the model calls use on the Mac
 /// tidy it (Settings → Voice → Tidy dictation). A second look only ever replaces words that are still just as they
 /// were dictated: anything typed meanwhile is kept, and that dictation keeps its first version. Send never waits
 /// on the tidy: `send(then:)` hands it to the message, which shows at once and goes to the bot tidied.
@@ -67,6 +67,8 @@ final class DictationController {
     var isRecording: Bool { phase == .starting || phase == .listening }
     /// Anything still to come into the composer, so nothing is sent without it.
     var isBusy: Bool { phase != .idle }
+    /// A new one can start while the last is only being tidied: its words are all in the box.
+    var canStart: Bool { phase == .idle || phase == .tidying }
     /// Words still being written out after Stop. Send waits on these, but not on the tidy.
     var holdsSend: Bool { phase == .finishing || phase == .rechecking }
     var errorText: String? { ownError ?? apple.errorText ?? stretches.errorText }
@@ -80,11 +82,10 @@ final class DictationController {
             if let route = apple.routeNote { return "Now using \(route)" }
             if cantHear { return "Can't hear you · Check the microphone" }
             if let holdHint { return holdHint }
-            if stretches.isRechecking { return "Listening · reading it over" }
             return stretches.pending > 0 ? "Listening · writing out" : "Listening"
-        case .finishing: return stretches.isRechecking ? "Reading it over" : "Writing out"
+        case .finishing: return "Writing out"
         case .rechecking: return "Reading it over"
-        case .tidying: return "Tidying"
+        case .tidying: return Self.tidies ? "Tidying" : "Reading it over"
         }
     }
 
@@ -92,7 +93,9 @@ final class DictationController {
     /// whatever it held, including anything typed meanwhile.
     func start(engine: DictationEngine, transcriber: (any StretchTranscriber)?, api: HermesAPI?, vocabulary: [String],
                read: @escaping () -> String, write: @escaping (String) -> Void) async {
-        guard phase == .idle else { return }
+        guard canStart else { return }
+        // The last dictation keeps the words it has, rather than making you wait to go on.
+        if phase == .tidying { stopped() }
         cancelTidiedUndo()
         round += 1
         sending = false
@@ -113,8 +116,7 @@ final class DictationController {
             await apple.dictate(vocabulary: vocabulary) { [weak self] in self?.apply($0) }
         case .mac, .whisper:
             if let transcriber {
-                await stretches.start(with: transcriber, onText: { [weak self] in self?.apply($0) },
-                                      onRevise: { [weak self] in self?.revise($0) ?? false })
+                await stretches.start(with: transcriber, onText: { [weak self] in self?.apply($0) })
             }
         }
         // Cancelled meanwhile, such as by leaving the chat.
@@ -235,22 +237,26 @@ final class DictationController {
         return nil
     }
 
-    /// Asks the Mac to tidy the dictated words, if they can still be replaced and are worth it.
+    /// Has the stretches read over and the Mac tidy the dictated words, if they can still be replaced and it's worth it.
+    /// The answer is nil when neither gave anything that reads like what was said.
     private func askTidy() -> (said: String, answer: Task<String?, Never>)? {
-        guard Integrations.isOn(Integrations.dictationTidy, default: true), let api, let read,
-              draft.canRevise(read()) else { return nil }
+        guard let read, draft.canRevise(read()) else { return nil }
         let said = draft.dictated
         // A word or two has nothing to tidy, and waiting on the Mac for it would only slow Send.
-        guard DictationRevision.words(said).count >= 4 else { return nil }
-        let asked = Date.now
+        let tidier = Self.tidies && DictationRevision.words(said).count >= 4 ? api : nil
+        let reread = engine == .apple ? nil : stretches.reread()
+        guard tidier != nil || reread != nil else { return nil }
         let answer = Task<String?, Never> {
+            let heard = await reread?.text() ?? said
+            guard let tidier else { return heard }
+            let asked = Date.now
             do {
-                let answer = try await api.tidyDictation(said)
-                VoiceLog.note("dictation: tidied in \(String(format: "%.2f", Date.now.timeIntervalSince(asked))) s, \(answer == said ? "same" : "changed")")
-                return answer
+                let answer = try await tidier.tidyDictation(heard)
+                VoiceLog.note("dictation: tidied in \(String(format: "%.2f", Date.now.timeIntervalSince(asked))) s, \(answer == heard ? "same" : "changed")")
+                return DictationRevision.isFaithful(answer, to: heard) ? answer : heard
             } catch {
                 VoiceLog.note("dictation: not tidied after \(String(format: "%.2f", Date.now.timeIntervalSince(asked))) s: \(error)")
-                return nil
+                return heard
             }
         }
         return (said, answer)
@@ -262,11 +268,12 @@ final class DictationController {
         let draft = draft
         return {
             var draft = draft
-            guard let answer = await asking.answer.value, answer != asking.said,
-                  DictationRevision.isFaithful(answer, to: asking.said) else { return nil }
+            guard let answer = await asking.answer.value, answer != asking.said else { return nil }
             return draft.revise(answer, in: sent)
         }
     }
+
+    private static var tidies: Bool { Integrations.isOn(Integrations.dictationTidy, default: true) }
 
     private func tidy() async {
         guard let asking = askTidy(), let read else { return }
@@ -278,9 +285,9 @@ final class DictationController {
         self.asking = nil
         let said = asking.said
         let before = read()
-        guard let answer, answer != said, DictationRevision.isFaithful(answer, to: said),
-              let shown = draft.revise(answer, in: before), let write else { return }
+        guard let answer, answer != said, let shown = draft.revise(answer, in: before), let write else { return }
         write(shown)
+        guard Self.tidies else { return }
         tidied = Tidied(before: before, after: shown, dictated: said)
         tidiedClear = Task { [weak self] in
             try? await Task.sleep(for: .seconds(8))

@@ -106,52 +106,60 @@ private actor FakeTranscriber: StretchTranscriber {
 
 @MainActor
 @Suite struct DictationSecondPassTests {
-    /// A recording where each stretch is its words, so writing a span out again gives what the test says it does.
-    private func dictation(_ said: [String], again: String, typed: Bool = false) async -> (StretchDictation, String) {
+    /// A recording where each stretch is its words, a second each, so writing a span out again gives what the test
+    /// says it does.
+    private func dictation(_ said: [String], seconds: Int = 1, again: String) async -> (StretchDictation, FakeTranscriber) {
         let dictation = StretchDictation()
-        var draft = ""
-        var place = DictationDraft(base: draft)
         let fake = FakeTranscriber()
-        let session = dictation.attach(fake, onText: { draft = place.apply($0, to: draft) },
-                                       onRevise: { text in
-                                           guard let shown = place.revise(text, in: draft) else { return false }
-                                           draft = shown
-                                           return true
-                                       },
-                                       recording: { _ in Data(again.utf8) })
+        let session = dictation.attach(fake, onText: { _ in }, recording: { _ in Data(again.utf8) })
         for (index, words) in said.enumerated() {
-            dictation.heard(Data(words.utf8), range: (index * 16_000)..<((index + 1) * 16_000), session: session)
+            let start = index * seconds * 16_000
+            dictation.heard(Data(words.utf8), range: start..<(start + seconds * 16_000), session: session)
         }
         await dictation.settle()
-        if typed { draft += " (typed)" }
-        await dictation.recheck(session: session)
-        return (dictation, draft)
+        return (dictation, fake)
     }
 
     @Test func stretchesReadAsAWholeReplaceTheParts() async {
-        let (dictation, draft) = await dictation(["Can you move the", "meeting to two", "too late."],
-                                                 again: "Can you move the meeting to 2? Too late.")
-        #expect(draft == "Can you move the meeting to 2? Too late.")
-        #expect(dictation.transcript == draft)
-        #expect(dictation.pieces.count == 1)
+        let (dictation, _) = await dictation(["Can you move the", "meeting to two", "too late."],
+                                             again: "Can you move the meeting to 2? Too late.")
+        #expect(await dictation.reread()?.text() == "Can you move the meeting to 2? Too late.")
+    }
+
+    /// Reading over in a pause held up the words said after it.
+    @Test func nothingIsReadOverWhileListening() async throws {
+        let said = ["Can you move the", "meeting to two"]
+        let (dictation, fake) = await dictation(said, again: "Can you move the meeting to 2?")
+        try await Task.sleep(for: .seconds(2))
+        #expect(await fake.asked == said)
+        #expect(dictation.transcript == "Can you move the meeting to two")
     }
 
     @Test func aMadeUpSentenceIsSetAside() async {
-        let (_, draft) = await dictation(["Can you move the", "meeting to two"], again: "Thanks for watching, please subscribe.")
-        #expect(draft == "Can you move the meeting to two")
-    }
-
-    @Test func typingMeanwhileKeepsTheFirstVersion() async {
-        let (dictation, draft) = await dictation(["Can you move the", "meeting to two"], again: "Can you move the meeting to 2?",
-                                                 typed: true)
-        #expect(draft == "Can you move the meeting to two (typed)")
-        #expect(dictation.pieces.count == 2)
+        let (dictation, _) = await dictation(["Can you move the", "meeting to two"], again: "Thanks for watching, please subscribe.")
+        #expect(await dictation.reread()?.text() == "Can you move the meeting to two")
     }
 
     @Test func oneStretchIsntReadAgain() async {
-        let (dictation, draft) = await dictation(["Can you move the meeting"], again: "Something else entirely here")
-        #expect(draft == "Can you move the meeting")
-        #expect(dictation.pieces.count == 1)
+        let (dictation, _) = await dictation(["Can you move the meeting"], again: "Something else entirely here")
+        #expect(dictation.reread() == nil)
+    }
+
+    @Test func aLongDictationIsReadInPartsThatFit() async {
+        // Four stretches of 10 s, with 28 s heard at a time: two and two.
+        let (dictation, fake) = await dictation(["one two", "three four", "one two", "three four"], seconds: 10,
+                                                again: "One two three four.")
+        #expect(dictation.reread()?.groups.map(\.count) == [2, 2])
+        #expect(await dictation.reread()?.text() == "One two three four. One two three four.")
+        #expect(await fake.asked.count == 6)
+    }
+
+    @Test func aNewDictationDoesntWaitForTheOldOnesReread() async {
+        let (dictation, fake) = await dictation(["Can you move the", "meeting to two"], again: "Can you move the meeting to 2?")
+        let reread = dictation.reread()
+        dictation.attach(fake, onText: { _ in })
+        #expect(await reread?.text() == "Can you move the meeting to two")
+        #expect(await fake.asked.count == 2)
     }
 
     @Test func faithfulMeansMostlyTheSameWords() {

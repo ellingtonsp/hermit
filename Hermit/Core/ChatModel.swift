@@ -1317,9 +1317,9 @@ final class ChatModel {
         }
     }
 
-    /// Long enough for the Mac's tidy, which took 1.6 to 4.5 s on a phone, and no longer: past this the words go
-    /// as said.
-    nonisolated static let tidyWait = Duration.seconds(6)
+    /// Long enough for reading the stretches over and then the Mac's tidy, which took up to 6 s when its model had
+    /// to load, and no longer: past this the words go as said.
+    nonisolated static let tidyWait = Duration.seconds(8)
 
     /// The tidy, or nil if it has nothing or takes longer than `wait`.
     nonisolated static func tidied(_ tidy: @escaping TidyLater, wait: Duration = tidyWait) async -> String? {
