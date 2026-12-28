@@ -286,6 +286,8 @@ enum WhatsNew {
         Release(build: 56, items: [
             Item(symbol: "phone.fill", tint: .green, title: "Calls on your own OpenAI key",
                  text: "A call on an API key hears you out, hands the work to your bot and tells you what it found, with OpenAI's newest voice. Needs the latest Hermit on your computer."),
+            Item(symbol: "square.grid.2x2.fill", tint: .teal, title: "Numbers that line up",
+                 text: "Number tiles on a card are the same height, with their figures on one line."),
         ]),
     ]
 
