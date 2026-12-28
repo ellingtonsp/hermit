@@ -9826,5 +9826,24 @@ class PickerExtrasTests(unittest.TestCase):
         self.assertEqual(len(bridge.picker_models()), 1)
 
 
+class VoiceModelTests(unittest.TestCase):
+    """Each service is asked for its own model, since a name from the other is refused or quietly replaced."""
+
+    def asked(self, billing, answer):
+        with tempfile.TemporaryDirectory() as folder:
+            key = pathlib.Path(folder) / "openai.key"
+            key.write_text("made-up")
+            with mock.patch.object(bridge, "OPENAI_KEY", key), \
+                    mock.patch.object(bridge, "codex_credentials", return_value=("made-up", "acct")), \
+                    mock.patch.object(bridge, "voice_config", side_effect=lambda model, *_: {"model": model}), \
+                    mock.patch.object(bridge, "post_json", return_value=answer) as post:
+                bridge.start_voice_session(billing, "v=0", "Hi", None)
+        return post.call_args.args[2]["session"]["model"]
+
+    def test_a_key_and_a_subscription_ask_for_their_own(self):
+        self.assertEqual(self.asked("api", (201, "{}", "")), "gpt-live-1.2")
+        self.assertEqual(self.asked("subscription", (201, "v=0", "/calls/rtc_1")), "gpt-live-1.1-codex")
+
+
 if __name__ == "__main__":
     unittest.main()

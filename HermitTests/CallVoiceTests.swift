@@ -333,3 +333,32 @@ private final class ScriptedBrain: LocalCallBrain {
         voice.close()
     }
 }
+
+@Suite struct LiveVoiceMessageTests {
+    @Test func aLineOutsideAJobSaysSoToEachService() throws {
+        let key = LiveVoice.speakable("Hi", billing: "api", delegation: nil)
+        #expect(key["type"] as? String == "session.commentary.append")
+        let sent = String(decoding: try JSONSerialization.data(withJSONObject: key), as: UTF8.self)
+        #expect(sent.contains("\"delegation_id\":null"))
+        #expect(LiveVoice.speakable("Hi", billing: "subscription", delegation: nil)["type"] as? String == "session.context.append")
+    }
+
+    @Test func aResultNamesItsJob() {
+        #expect(LiveVoice.speakable("Done", billing: "api", delegation: "item_1")["delegation_id"] as? String == "item_1")
+        #expect(LiveVoice.speakable("Done", billing: "subscription", delegation: "item_1")["delegation_item_id"] as? String == "item_1")
+    }
+
+    @MainActor @Test func bothServicesTranscriptsAreHeard() {
+        let voice = LiveVoice()
+        var heard = "", said = ""
+        voice.onEvent = { event in
+            if case .heard(let text) = event { heard += text }
+            if case .said(let text) = event { said += text }
+        }
+        voice.handle(Data(#"{"type":"session.input_transcript.delta","delta":" Can you"}"#.utf8))
+        voice.handle(Data(#"{"type":"input_transcript.added","item":{"text":" check"}}"#.utf8))
+        voice.handle(Data(#"{"type":"session.output_transcript.delta","delta":" Sure"}"#.utf8))
+        #expect(heard == " Can you check")
+        #expect(said == " Sure")
+    }
+}
