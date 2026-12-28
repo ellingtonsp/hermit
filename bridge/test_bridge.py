@@ -3735,7 +3735,7 @@ class IntegrationTests(unittest.TestCase):
                 bridge.Handler.do_POST(handler)
             # Calls on the Mac stay on until someone turns them off, so an app that doesn't know them leaves them on.
             self.assertEqual(json.loads(path.read_text()), {"messagesRead": True, "notes": False, "recaps": False, "macCalls": True,
-                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
 
     def test_calls_on_the_mac_are_on_until_turned_off(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -3780,10 +3780,10 @@ class SharedSwitchTests(unittest.TestCase):
     def test_an_app_changes_only_the_switch_it_names(self):
         saved = bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": False, "changed": ["notes"]}, "phone")
         # Calls on the Mac were never written, so they read as on.
-        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         # A sync that names nothing changes nothing, whatever that copy's own switches say.
         bridge.take_integrations({"messagesRead": False, "notes": True, "recaps": False, "macCalls": False, "changed": []}, "mac")
-        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         self.assertFalse(bridge.take_integrations({"macCalls": False, "changed": ["macCalls"]}, "mac")["macCalls"])
         self.assertFalse(bridge.mac_calls_on())
         self.assertTrue(bridge.take_integrations({"macCalls": True, "changed": ["macCalls"]}, "mac")["macCalls"])
@@ -3794,11 +3794,11 @@ class SharedSwitchTests(unittest.TestCase):
         for _ in range(3):
             bridge.take_integrations(dict(off), "old phone")
         self.assertEqual(bridge.integrations_view(), {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True,
-                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         # Its owner then switches Notes off there, and that is a change.
         bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": True}, "old mac")
         saved = bridge.take_integrations({"messagesRead": False, "notes": True}, "old phone")
-        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         saved = bridge.take_integrations({"messagesRead": True, "notes": True}, "old phone")
         self.assertEqual(saved["messagesRead"], True)
         self.assertEqual(bridge.take_integrations({"messagesRead": True, "notes": False}, "old phone")["notes"], False)
@@ -7741,6 +7741,126 @@ class TidingsTests(unittest.TestCase):
         self.assertTrue(self.root.exists())
         self.assertIn("contact no one", (home / "SOUL.md").read_text())
         self.assertTrue(bridge.read_yaml(home / "profile.yaml")["ui_meta"]["hermes-bots"]["hidden"])
+
+
+class NextMessageTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name)
+        self.home = self.root / "family"
+        self.home.mkdir()
+        (self.home / "config.yaml").write_text("model:\n  provider: anthropic\n  default: big-model\n")
+        self.now = time.time()
+        with sqlite3.connect(self.home / "state.db") as db:
+            db.execute("create table messages (id integer primary key, session_id text, role text, content text, "
+                       "timestamp real, tool_calls text, active integer default 1)")
+            db.execute("create table sessions (id text, model text, billing_provider text)")
+            db.execute("insert into sessions values ('s', 'big-model', 'anthropic')")
+        self.say("user", "Draft a reply to Jordan\u2063\n[hidden note]")
+        self.say("assistant", "", calls="[{}]")
+        self.say("assistant", "Here's a draft. Want me to send it?")
+        self.integrations = self.root / "integrations.json"
+        self.integrations.write_text("{}")
+        self.providers = {}
+        self.picker = [{"provider": "anthropic", "model": "big-model"}, {"provider": "custom:house", "model": "small-model"}]
+        for patcher in (mock.patch.object(bridge, "NEXT_PREFS", self.root / "next-message.json"),
+                        mock.patch.object(bridge, "INTEGRATIONS", self.integrations),
+                        mock.patch.object(bridge, "STATE", self.root),
+                        mock.patch.object(bridge, "homes", return_value={"family": self.home}),
+                        mock.patch.object(bridge, "picker_models", side_effect=lambda: self.picker),
+                        mock.patch.object(bridge, "front_providers", side_effect=lambda: self.providers),
+                        mock.patch.object(bridge, "next_seen", {})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.asked = []
+
+    def say(self, role, content, calls=None, ago=60, active=1):
+        with sqlite3.connect(self.home / "state.db") as db:
+            db.execute("insert into messages (session_id, role, content, timestamp, tool_calls, active) values ('s', ?, ?, ?, ?, ?)",
+                       (role, content, time.time() - ago, calls, active))
+
+    def suggest(self, answer="Send it to Jordan", **more):
+        def post(job):
+            self.asked.append(job)
+            if isinstance(answer, Exception):
+                raise answer
+            return {"choices": [{"message": {"content": answer}}]}
+        return bridge.next_message("family", "s", post=post, **more)
+
+    def test_the_chats_own_model_is_asked_once_for_each_reply(self):
+        self.assertEqual(self.suggest(), "Send it to Jordan")
+        self.assertEqual((self.asked[0]["provider"], self.asked[0]["model"]), ("anthropic", "big-model"))
+        read = self.asked[0]["messages"][1]["content"]
+        self.assertIn("Owner: Draft a reply to Jordan\nBot: Here's a draft.", read)
+        self.assertNotIn("hidden note", read)
+        self.assertEqual(self.suggest("Something else"), "Send it to Jordan")
+        self.assertEqual(len(self.asked), 1)
+        self.say("user", "Yes, send it")
+        self.say("assistant", "Sent. Should I set a reminder to follow up?")
+        self.assertEqual(self.suggest("Remind me on Friday"), "Remind me on Friday")
+
+    def test_none_is_remembered_and_a_failure_is_not(self):
+        self.assertIsNone(self.suggest(bridge.VoiceError("no")))
+        self.assertIsNone(self.suggest("NONE"))
+        self.assertIsNone(self.suggest("Send it"))
+        self.assertEqual(len(self.asked), 2)
+
+    def test_nothing_is_read_while_it_is_off_for_all_or_for_this_bot(self):
+        self.integrations.write_text(json.dumps({"nextMessage": False}))
+        self.assertIsNone(self.suggest())
+        self.integrations.write_text("{}")
+        bridge.set_next_prefs(profile="family", on=False)
+        self.assertIsNone(self.suggest())
+        (self.root / "next-message.json").write_text("not json")
+        self.assertIsNone(self.suggest())
+        self.assertEqual(self.asked, [])
+        (self.root / "next-message.json").unlink()
+        bridge.set_next_prefs(profile="family", on=True)
+        self.assertEqual(self.suggest(), "Send it to Jordan")
+
+    def test_only_a_fresh_reply_that_ends_the_chat_gets_one(self):
+        self.assertIsNone(self.suggest(now=time.time() + bridge.NEXT_FRESH_SECONDS + 1))
+        self.say("assistant", "", calls="[{}]")
+        self.assertIsNone(self.suggest())
+        self.say("assistant", "[SILENT]")
+        self.assertIsNone(self.suggest())
+        self.say("user", "Never mind")
+        self.assertIsNone(self.suggest())
+        self.assertEqual(self.asked, [])
+
+    def test_a_message_taken_back_is_not_read(self):
+        self.say("user", "The old wording", active=0)
+        self.assertEqual(self.suggest(), "Send it to Jordan")
+        self.assertNotIn("old wording", self.asked[0]["messages"][1]["content"])
+
+    def test_the_model_follows_the_chat_unless_one_is_chosen_for_all(self):
+        def named(model, provider):
+            with sqlite3.connect(self.home / "state.db") as db:
+                db.execute("update sessions set model = ?, billing_provider = ?", (model, provider))
+            return bridge.next_model(self.home, "s")
+        self.assertEqual(named("big-model", "somewhere-else"), "hermes:anthropic/big-model".replace("hermes:", bridge.HERMES_MODEL))
+        self.providers = {"house": {"base_url": "http://127.0.0.1:1"}}
+        self.assertEqual(named("small-model", "custom"), "house/small-model")
+        self.assertEqual(named("other-model", "elsewhere"), f"{bridge.HERMES_MODEL}elsewhere/other-model")
+        self.assertEqual(named("unknown-model", "custom"), f"{bridge.HERMES_MODEL}anthropic/big-model")
+        bridge.set_next_prefs(model="custom:house/small-model")
+        self.assertEqual(named("big-model", "anthropic"), "house/small-model")
+        self.picker = self.picker[:1]
+        self.assertEqual(named("big-model", "anthropic"), f"{bridge.HERMES_MODEL}anthropic/big-model")
+
+    def test_only_one_plain_specific_line_is_offered(self):
+        said = "Owner: Draft a reply\nBot: Done."
+        for answer, kept in (("\"Send it to Jordan.\"", "Send it to Jordan."), ("<think>hm</think>Send it", "Send it"),
+                             ("NONE", None), ("none.", None), ("", None), ("Tell me more", None), ("Sounds good!", None),
+                             ("/reset", None), ("Open https://example.com", None), ("Send\nit", None), ("Send\u202e it", None),
+                             ("Draft a reply.", None), ("word " * 40, None), ("Owner: Send it", "Send it")):
+            self.assertEqual(bridge.tidy_next(answer, said), kept, answer)
+
+    def test_the_bot_list_says_who_has_it(self):
+        bridge.set_next_prefs(profile="family", on=False)
+        self.assertFalse(bridge.bot_info("family", self.home)["nextMessage"])
+        self.assertTrue(bridge.bot_info("sales", self.home)["nextMessage"])
 
 
 class RecapTests(unittest.TestCase):

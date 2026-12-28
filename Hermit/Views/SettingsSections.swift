@@ -77,6 +77,7 @@ struct FeaturesSettingsCard: View {
     @AppStorage(Integrations.prepareWork) private var prepareWork = true
     @AppStorage(Integrations.pageRefresh) private var pageRefresh = true
     @AppStorage(Integrations.nextStep) private var nextStep = true
+    @AppStorage(Integrations.nextMessage) private var nextMessage = true
     @AppStorage(Recap.afterKey) private var recapAfter = 0
     @AppStorage(MessageMedia.key) private var images = true
     @Environment(AppStore.self) private var store
@@ -85,6 +86,10 @@ struct FeaturesSettingsCard: View {
         SettingsCard {
             ToggleRow(title: "Images in chat", subtitle: "Pictures a bot sends show in its message", isOn: $images)
                 .onChange(of: images) { AutoLinks.refresh() }
+            CardDivider()
+            ToggleRow(title: "Suggested messages", subtitle: "After a reply, the empty box offers what you might send next. Press space to use it, or type over it. Each bot has its own switch too.",
+                      isOn: $nextMessage, held: "nextMessage")
+            if nextMessage { NextMessageModelRow() }
             CardDivider()
             ToggleRow(title: "Projects", subtitle: "Preview: cards about the same thing, such as a trip or a deal, gather into areas and projects",
                       isOn: $projects, held: "subjects")
@@ -129,6 +134,7 @@ struct FeaturesSettingsCard: View {
         .onChange(of: projects) { store.syncIntegrations(changed: ["subjects"]) }
         .onChange(of: prepareWork) { store.syncIntegrations(changed: ["prepareWork"]) }
         .onChange(of: pageRefresh) { store.syncIntegrations(changed: ["pageRefresh"]) }
+        .onChange(of: nextMessage) { store.syncIntegrations(changed: ["nextMessage"]) }
         .onChange(of: nextStep) { store.syncIntegrations(changed: ["nextStep"]) }
     }
 }

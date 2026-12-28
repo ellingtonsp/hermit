@@ -234,12 +234,26 @@ enum SteerText {
 @MainActor
 @Observable
 final class Composer {
-    var draft = ""
+    var draft = "" {
+        // Written over, so it's gone until the next reply.
+        didSet { if !draft.isEmpty, suggestion != nil { suggestion = nil } }
+    }
     var attachments: [PendingAttachment] = []
     /// The message you swiped to reply to, quoted above the box until you send.
     var replyingTo: String?
     /// The saved ID of your last message, while you're rewriting it.
     var replacing: Int?
+    /// What you might send next, in gray while the box is empty, and the reply it was written for.
+    var suggestion: String?
+    @ObservationIgnored var suggestedFor: String?
+
+    /// Nothing in the box, and nothing going with it.
+    var isBlank: Bool { draft.isEmpty && attachments.isEmpty && replyingTo == nil && replacing == nil }
+
+    /// Makes the suggestion your own words, to change or send.
+    func takeSuggestion() {
+        if let suggestion { draft = suggestion }
+    }
 
     /// Puts something that didn't go back in the box, ahead of anything typed since.
     func giveBack(_ text: String, attachments: [PendingAttachment] = [], quote: String? = nil) {

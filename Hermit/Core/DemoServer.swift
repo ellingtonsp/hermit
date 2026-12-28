@@ -261,7 +261,8 @@ enum DemoServer {
                 let changed = memory.overrides[bot.profile] ?? [:]
                 return ["profile": bot.profile, "title": changed["title"] as? String ?? bot.name, "pinned": bot.pinned == true,
                         "hidden": changed["hidden"] as? Bool ?? false, "voiceCalls": changed["voiceCalls"] as? Bool ?? true,
-                        "voiceContext": changed["voiceContext"] as? Bool ?? true]
+                        "voiceContext": changed["voiceContext"] as? Bool ?? true,
+                        "nextMessage": changed["nextMessage"] as? Bool ?? true]
             }]
         case (true, "updates/bridge"):
             return ["installed": "0.30.0", "latest": "0.30.0", "available": false, "canUpdate": true] as [String: Any]
@@ -275,6 +276,11 @@ enum DemoServer {
         case (false, "speech"):
             // No Mac to speak, so this device's own voice reads instead.
             throw cannot
+        case (true, "next-message"):
+            return ["text": DemoFixtures.nextMessages[call.profile] ?? NSNull()] as [String: Any]
+        case (_, "next-message/settings"):
+            return ["model": call.fields["model"] ?? NSNull(),
+                    "models": [["id": "northwind/northwind-fast", "name": "northwind-fast", "provider": "northwind"]]] as [String: Any]
         case (true, "recap"):
             return ["text": DemoFixtures.profile(call.profile).recap, "at": now - 1_800] as [String: Any]
         case (true, "access/devices"), (false, "access/revoke"), (false, "access/settings"), (false, "access/computer"):
@@ -363,7 +369,7 @@ enum DemoServer {
                               "sources": Dictionary(uniqueKeysWithValues: (["api_server"] + base.platforms).enumerated().map { ($1, base.chats / (2 << $0)) })] as [String: Any]]
         case (false, ""):
             // Name, description, the hide flag and the two voice switches all arrive here.
-            let kept = call.fields.filter { ["title", "description", "hidden", "voiceCalls", "voiceContext"].contains($0.key) }
+            let kept = call.fields.filter { ["title", "description", "hidden", "voiceCalls", "voiceContext", "nextMessage"].contains($0.key) }
             memory.overrides[profile, default: [:]].merge(kept) { $1 }
             return nil
         case (false, "model"):

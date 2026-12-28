@@ -2,6 +2,17 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
+## Suggested messages (2026-12-28, bridge 0.75.47)
+
+- After a reply, the empty box may offer the next message, written by the chat's own model. A main switch and "Written by"
+  are under Settings → Features, and each bot's page has a switch.
+- **Models, on 12 made-up chats (`scripts/next-message-eval.py`):** Sonnet 5.6 and 5.5, Opus 5.5 and GLM 5.3 Flash offered 22
+  of 24 wanted and none of 24 unwanted, in about 1 to 6 s, most of that a cold start. A local model that isn't running gives none.
+- **Simulator (demo chat):** space and the button take it, typing over it lets it go for good, two and three lines, light
+  and dark, Default and Largest text.
+- **Not tested:** Tab on a real keyboard, VoiceOver by ear, and a bot on a ChatGPT sign-in, whose model Hermes can't reach from
+  the bridge's helper on a Mac holding two Hermes installs. Calls through that sign-in's models have the same fault.
+
 ## Number tiles line up (2026-12-28)
 
 - Tiles in a card's `metrics` row are all as tall as the tallest, and their values share a line when a label wraps.

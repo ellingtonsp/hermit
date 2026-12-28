@@ -139,6 +139,18 @@ final class ChatModel {
     /// How many of the last lines are drawn under the live row: messages the bot hasn't read yet. Above the
     /// reply it's writing they'd change places with it when it finished.
     var linesBelowLive: Int { isRunning || isFinishing ? tail : 0 }
+    /// The newest reply, once the turn is over and nothing waits on you: when a next message may be suggested.
+    var replyToFollow: String? {
+        guard !isRunning, !isFinishing, queued.isEmpty, unsaved.isEmpty, pendingControl == nil else { return nil }
+        for line in lines.reversed() {
+            switch line.kind {
+            case .assistant, .card: return waitingCards.isEmpty ? line.id : nil
+            case .growth, .helper, .time: continue
+            default: return nil
+            }
+        }
+        return nil
+    }
     private var tail: Int { unsaved.reduce(0) { $0 + ($1.isBelow ? $1.lines.count : 0) } }
     /// Being handed to the running turn, so the queue can't also send them.
     @ObservationIgnored private var correcting = Set<String>()

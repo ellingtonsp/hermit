@@ -442,6 +442,30 @@ struct HermesAPI: Sendable {
         return try JSONDecoder().decode(ChatRecap.self, from: await send(request))
     }
 
+    /// What you might send next, or nothing when the Mac has no good one.
+    func nextMessage(session: String) async throws -> NextMessage.Answer {
+        var request = try bridgeRequest("/next-message?profile=\(profile)&session=\(session)")
+        request.timeoutInterval = 25
+        return try JSONDecoder().decode(NextMessage.Answer.self, from: await send(request))
+    }
+
+    func nextMessageSettings() async throws -> NextMessage.Settings {
+        try JSONDecoder().decode(NextMessage.Settings.self, from: await send(bridgeRequest("/next-message/settings")))
+    }
+
+    /// The model that writes suggestions for every bot, or nil for each bot's own.
+    func setNextMessageModel(_ id: String?) async throws -> NextMessage.Settings {
+        var request = try bridgeRequest("/next-message/settings")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["model": id ?? NSNull()] as [String: Any])
+        return try JSONDecoder().decode(NextMessage.Settings.self, from: await send(request))
+    }
+
+    func setSuggestsNext(_ on: Bool) async throws {
+        try await bridgePost("/bots/\(profile)", body: JSONSerialization.data(withJSONObject: ["nextMessage": on]))
+    }
+
     /// The summary above Home's search field. Asking is also what has the Mac write a new one when due.
     func overview() async throws -> InboxOverview {
         try JSONDecoder().decode(InboxOverview.self, from: await send(bridgeRequest("/overview")))

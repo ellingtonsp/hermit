@@ -53,6 +53,9 @@ enum Integrations {
     /// Each project's page leads with one thing to do next, and other ways to go, done with a tap. On by default;
     /// the Mac proposes nothing while it's off.
     static let nextStep = "integration.nextStep"
+    /// After a reply, the empty box suggests what you might send next. On by default, with a switch for each bot
+    /// too; the Mac writes none while it's off.
+    static let nextMessage = "integration.nextMessage"
 
     /// Bots are asked to show numbers, lists and finished work as cards with buttons for next steps, not only
     /// drafts and questions. On by default; the plugin on the Mac leaves the request out while it's off.
@@ -71,7 +74,7 @@ enum Integrations {
         ("subjects", subjects, false),
         ("cardHelpers", cardHelpers, true), ("prepareWork", prepareWork, true),
         ("infoCards", infoCards, true), ("pageRefresh", pageRefresh, true),
-        ("nextStep", nextStep, true),
+        ("nextStep", nextStep, true), ("nextMessage", nextMessage, true),
     ]
 
     /// Puts a switch back to off, after the Mac refused to turn it on.
@@ -90,7 +93,8 @@ enum Integrations {
          "macScreen": isOn(macScreen, default: false), "browserLogins": isOn(browserLogins, default: true),
          "subjects": isOn(subjects, default: false), "cardHelpers": isOn(cardHelpers, default: true),
          "prepareWork": isOn(prepareWork, default: true), "infoCards": isOn(infoCards, default: true),
-         "pageRefresh": isOn(pageRefresh, default: true), "nextStep": isOn(nextStep, default: true)]
+         "pageRefresh": isOn(pageRefresh, default: true), "nextStep": isOn(nextStep, default: true),
+         "nextMessage": isOn(nextMessage, default: true)]
     }
 
     /// Takes the Mac's switches as they stand, so a change made on another device shows here too.

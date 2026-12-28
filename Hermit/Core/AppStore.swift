@@ -14,6 +14,8 @@ final class AppStore {
     let rowLines = RowLines()
     /// Who can be called and what the call may know, by profile. The Mac holds the real setting and enforces it.
     private(set) var voicePrefs: [String: VoicePrefs] = [:]
+    /// Bots whose suggested messages are switched off.
+    private(set) var nextMessageOff: Set<String> = []
     var userName: String { didSet { if !isDemo { defaults.set(userName, forKey: "userName") } } }
     @ObservationIgnored private var nameBeforeDemo: String?
     @ObservationIgnored private var tidingsBeforeDemo: Bool?
@@ -597,6 +599,7 @@ final class AppStore {
         if wasDemo, let before = tidingsBeforeDemo { tidingsOn = before }
         tidingsBeforeDemo = nil
         voicePrefs = [:]
+        nextMessageOff = []
         botNames = [:]
         bots = []
         summaries = [:]
@@ -891,6 +894,23 @@ final class AppStore {
         }
     }
 
+    func suggestsNext(_ profile: String) -> Bool { !nextMessageOff.contains(profile) }
+
+    /// Shown right away, and put back if the Mac didn't save it.
+    func setSuggestsNext(_ on: Bool, profile: String) {
+        let previous = nextMessageOff
+        if on { nextMessageOff.remove(profile) } else { nextMessageOff.insert(profile) }
+        guard let api = api(for: profile) else { return }
+        Task {
+            do {
+                try await api.setSuggestsNext(on)
+            } catch {
+                nextMessageOff = previous
+                loadError = Self.friendly(error)
+            }
+        }
+    }
+
     func updateGroup(_ room: GroupRoom, change: (inout GroupPrefs) -> Void) {
         change(&groupPrefs[room.id, default: GroupPrefs()])
         defaults.set(try? JSONEncoder().encode(groupPrefs), forKey: "groupPrefs")
@@ -1041,6 +1061,11 @@ final class AppStore {
             if botNames[info.profile] != name { botNames[info.profile] = name }
             let prefs = VoicePrefs(calls: info.voiceCalls ?? true, shareContext: info.voiceContext ?? true)
             if voicePrefs[info.profile] != prefs { voicePrefs[info.profile] = prefs }
+            if info.nextMessage == false {
+                if !nextMessageOff.contains(info.profile) { nextMessageOff.insert(info.profile) }
+            } else if nextMessageOff.contains(info.profile) {
+                nextMessageOff.remove(info.profile)
+            }
             for var bot in bots where bot.profile == info.profile && bot.usesBotChat {
                 // Hermes owns a main bot's identity. Older builds could override it in the app.
                 bot.customLook = nil

@@ -53,6 +53,9 @@ enum DemoFixtures {
         let recap: String
     }
 
+    /// What Alex might send next in each chat, for the empty box.
+    static let nextMessages = ["product": "Which Q4 pricing comments need my call first?"]
+
     static let limits = (memory: 2200, user: 1375)
 
     static let aboutAlex = [
