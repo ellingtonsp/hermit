@@ -55,6 +55,8 @@ final class DictationController {
     @ObservationIgnored private var sending = false
     /// The tidy being asked for in the composer, so Send can take it over.
     @ObservationIgnored private var asking: (said: String, answer: Task<String?, Never>)?
+    /// The tidy of the dictation this one goes on from, for the words `draft` carries over.
+    @ObservationIgnored private var before: Task<String?, Never>?
     /// Which dictation this is, so one that finishes after a newer one started leaves it alone.
     @ObservationIgnored private var round = 0
 
@@ -94,7 +96,10 @@ final class DictationController {
     func start(engine: DictationEngine, transcriber: (any StretchTranscriber)?, api: HermesAPI?, vocabulary: [String],
                read: @escaping () -> String, write: @escaping (String) -> Void) async {
         guard canStart else { return }
-        // The last dictation keeps the words it has, rather than making you wait to go on.
+        // Going on while the last dictation is being tidied doesn't wait for it. Its words are carried into this one,
+        // so they're still tidied at the end, unless something was typed after them.
+        let goingOn = phase == .tidying ? draft.continued(in: read()) : nil
+        before = goingOn == nil ? nil : asking?.answer
         if phase == .tidying { stopped() }
         cancelTidiedUndo()
         round += 1
@@ -105,7 +110,8 @@ final class DictationController {
         self.read = read
         self.write = write
         ownError = nil
-        draft = DictationDraft(base: read())
+        draft = goingOn ?? DictationDraft(base: read())
+        if Self.tidies, let api { Task { try? await api.wakeTidy() } }
         phase = .starting
         startedAt = .now
         peak = 0
@@ -213,7 +219,7 @@ final class DictationController {
             timing.mark("final words")
             if let read, draft.canRevise(read()), !draft.dictated.isEmpty {
                 phase = .rechecking
-                if let again = await apple.recheck(), again != draft.dictated,
+                if let again = await apple.recheck().map(draft.whole), again != draft.dictated,
                    DictationRevision.isFaithful(again, to: draft.dictated) {
                     _ = revise(again)
                 }
@@ -245,9 +251,14 @@ final class DictationController {
         // A word or two has nothing to tidy, and waiting on the Mac for it would only slow Send.
         let tidier = Self.tidies && DictationRevision.words(said).count >= 4 ? api : nil
         let reread = engine == .apple ? nil : stretches.reread()
-        guard tidier != nil || reread != nil else { return nil }
+        let before = before, carried = draft.carried
+        guard tidier != nil || reread != nil || before != nil else { return nil }
         let answer = Task<String?, Never> {
-            let heard = await reread?.text() ?? said
+            // What was said since the words carried over, if any, and those as they were tidied.
+            let since = String(said.dropFirst(carried.count)).trimmingCharacters(in: .whitespaces)
+            let now = await reread?.text() ?? since
+            let earlier = await before?.value ?? carried
+            let heard = [earlier, now].filter { !$0.isEmpty }.joined(separator: " ")
             guard let tidier else { return heard }
             let asked = Date.now
             do {
@@ -309,7 +320,7 @@ final class DictationController {
 
     private func apply(_ transcript: String) {
         guard let read, let write else { return }
-        write(draft.apply(transcript, to: read()))
+        write(draft.apply(draft.whole(transcript), to: read()))
     }
 
     private func revise(_ transcript: String) -> Bool {
