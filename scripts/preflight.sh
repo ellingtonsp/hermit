@@ -30,6 +30,10 @@ echo "== Plugin"
 tests python3 -I plugin/hermes-cards/test_cards.py
 echo "== Plugin install scan"
 scripts/check-plugin-scan.sh
+echo "== Relay"
+if command -v node >/dev/null; then (cd relay && tests node --test); else echo "No Node here, so the relay's tests were skipped."; fi
+echo "== Reading crashes"
+tests python3 -I scripts/read-crash.py --test
 echo "== Durable decisions"
 PYTHONDONTWRITEBYTECODE=1 tests "$python" bridge/test_decisions.py
 echo "== Bridge"

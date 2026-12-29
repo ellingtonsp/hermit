@@ -41,4 +41,5 @@ plist=$out/Hermit.xcarchive/Products/Applications/Hermit.app/Info.plist
 xcodebuild -exportArchive -archivePath $out/Hermit.xcarchive -exportOptionsPlist $out/ios.plist -exportPath $out/out $auth 2>&1 |
     grep -E ' error:|EXPORT|Upload succeeded' | sort -u | cut -c1-200
 [[ ${pipestatus[1]} == 0 ]] || { print "The upload failed."; exit 1; }
+scripts/keep-symbols.sh $out/Hermit.xcarchive $build-ios || print "The symbols weren't kept, so crashes in this build can't be read."
 print "Build $build uploaded. Apple takes a few minutes to process it before it shows in TestFlight."

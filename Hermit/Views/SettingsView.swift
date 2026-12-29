@@ -147,8 +147,8 @@ struct SettingsView: View {
                             SettingsRow(title: "Get more from Hermit", subtitle: "What it can do for you, and what's set up")
                         }
                         CardDivider()
-                        NavigationLink { ReportProblemView() } label: {
-                            SettingsRow(title: "Report a Problem", subtitle: "Tell us what went wrong, with diagnostics if you like")
+                        NavigationLink { FeedbackView() } label: {
+                            SettingsRow(title: "Send Feedback", subtitle: "A problem, an idea or a question")
                         }
                     }
 

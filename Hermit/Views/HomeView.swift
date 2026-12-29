@@ -28,6 +28,8 @@ struct HomeView: View {
     @State private var showWatchGuide = false
     @State private var showBrief = false
     @State private var showReport = false
+    @State private var offersCrash = false
+    @State private var reportsCrash = false
     @State private var showGetMore = false
     @State private var welcome = Welcome.shared
     @State private var showCardDesigns = false
@@ -257,6 +259,7 @@ struct HomeView: View {
             // HERMES_WELCOME=1 goes through the first few minutes again, or =look, =rhythm, =watch from there.
             if let start = env["HERMES_WELCOME"] { welcome.debugBegin(at: start) }
             if env["HERMES_SCREEN"] == "report" { showReport = true }
+            if env["HERMES_SCREEN"] == "crash-offer" { offersCrash = true }
             if env["HERMES_SCREEN"] == "card-designs" { showCardDesigns = true }
             // HERMES_FILE=<full path> opens that file a moment after launch, over whatever screen is up.
             if let path = env["HERMES_FILE"] {
@@ -415,7 +418,23 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $showScreen) { NavigationStack { MacScreenView() }.environment(store) }
         .sheet(isPresented: $showWatchGuide) { NavigationStack { WatchGuideView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showBrief) { NavigationStack { MorningBriefView() }.environment(store).followsCall(always: true) }
-        .sheet(isPresented: $showReport) { NavigationStack { ReportProblemView() }.environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showReport) { NavigationStack { FeedbackView(afterCrash: reportsCrash) }.environment(store).followsCall(always: true) }
+        .onChange(of: showReport) { _, shown in if !shown { reportsCrash = false } }
+        .task {
+            // Apple hands over the report of a crash in the first moments of the next launch.
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, !store.isDemo, !welcome.isShown, CrashOffer.isDue() else { return }
+            offersCrash = true
+        }
+        .alert("Hermit closed unexpectedly", isPresented: $offersCrash) {
+            Button("Send Report…") {
+                reportsCrash = true
+                showReport = true
+            }
+            Button("Not Now", role: .cancel) {}
+        } message: {
+            Text("A report of what went wrong helps us fix it. You can read it before it's sent, and it holds none of your chats.")
+        }
         .sheet(isPresented: $showCardDesigns) { NavigationStack { CardDesignsView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showRoutines) { RoutinesView().environment(store).followsCall(always: true) }
         .sheet(isPresented: $showHub) { HubView().environment(store).followsCall(always: true) }
