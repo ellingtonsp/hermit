@@ -2,6 +2,17 @@
 
 Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
 
+## Feedback and crash reports (2026-12-28)
+
+- Settings → Send Feedback replaces Report a Problem: a problem, an idea or a question, sent from inside the app into a
+  private list. After a crash Hermit offers to send the report. Releases keep their symbols from now on.
+- **Simulator (demo), against the real relay code with Linear faked:** a send with a reply address and diagnostics, a
+  refused send and its email offer, the address check, and the offer after a crash.
+- **Not tested:** a real crash end to end, a screenshot picked by hand, the Mac app's screen (it builds), a real phone,
+  and TestFlight's own feedback, since there has been none to copy.
+- **Not live until** the relay is deployed. The privacy page and the App Store's privacy answers need to say that reports
+  are collected before a build with this ships.
+
 ## Suggested messages (2026-12-28, bridge 0.75.47)
 
 - After a reply, the empty box may offer the next message, written by the chat's own model. A main switch and "Written by"

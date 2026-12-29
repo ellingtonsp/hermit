@@ -1866,9 +1866,26 @@ leaves routine runs out on purpose.
 - `Diagnostics.shape` keeps a path's shape and drops what could identify anyone: segments after `hermes`,
   `p` and `avatars` (bot names) and anything id-like. Never record queries or error messages, which can hold
   words from a chat.
-- Reports go by Mail (or the share sheet when Mail isn't set up), so they reach us from anyone's copy and
-  we can reply. The address is `Diagnostics.supportEmail`; `release-ios.sh` refuses the placeholder.
-- `HERMES_SCREEN=report` opens the screen in a debug build.
+- **Where they go:** `FeedbackView` posts to the relay's `/api/feedback`, which files an issue in Linear, never in public
+  GitHub issues, since a report can hold a screenshot or an address. Linear's key is `LINEAR_API_KEY` on the relay and
+  never in the app. `LINEAR_TEAM` names the team's key when the Linear key sees more than one; with several and no name it
+  files nothing rather than guess. The relay keeps and logs nothing but the kind of a failure.
+- The endpoint has no sign-in, since anyone's copy of Hermit has to reach it. So it takes four a minute from an address and
+  thirty in all (per instance, so a soft limit), 3 MB of files, and only images, JSON and text, judged by their bytes. The
+  sender's words are quoted in the issue: treat them as a stranger's text, above all before giving an issue to an agent.
+- The app makes each report's id, and it becomes the issue's, so a second try can't file it twice.
+- The same crash (build, how it died and Hermit's own top frames) becomes a comment on the first one's issue.
+- Vercel refuses a body over 4.5 MB, and base64 adds a third, which is where the 3 MB comes from. `Feedback.fitting` leaves
+  out what won't fit, the crash reports last in line.
+- When sending fails the screen offers email (Mail, or the share sheet without it) to `Diagnostics.supportEmail`.
+- `CrashOffer` looks four seconds after launch, since MetricKit hands a crash over in the next launch's first moments. It
+  offers each crash once, and never for a hang, which nobody saw as one.
+- **Reading a crash:** the release scripts keep each build's symbols with `scripts/keep-symbols.sh`, in `~/Library/Application
+  Support/Hermit Symbols`. `scripts/read-crash.py crash-123.json` turns the file from an issue into functions and lines.
+- **TestFlight's own feedback** comes in with `scripts/testflight-feedback.py`, through the same endpoint. `--install` runs
+  it every six hours.
+- `HERMES_SCREEN=report` opens the screen in a debug build, `crash-offer` the offer, and `HERMES_FEEDBACK=<address>` sends
+  reports to a stand-in.
 
 ## Device keys
 

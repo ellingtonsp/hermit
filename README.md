@@ -685,11 +685,13 @@ already written stays; it never switches engines on its own. Dictation is off du
 
 ### Everything else
 
-**Report a Problem** (Settings) sends what happened by email, with a diagnostics file the sender can read
-first: app, system and device versions, the bridge and Hermes versions, how the server is reached (never its
-address), recent failed requests by status and shape with bot names and ids taken out, and Apple's crash and
-hang reports from the last week. No keys, addresses or chat content. Crash reports are only ever kept on the
-device until someone chooses to send them.
+**Send Feedback** (Settings) sends a problem, an idea or a question to the people who make Hermit, with a
+screenshot and a reply address if you like. It goes from inside the app through Hermit's relay into a private
+list, or by email if that doesn't work. A problem can carry a diagnostics file you can read first: app, system
+and device versions, the bridge and Hermes versions, how the server is reached (never its address), recent
+failed requests by status and shape with bot names and ids taken out, and Apple's crash and hang reports from
+the last week. No keys, server addresses or chat content. After Hermit closes unexpectedly it offers, once, to
+send the crash report. Nothing leaves the device until someone taps Send.
 
 - **Routines:** view, run, pause and resume Hermes scheduled jobs. **Archive when done** in a routine's
   editor archives each run's session once it finishes, along with any sessions it opened in other bots

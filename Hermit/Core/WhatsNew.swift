@@ -292,6 +292,8 @@ enum WhatsNew {
         Release(build: 57, items: [
             Item(symbol: "text.cursor", tint: .indigo, title: "Your next message, suggested",
                  text: "After a reply, the empty box may offer what to send next. Press space to use it, or type over it. Needs the latest Hermit on your computer."),
+            Item(symbol: "bubble.left.and.exclamationmark.bubble.right", tint: .orange, title: "Send feedback from Hermit",
+                 text: "Send a problem, an idea or a question from Settings, with no email needed. After a crash, Hermit offers to send the report."),
         ]),
     ]
 

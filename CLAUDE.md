@@ -78,6 +78,10 @@ scripts/dev.sh voice       # what dictation and local calls logged: levels, paus
 # TestFlight: archive main and upload. Needs ~/.appstoreconnect/hermit.env (see the script). Maintainers only.
 scripts/release-ios.sh
 
+# Feedback: read a crash file from a report, and copy in what testers sent through TestFlight. Maintainers only.
+scripts/read-crash.py crash-123.json
+~/.hermes/hermes-agent/venv/bin/python3 scripts/testflight-feedback.py --look    # leave off --look to copy
+
 # Tidy up: stale build folders, leftover hermit-* simulators, idle idb helpers. --all also clears caches.
 scripts/clean.sh
 
