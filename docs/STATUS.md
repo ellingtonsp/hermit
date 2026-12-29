@@ -15,6 +15,15 @@ Last updated 2026-12-27. Update this when something is confirmed, breaks, or the
   need updating before 1.5 goes to the App Store.
 - First in build 57 (1.5).
 
+## New Bot makes a full bot (2026-12-29, unreleased, bridge 0.75.49)
+
+- **New Bot** makes a Hermes profile with its own settings, memory, model and key. **New Side Chat** is what it used to
+  make: another conversation with a bot there already is.
+- **Simulator, through a real Hermes gateway in a throwaway home with a stand-in model:** a bot made in the app took about a
+  second, showed up with its look, answered as its job says, and had cards switched on, with no restart. A name taken off
+  the device before works again, and a taken name or another bot's key is refused.
+- **Not tested:** a real phone, a device key, the Mac app, and a default bot signed in through `auth.json` rather than a key.
+
 ## Dictation hears soft speech (2026-12-29, unreleased, bridge 0.75.48)
 
 - Words went missing because the pause finder took soft speech for quiet and threw it away. Its bar is far lower, it

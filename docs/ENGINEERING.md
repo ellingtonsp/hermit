@@ -1924,7 +1924,10 @@ leaves routine runs out on purpose.
   works, and gives way if the server refuses it. On another server it's never tried or kept, and the old
   server is asked to take the device off its list.
 - A bot removed in the app is remembered (`removedProfiles`), or the next refresh would find it on the Mac
-  and add it again. Pairing it again, or adding it, forgets that.
+  and add it again. Pairing it again, or adding it, forgets that. So does making a bot with the same name.
+- `POST /bots` makes a bot through Hermes's `profiles.create`, which leaves out every channel's settings, the app's
+  `API_SERVER_KEY` among them, so the bridge adds a new one. Hermes lists the profile before it has that key, so
+  `making` keeps it from being named as needing setup meanwhile.
 - The share sheet uses one `Idempotency-Key` for as long as it's open, and keeps the paths of files it has
   already uploaded, so sending again after a lost answer is the same request and Hermes answers with the
   first run. The same key with different words is refused, and the sheet says the bot already has it.

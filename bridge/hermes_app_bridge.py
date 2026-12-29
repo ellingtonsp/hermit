@@ -43,6 +43,7 @@ import struct
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -56,6 +57,7 @@ import jwt
 from hermit_decisions import DecisionStore, day_of
 import concurrent.futures
 import hermit_screen
+import hermit_setup
 import hermit_vault
 try:
     import yaml
@@ -777,14 +779,14 @@ async def open_gateway(home: pathlib.Path):
     return connect(url, subprotocols=protocols, open_timeout=10, max_size=16 * 1024 * 1024, proxy=None), client
 
 
-def gateway_rpc(method: str, home: pathlib.Path | None = None, **params):
+def gateway_rpc(method: str, home: pathlib.Path | None = None, wait: float = 20, **params):
     """Calls Hermes's gateway API. That socket only accepts same-user local clients, which is why the
     phone goes through here. A standalone profile has its own gateway, so pass its home."""
     async def call():
         socket_context, client = await open_gateway(home or HOME)
         async with socket_context as socket_:
             async with client.GatewayClient(socket_) as gateway:
-                return await gateway.rpc(method, _timeout=20, **params)
+                return await gateway.rpc(method, _timeout=wait, **params)
 
     return asyncio.run(call())
 
@@ -2735,6 +2737,8 @@ def plugin_ready(home: pathlib.Path) -> bool:
 
 
 readying: set[str] = set()
+# Bots being made right now. Hermes lists one before it has its key, when it isn't in need of setup yet.
+making: set[str] = set()
 # Bots the bridge tried to ready and couldn't. Only these, and bots with no key, are reported as needing setup.
 ready_failed: set[str] = set()
 ready_lock = threading.Lock()
@@ -2803,8 +2807,57 @@ def new_bots(have: list[str], ready=ready_in_background) -> dict:
             ready(name, known[name])
     # While a bot is being readied it isn't the owner's problem yet, so it isn't named.
     with ready_lock:
-        unready = [name for name in lacking if not api_key(known[name]) or name in ready_failed]
+        unready = [name for name in lacking if name not in making
+                   and (not api_key(known[name]) or name in ready_failed)]
     return {"bots": bots, "unready": unready}
+
+
+def bot_name_for(title: str) -> str:
+    """The profile name for what someone typed, such as "travel-planner" for "Travel Planner"."""
+    plain = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:40].strip("-")
+
+
+def create_bot(title: str, job: str, ready=ready_in_background) -> dict:
+    """Makes a Hermes profile through Hermes's own call, so it has its own settings, memory and model.
+    Hermes starts it on the default bot's model and provider keys and leaves out every channel's, so two
+    bots never answer as one. That also leaves out the app's key, so it gets a new one of its own."""
+    title, job = " ".join(title.split()), job.strip()
+    if not title or len(title) > 60:
+        raise VoiceError("Give the bot a name of up to 60 characters.")
+    if len(job) > 4000:
+        raise VoiceError("Keep what it does under 4,000 characters.")
+    name = bot_name_for(title)
+    if not name:
+        raise VoiceError("Use at least one letter from A to Z or a number in the name.")
+    if name == TIDINGS or (HOME / "profiles" / name).exists():
+        raise VoiceError(f"There's already a bot called {name}. Choose another name.")
+    # no_alias: a bot named from a phone shouldn't add a command to the computer. share_auth: sign-ins are
+    # read from the one place they're kept, rather than copied.
+    params = {"name": name, "no_alias": True, "share_auth": True}
+    if job:
+        params |= {"description": " ".join(job.split())[:300], "soul": f"You are {title}.\n\n{job}\n"}
+    with ready_lock:
+        if name in making:
+            raise VoiceError(f"{title} is already being made.")
+        making.add(name)
+    try:
+        gateway_rpc("profiles.create", wait=90, **params)
+        home = HOME / "profiles" / name
+        if not api_key(home):
+            hermit_setup.add_api_key(home, False, secrets.token_hex(32))
+        update_profile(home, look={"title": title})
+    except ValueError as error:
+        # 4061 and 4062 are Hermes refusing the name, such as one it keeps for itself. It sends only a code.
+        if getattr(error, "code", None) in (4061, 4062):
+            raise VoiceError(f"Hermes can't use the name {name}. Choose another.") from error
+        raise
+    finally:
+        with ready_lock:
+            making.discard(name)
+    ready(name, home)
+    print(f"bots: {name} created", flush=True)
+    return {"profile": name}
 
 
 def achievements() -> dict:
@@ -15671,6 +15724,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         header = self.headers.get("Authorization")
+        if path == "/bots":
+            # As for /pair/new: making a bot is the owner's to do.
+            if not authorized(header, "default"):
+                return self.json(401, {"error": {"message": "This needs the default bot's key."}})
+            try:
+                fields = json.loads(self.body(65536) or b"{}")
+            except ValueError:
+                fields = None
+            if not isinstance(fields, dict):
+                return self.json(400, {"error": {"message": "That request couldn't be read"}})
+            return self.guarded(lambda: create_bot(str(fields.get("name") or ""), str(fields.get("job") or "")))
         if path == "/pair/new":
             # The default bot's key is the owner's, and a phone paired by setup already holds every key.
             if not authorized(header, "default"):

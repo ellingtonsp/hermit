@@ -264,6 +264,8 @@ enum DemoServer {
                         "voiceContext": changed["voiceContext"] as? Bool ?? true,
                         "nextMessage": changed["nextMessage"] as? Bool ?? true]
             }]
+        case (false, "bots"):
+            throw cannot
         case (true, "updates/bridge"):
             return ["installed": "0.30.0", "latest": "0.30.0", "available": false, "canUpdate": true] as [String: Any]
         case (true, "voice/status"):

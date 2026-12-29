@@ -20,6 +20,15 @@ import UIKit
         #expect(!DemoServer.handles(URLRequest(url: URL(string: "https://example.com/app/health")!)))
     }
 
+    @Test func theDemoDoesntPretendToMakeABot() async throws {
+        do {
+            _ = try await api().createBot(name: "Travel", job: "Plan trips.")
+            Issue.record("The demo said it made a bot.")
+        } catch let error as APIError {
+            #expect(error.message == DemoNotice.text)
+        }
+    }
+
     @Test func anUnknownReadIsNotFoundAndAnUnknownWriteIsTaken() async throws {
         await #expect(throws: APIError.self) { _ = try await api().macUpdate() }
         do {

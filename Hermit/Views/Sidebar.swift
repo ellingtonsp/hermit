@@ -89,6 +89,7 @@ struct PlacesSidebar: View {
     let dot: (HomePlace) -> Bool
     let settings: () -> Void
     let newBot: () -> Void
+    let newSideChat: () -> Void
     let newProject: () -> Void
     let newGroup: () -> Void
     let more: () -> Void
@@ -105,6 +106,7 @@ struct PlacesSidebar: View {
                 GlassCircleButton(systemName: "ellipsis", label: "Routines, tools, connectors and usage", action: more)
                 Menu {
                     Button("New Bot", systemImage: "sparkles", action: newBot)
+                    Button("New Side Chat", systemImage: "bubble.left.and.bubble.right", action: newSideChat)
                     Button("New Group", systemImage: "person.3", action: newGroup)
                     if places.contains(.projects) { Button("New Project", systemImage: "circle.hexagongrid", action: newProject) }
                 } label: {
