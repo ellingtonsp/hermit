@@ -45,7 +45,7 @@ struct BotEditorView: View {
     private var note: String? {
         if isEditing { return nil }
         return makesBot
-            ? "A bot with its own settings, memory and model. It starts with \(Bot.displayName(for: "default"))'s model and the keys to its tools, but none of its channels."
+            ? "A bot with its own settings, memory and model. It starts with \(Bot.displayName(for: "default"))'s model and the key for it. Any other keys and channels are yours to add on your \(Host.name)."
             : "A separate conversation with a bot you already have. It shares that bot's settings, memory and model."
     }
 

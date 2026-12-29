@@ -22,6 +22,7 @@ Last updated 2026-12-27. Update this when something is confirmed, breaks, or the
 - **Simulator, through a real Hermes gateway in a throwaway home with a stand-in model:** a bot made in the app took about a
   second, showed up with its look, answered as its job says, and had cards switched on, with no restart. A name taken off
   the device before works again, and a taken name or another bot's key is refused.
+- It keeps only the keys its model and voice use (bridge 0.75.50).
 - **Not tested:** a real phone, a device key, the Mac app, and a default bot signed in through `auth.json` rather than a key.
 
 ## Dictation hears soft speech (2026-12-29, unreleased, bridge 0.75.48)
