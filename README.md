@@ -296,6 +296,12 @@ question, and what evidence it needs. An area's own bots fill in its projects' b
 to anything you set or took off wait on Projects for one tap, with every line shown and what it says now. Bots never set which bots
 work in an area, whether they add projects, or whether they prepare work.
 
+**Set up my workspace:** tap it in Get more from Hermit, or ask a bot to. It looks over your bots, connectors, routines,
+areas, projects and Hermit's features, asks up to three questions, then shows one card of suggestions, each with a switch.
+It does only the ones you leave on, tells you where to go for the ones only you can do, and doesn't raise the rest again.
+Bots can't use it to widen what they can reach. `hermes hermit checkup` prints the same report in a terminal and changes
+nothing (`--all` includes what you turned down, `--json` gives all of it).
+
 **Found in your chats:** choose which bots' chats may be read (the offer on Projects, or **Settings → Features → Find
 projects**), and once a day Sonnet, through Hermes, reads the last 45 days of them and their cards for efforts that
 run across chats, whether or not they have a record anywhere. It's off until you choose, and it only suggests: a new
@@ -1337,7 +1343,7 @@ HermitLive/             Live Activity and inbox widget extension
 Shared/                 Code used by the app and extensions
 Config/                 Extension plists and entitlements
 bridge/                 Mac bridge, face renderer, launchd service, installer
-plugin/hermes-cards/    Hermes plugin, its skills (mini-apps, card-designs, area-design, project-design) and tests
+plugin/hermes-cards/    Hermes plugin, its skills (mini-apps, card-designs, area-design, project-design, workspace-setup) and tests
 HermitTests/            Unit tests for the app
 scripts/linux-box.sh    A Linux machine in Docker, to try the bridge and setup as a server would run them
 scripts/fake-oidc-proxy.py  A test OIDC provider and sign-in proxy in front of the server

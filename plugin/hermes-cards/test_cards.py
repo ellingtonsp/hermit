@@ -649,9 +649,10 @@ class CardTests(unittest.TestCase):
                                  ("hermit_status_config", "hermes_cards"),
                                  ("hermit_mini_app", "hermes_cards"), ("hermit_card_kind", "hermes_cards"),
                                  ("hermit_watch", "hermes_cards"), ("hermit_call", "hermes_cards"),
-                             ("hermit_project", "hermes_cards"), ("hermit_device", "hermes_cards"), ("hermit_browser_help", "hermes_cards")])
+                             ("hermit_project", "hermes_cards"), ("hermit_workspace", "hermes_cards"), ("hermit_device", "hermes_cards"), ("hermit_browser_help", "hermes_cards")])
         self.assertEqual(skills, [("mini-apps", True, True), ("card-designs", True, True),
-                                  ("area-design", True, True), ("project-design", True, True)])
+                                  ("area-design", True, True), ("project-design", True, True),
+                                  ("workspace-setup", True, True)])
 
 
 class DueCardTests(unittest.TestCase):
@@ -674,6 +675,97 @@ class SubjectCardTests(unittest.TestCase):
 
     def test_no_subject_adds_nothing(self):
         self.assertNotIn("subject", cards.build_card({"app": "Travel", "title": "Flights"}))
+
+
+class WorkspaceToolTests(unittest.TestCase):
+    """A made-up Hermes home, so nothing on this computer is read."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = pathlib.Path(folder.name)
+        self.checkup = cards._checkup()
+        for patcher in (mock.patch.object(cards, "_bot_home", return_value=self.home),
+                        mock.patch.object(self.checkup, "checkup", lambda everything=False, real=self.checkup.checkup: real(self.home, everything)),
+                        mock.patch.object(self.checkup, "skip", lambda ids, real=self.checkup.skip: real(ids, self.home))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write(self, path, value):
+        path = self.home / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value if isinstance(value, str) else json.dumps(value))
+
+    def look(self, **more):
+        return json.loads(cards.handle_workspace({"action": "look", **more}))
+
+    def ids(self, **more):
+        return [gap["id"] for gap in self.look(**more)["to do"]]
+
+    def test_an_empty_workspace(self):
+        found = self.look()
+        self.assertEqual([bot["bot"] for bot in found["bots"]], ["default"])
+        self.assertEqual(self.ids()[0], "projects-off")
+        self.assertIn("morning-brief", self.ids())
+        self.assertNotIn("job:default", self.ids())
+
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "connectors are read from YAML, which Hermes and CI have")
+    def test_what_is_broken_or_blank_comes_up(self):
+        self.write("profiles/travel/.env", "API_SERVER_KEY=sk-secret-value\n")
+        self.write("profiles/travel/SOUL.md", "You are Hermes Agent, built by Nous Research. Be direct.")
+        self.write("profiles/travel/config.yaml", json.dumps({"mcp_servers": {
+            "notion": {"url": "https://x.example/mcp?token=hidden", "auth": "oauth"},
+            "linear": {"auth": "oauth"}, "old": {"auth": "oauth", "enabled": False}, "local": {"command": "x"}}}))
+        self.write("profiles/travel/mcp-tokens/linear.json", {"access_token": "hidden"})
+        self.write("profiles/travel/cron/jobs.json", {"jobs": [
+            {"name": "Fares", "enabled": True, "last_status": "error", "prompt": "hidden prompt", "last_error": "hidden error"},
+            {"name": "Old", "enabled": False, "last_status": "error"}]})
+        self.write("profiles/tidings/.env", "")
+        self.write("app-bridge/integrations.json", {"subjects": True})
+        self.write("app-bridge/projects.json", {
+            "areas": {"trips": {"name": "Trips", "project_is": "one trip", "stages": ["Booked"], "apps": ["gmail"], "bots": ["travel"]}},
+            "projects": {"a": {"name": "Lisbon", "area": "trips", "outcome": "Home again"}, "b": {"name": "Porto"},
+                         "c": {"name": "Hidden name", "private": True}, "d": {"name": "Gone", "state": "archived"}}})
+        text = json.dumps(self.look())
+        ids = self.ids()
+        self.assertEqual(ids[:2], ["sign-in:travel/notion", "routine:travel/Fares"])
+        self.assertTrue({"job:travel", "area:trips", "projects-area", "projects-outcome"} <= set(ids))
+        self.assertFalse({"area-bots:trips", "sign-in:travel/linear", "sign-in:travel/old", "sign-in:travel/local"} & set(ids))
+        self.assertIn("Porto", text)
+        # No keys, addresses, prompts or errors, and a private project is only counted.
+        for word in ("sk-secret", "hidden", "x.example", "Hidden name", "Gone", "tidings/"):
+            self.assertNotIn(word, text)
+
+    def test_a_no_is_remembered_until_it_is_dealt_with(self):
+        self.assertEqual(json.loads(cards.handle_workspace({"action": "skip", "ids": ["morning-brief", "made-up"]}))["remembered"], 1)
+        self.assertNotIn("morning-brief", self.ids())
+        self.assertIn("morning-brief", self.ids(everything=True))
+        self.write("cron/jobs.json", {"jobs": [{"name": "Morning brief", "enabled": True}]})
+        cards.handle_workspace({"action": "skip", "ids": ["watch-guide"]})
+        self.write("cron/jobs.json", {"jobs": []})
+        self.assertIn("morning-brief", self.ids())
+
+    def test_damaged_files_read_as_blank(self):
+        for name in ("integrations", "projects", "watching", "tidings", "watch-guide"):
+            self.write(f"app-bridge/{name}.json", "{half")
+        self.write("cron/jobs.json", "[1, null]")
+        self.write("config.yaml", "mcp_servers: [")
+        self.assertIn("projects-off", self.ids())
+
+    def test_the_plan_is_one_card_that_asks(self):
+        result = json.loads(cards.handle_workspace({"action": "plan", "items": [
+            {"id": "no-areas", "title": "Set up a Trips area {{input.item2}}", "detail": "Your trips together"},
+            {"title": "A bot for trips"}]}))
+        card = result["card"]
+        self.assertEqual([b["type"] for b in card["blocks"]], ["input", "text", "input"])
+        self.assertTrue(all(b["value"] for b in card["blocks"] if b["type"] == "input"))
+        message = card["actions"][-1]["message"]
+        self.assertIn("- Set up a Trips area input.item2: {{input.item1}}", message)
+        self.assertNotIn("no-areas", message)
+        self.assertIn("- A bot for trips: {{input.item2}}", message)
+        self.assertNotIn("info", card)
+        for items in ([], [{"title": str(n)} for n in range(9)], None):
+            self.assertIn("error", json.loads(cards.handle_workspace({"action": "plan", "items": items})))
 
 
 class ProjectToolTests(unittest.TestCase):

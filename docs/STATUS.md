@@ -15,6 +15,20 @@ Last updated 2026-12-27. Update this when something is confirmed, breaks, or the
   need updating before 1.5 goes to the App Store.
 - First in build 57 (1.5).
 
+## Set up my workspace (2026-12-29, unreleased, bridge 0.75.51)
+
+- A bot can look over the whole workspace, suggest a few things on one card with a switch each, and do the ones left on:
+  the `hermit_workspace` tool, the `workspace-setup` skill, **Set up my workspace** in Get more from Hermit, and
+  `hermes hermit checkup` in a terminal.
+- **Sonnet, on two made-up workspaces, once each:** with a few bots and projects it put a failed routine and a missing sign-in
+  first, waited, did only the yeses and remembered the no. On an empty one it asked its questions before suggesting anything.
+  In both it said plainly what it couldn't do from there.
+- **`hermes hermit checkup`:** run in a throwaway Hermes home from a copy of the published layout, and read-only on a real
+  workspace, where it found a routine that had failed and connectors never signed in.
+- **Simulator (demo):** the button leaves its words in the main bot's box, and the card's switches and buttons show.
+- **Not tested:** a real bot's turn from start to finish, a model other than Sonnet, a real phone, and the Mac app. A first-time setup step
+  waits until this has been tried for real.
+
 ## New Bot makes a full bot (2026-12-29, unreleased, bridge 0.75.49)
 
 - **New Bot** makes a Hermes profile with its own settings, memory, model and key. **New Side Chat** is what it used to
