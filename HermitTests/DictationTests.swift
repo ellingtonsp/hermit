@@ -178,6 +178,20 @@ private actor FakeTranscriber: StretchTranscriber {
         #expect(place.revise("Book a table!", in: draft) == nil)
     }
 
+    @Test func goingOnWhileTidyingKeepsBothAsOnePiece() {
+        var first = DictationDraft(base: "Hi")
+        let draft = first.apply("book a table", to: "Hi")
+        guard var next = first.continued(in: draft) else { Issue.record("not continued"); return }
+        // Nothing more was said: the words carried over are still there to tidy.
+        #expect(next.dictated == "book a table")
+        let more = next.apply(next.whole("for two"), to: draft)
+        #expect(more == "Hi book a table for two")
+        #expect(next.revise("Book a table for two.", in: more) == "Hi Book a table for two.")
+        // Typed after, so the new words start afresh.
+        #expect(first.continued(in: draft + " please") == nil)
+        #expect(DictationDraft(base: "Hi").continued(in: "Hi") == nil)
+    }
+
     @Test func barsShowSoftSpeechAndKeepTheRoomLow() {
         #expect(DictationController.bar(for: 0) == 0)
         #expect(DictationController.bar(for: 0.005) < 0.2)
@@ -259,6 +273,30 @@ private actor FakeTranscriber: StretchTranscriber {
         #expect((last?.1.count ?? 0) >= Int(1.6 * 16_000))
     }
 
+    /// Most of a sentence is far below its loudest moment. Soft words before and after the loud part aren't quiet,
+    /// and used to be trimmed as if they were.
+    @Test(.timeLimit(.minutes(1))) func softWordsAroundLouderOnesAreKept() async throws {
+        let soft = try recording([(0.5, false), (1.5, true)], peak: 95, room: 12)
+        let loud = try recording([(0.8, true)], peak: 400, room: 12)
+        let tail = try recording([(1.2, true), (1.0, false)], peak: 95, room: 12)
+        let whole = FileManager.default.temporaryDirectory.appending(path: "hermit-dictation-\(UUID().uuidString).wav")
+        defer { for file in [soft, loud, tail, whole] { try? FileManager.default.removeItem(at: file) } }
+        var samples: [Int16] = []
+        for file in [soft, loud, tail] {
+            samples += try Data(contentsOf: file).dropFirst(44).withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+        }
+        try UtteranceDetector.wav(samples).write(to: whole)
+        let listener = CallListener(detector: StretchDictation.detector(), keepsListening: true, keepsWholeSession: true)
+        let got = Got()
+        listener.onStretch = { _, range in got.add(range) }
+        listener.resume()
+        try listener.play(whole)
+        try await Task.sleep(for: .seconds(5.6))
+        if let last = listener.finishStretch() { got.add(last.1) }
+        #expect((got.ranges.first?.lowerBound ?? .max) <= Int(0.5 * 16_000))
+        #expect((got.ranges.last?.upperBound ?? 0) >= Int(4.0 * 16_000))
+    }
+
     @Test func aSilentRecordingStillGivesNothing() throws {
         let listener = CallListener(detector: StretchDictation.detector(), keepsListening: true, keepsWholeSession: true)
         listener.resume()
@@ -304,6 +342,30 @@ private actor FakeTranscriber: StretchTranscriber {
         for _ in 0..<8 { _ = detector.feed(level: 0.06, seconds: 0.02) }
         let bump = detector.finish()
         #expect(!bump)
+    }
+
+    @Test func aRoomWithAHumStillHasPauses() {
+        // A hum well over the lowest bar, with speech over it, then only the hum.
+        var detector = StretchDictation.detector()
+        var outcomes: [UtteranceDetector.Outcome] = []
+        for _ in 0..<40 { outcomes.append(detector.feed(level: 0.003, seconds: 0.1)) }
+        for _ in 0..<20 { outcomes.append(detector.feed(level: 0.012, seconds: 0.1)) }
+        #expect(detector.inSpeech)
+        for _ in 0..<10 { outcomes.append(detector.feed(level: 0.003, seconds: 0.1)) }
+        #expect(!detector.inSpeech)
+        #expect(outcomes.contains(.ended))
+        #expect(detector.noiseFloor > 0.0025)
+    }
+
+    @Test func softSpeechStartsAStretchFromTheFirstWord() {
+        var detector = StretchDictation.detector()
+        #expect(detector.feed(level: 0.0025, seconds: 0.1) == .none)
+        #expect(detector.feed(level: 0.0025, seconds: 0.1) == .started)
+    }
+
+    @Test func looksSpreadOutAsASentenceGrows() {
+        #expect(StretchDictation.liveStep(at: 16_000 * 2) == StretchDictation.liveStep)
+        #expect(StretchDictation.liveStep(at: 16_000 * 20) == 16_000 * 2)
     }
 
     @Test func aStretchIsCutBeforeWhispersWindow() {

@@ -907,10 +907,13 @@ struct HermesAPI: Sendable {
     }
 
     /// One stretch of dictation, as 16 kHz mono WAV, written out by Hermes's speech-to-text on the Mac.
-    func dictate(audio: Data) async throws -> String {
+    /// `stillTalking` is a look at a sentence not finished yet: it isn't waited on for long, and in Low Data Mode
+    /// it isn't sent at all.
+    func dictate(audio: Data, stillTalking: Bool = false) async throws -> String {
         var request = try bridgeRequest("/dictation")
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = stillTalking ? 5 : 30
+        request.allowsConstrainedNetworkAccess = !stillTalking
         request.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
         request.httpBody = audio
         return try JSONDecoder().decode(DictationResult.self, from: await send(request)).text
@@ -925,6 +928,17 @@ struct HermesAPI: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["text": text])
         return try JSONDecoder().decode(DictationResult.self, from: await send(request)).text
+    }
+
+    /// Has the Mac load the model that tidies, while the person is still talking: after a quarter of an hour unused
+    /// it takes about five seconds to load. A Mac with an older Hermit answers with no text and does nothing.
+    func wakeTidy() async throws {
+        var request = try bridgeRequest("/dictation/tidy")
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["text": "", "wake": true])
+        _ = try await send(request)
     }
 
     /// Whether the Mac can write out dictation. `check` also wakes its hearing, so the first words don't wait.

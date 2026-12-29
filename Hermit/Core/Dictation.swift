@@ -49,6 +49,8 @@ protocol StretchTranscriber: Sendable {
     /// Gets ready while the person starts talking, such as loading a model or waking the Mac's hearing.
     func prepare() async
     func transcribe(_ wav: Data) async throws -> String
+    /// The same for a stretch still being said, which is only for show: it may give up sooner, and nothing is lost.
+    func glance(_ wav: Data) async throws -> String
     /// The longest sound it hears in one go, in seconds, for writing several stretches out again together.
     var window: Double { get }
     /// Quick enough, and near enough, to write out the stretch being said about once a second.
@@ -58,6 +60,7 @@ protocol StretchTranscriber: Sendable {
 extension StretchTranscriber {
     var window: Double { 28 }
     var writesAsYouSpeak: Bool { false }
+    func glance(_ wav: Data) async throws -> String { try await transcribe(wav) }
 }
 
 /// A reason dictation stopped, written for the person.
@@ -130,7 +133,9 @@ final class StretchDictation {
     /// Words as you speak, for the engines that can: the stretch in progress is written out about once a second.
     static let liveKey = "dictationLive"
     /// The least sound worth writing out, and the least new sound before doing it again, in samples.
-    static let liveLeast = 16_000 * 12 / 10, liveStep = 16_000 * 8 / 10
+    nonisolated static let liveLeast = 16_000 * 12 / 10, liveStep = 16_000 * 8 / 10
+    /// Each look hears the whole stretch again, so looks spread out as it grows.
+    nonisolated static func liveStep(at length: Int) -> Int { max(liveStep, length / 10) }
 
     var isBusy: Bool { isListening || pending > 0 }
     /// How loud the microphone is, 0 to about 0.3, for the waveform.
@@ -144,10 +149,13 @@ final class StretchDictation {
         // Short answers such as "yes" are words in dictation. The quiet before and after is kept around them.
         detector.minSpeech = 0.2
         // Dictating is quieter than a call: the phone is further away and people speak softly. Measured on an
-        // iPhone in a quiet room, the room was 0.0003 to 0.002 and soft speech peaked at 0.006 to 0.012, under
-        // a call's bar of 0.008, so nothing was ever written out. The room's own level still raises the bar.
-        detector.startFloor = 0.004
-        detector.stayFloor = 0.003
+        // iPhone in a quiet room, the room was 0.0003 to 0.002 and soft speech peaked at 0.006 to 0.012. Peaks
+        // aren't words, though: most of a sentence is far below its loudest moment, and a bar at 0.004 threw away
+        // a fifth to a half of the words. So the bar sits just over a quiet room, and a louder room raises it.
+        detector.startFloor = 0.0016
+        detector.stayFloor = 0.0011
+        detector.noiseFloor = 0.0005
+        detector.learnsFromDips = true
         return detector
     }
 
@@ -330,7 +338,7 @@ final class StretchDictation {
                 // Nothing new since the last look, unless the speaker has since stopped and the last word is whole.
                 if let last, last.start == now.range.lowerBound {
                     let more = now.range.upperBound - last.end
-                    guard more >= Self.liveStep || (now.settled && !last.settled && more > 0) else { continue }
+                    guard more >= Self.liveStep(at: now.range.count) || (now.settled && !last.settled && more > 0) else { continue }
                 }
                 last = (now.range.lowerBound, now.range.upperBound, now.settled)
                 await self.look(now.wav, range: now.range, settled: now.settled, session: session)
@@ -343,7 +351,7 @@ final class StretchDictation {
     func look(_ wav: Data, range: Range<Int>, settled: Bool, session: Int) async {
         guard session == generation, let transcriber else { return }
         let asked = Date.now
-        guard let text = try? await transcriber.transcribe(wav) else { return }
+        guard let text = try? await transcriber.glance(wav) else { return }
         let took = Date.now.timeIntervalSince(asked)
         live.passes += 1
         live.busy += took
@@ -456,6 +464,10 @@ struct MacTranscriber: StretchTranscriber {
     let api: HermesAPI
     /// The Mac takes up to a minute at a time.
     var window: Double { 55 }
+    /// A look takes the Mac well under a tenth of the time between two of them.
+    var writesAsYouSpeak: Bool { true }
+
+    func glance(_ wav: Data) async throws -> String { try await api.dictate(audio: wav, stillTalking: true) }
 
     func prepare() async {
         _ = try? await api.dictationStatus(check: true)

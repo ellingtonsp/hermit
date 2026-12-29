@@ -52,7 +52,13 @@ struct UtteranceDetector {
     /// Off while the call's own voice plays, so what's left of it in the microphone isn't learned as the room.
     var learnsRoom = true
     private(set) var inSpeech = false
-    private(set) var noiseFloor = 0.004
+    /// The room, as far as it's known. Where it starts matters: it begins too high for a phone held at arm's
+    /// length, so dictation starts it low and lets a louder room show itself.
+    var noiseFloor = 0.004
+    /// Learns a louder room from the quietest moment of the last three seconds, in speech or out of it. Without
+    /// it, a bar low enough for soft speech never hears a pause in a room with a hum.
+    var learnsFromDips = false
+    private var recent: [(level: Double, seconds: Double)] = []
     private var loud = 0.0, quiet = 0.0, spoken = 0.0, length = 0.0
 
     /// How loud counts as speech starting. An iPhone's microphone is quiet when dictating: measured in a room,
@@ -67,6 +73,7 @@ struct UtteranceDetector {
     /// `needsText` is for a device transcriber: words must have arrived, and stopped changing, before it ends.
     mutating func feed(level: Double, seconds: Double, needsText: Bool = false, hasText: Bool = true,
                        secondsSinceText: Double = .infinity) -> Outcome {
+        if learnsFromDips { learnFromDips(level: level, seconds: seconds) }
         let isLoud = level > (inSpeech ? stayThreshold : threshold)
         if !isLoud && !inSpeech && learnsRoom {
             // The room's own hum. It follows quiet down within a second and rises over half a minute, so a soft
@@ -97,6 +104,17 @@ struct UtteranceDetector {
             return enough ? .ended : .dropped
         }
         return .none
+    }
+
+    private mutating func learnFromDips(level: Double, seconds: Double) {
+        recent.append((level, seconds))
+        var held = recent.reduce(0) { $0 + $1.seconds }
+        guard held >= 3 else { return }
+        while let first = recent.first, held - first.seconds >= 3 {
+            held -= first.seconds
+            recent.removeFirst()
+        }
+        noiseFloor = min(0.05, max(noiseFloor, recent.map(\.level).min() ?? 0))
     }
 
     /// Ends whatever was being heard, as when dictation stops mid-sentence. True when it was enough to be words.
@@ -185,6 +203,13 @@ final class CallListener: @unchecked Sendable {
     /// Something since `cut` belongs in the next stretch, such as the rest of one that was cut for length.
     private var carried = false
     private var lastLoud = 0
+    /// Seconds since `cut` that were louder than the room without setting the pause finder off: a trailing word,
+    /// or one said softly. Sound like that is never trimmed as quiet; it goes with the next stretch, or alone at Stop.
+    private var faint = 0.0
+    /// This much of it at Stop is worth writing out by itself.
+    private static let faintWords = 0.2
+    /// The most a stretch carries from before its speech, so with `maxLength` it still fits one hearing.
+    private static let faintSamples = 16_000 * 4
     /// The loudest moment of the whole session, and whether any stretch was handed over, so Stop can tell
     /// a recording with nothing in it from speech too soft to set the pause finder off.
     private var sessionPeak = 0.0
@@ -239,7 +264,7 @@ final class CallListener: @unchecked Sendable {
         #endif
         stopEngine()
         let last: (Data, Range<Int>)? = lock.withLock {
-            let spoke = detector.finish() || carried
+            let spoke = detector.finish() || carried || faint >= Self.faintWords
             let end = allStart + all.count
             guard keepsWholeSession else { return nil }
             // Nothing set the pause finder off, but the microphone heard something: speech too soft for it.
@@ -255,6 +280,7 @@ final class CallListener: @unchecked Sendable {
             let range = cut..<end
             cut = end
             carried = false
+            faint = 0
             return (UtteranceDetector.wav(Array(all[(range.lowerBound - allStart)...])), range)
         }
         pause()
@@ -299,12 +325,17 @@ final class CallListener: @unchecked Sendable {
             let range = cut..<upTo
             cut = upTo
             carried = forced
+            faint = 0
             handedOver = true
             VoiceLog.note("listener: stretch \(Self.short(Double(range.count) / 16_000)) s\(forced ? ", cut for length at a quiet point" : "")")
             return (UtteranceDetector.wav(Array(all[(range.lowerBound - allStart)..<(range.upperBound - allStart)])), range)
         default:
-            // Quiet before anyone speaks is trimmed to a moment, so a stretch never carries a long silence.
-            if !detector.inSpeech, !carried { cut = max(cut, end - Self.prerollSamples) }
+            // Quiet before anyone speaks is trimmed to a moment, so a stretch never carries a long silence. Only
+            // quiet, though: anything louder than the room may be a word, and is kept for a few seconds more.
+            if !detector.inSpeech {
+                if outcome == .dropped || level > detector.stayThreshold { faint += Double(chunk.count) / 16_000 }
+                if !carried { cut = max(cut, end - (faint > 0 ? Self.faintSamples : Self.prerollSamples)) }
+            }
             return nil
         }
     }

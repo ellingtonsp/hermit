@@ -933,8 +933,14 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   dropped as a cough, and anything shorter still lies inside the span a second pass reads.
 - **Dictation hears softer speech than a call.** The owner's first try on the phone wrote out nothing: the room
   was 0.0003 to 0.002 and their speech peaked at 0.006 to 0.012, so a call's bar of 0.008, held 0.12 s, was
-  never crossed. Dictation's detector starts at 0.004 and stays in speech down to 0.003 (both still raised by
-  the room's own level). And as a net, Stop with nothing handed over yet but a session peak of 0.004 or more
+  never crossed. Lowering it to 0.004 wrote something out, and still lost words: peaks aren't sentences, and most of
+  a sentence is far below its loudest moment. Played at the levels the phone logged, generated speech lost a fifth
+  to a half of its words to the pause finder, while the same model given the whole recording got them. So
+  dictation's detector now starts at 0.0016, stays down to 0.0011 and begins with the room at 0.0005 (it began at
+  0.004, which put the first bar at 0.01). A louder room raises it: `learnsFromDips` takes the quietest moment of the
+  last three seconds as the room, in speech too, or a hum over the bar would never sound like a pause. And
+  whatever the bar, sound over the room's level is never trimmed as quiet (`faint` in `CallListener`): it goes with the
+  next stretch, up to 4 s of it, or alone at Stop. And as a net, Stop with nothing handed over yet but a session peak of 0.004 or more
   sends the last 25 s as one stretch, since the trimming of quiet had thrown that sound away.
 - **Second pass, only once listening is over.** The stretches are read again as longer pieces of sound, grouped to
   fit the transcriber's `window` (28 s for Whisper, 55 s for the Mac), by `Reread`, right before the tidy and in the
@@ -946,7 +952,8 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   makes up sentences. `DictationDraft.revise` refuses once anything was typed mid-dictation, so a typed edit
   is never undone; that dictation keeps its first version.
 - **Dictate stays beside Send** once the box has words, so a typed message can go on by voice; dictated words go
-  after what's there. It also starts while the last dictation is being tidied, which then keeps its untidied words.
+  after what's there. It also starts while the last dictation is being tidied, and goes on from it: the draft carries
+  the words over (`DictationDraft.continued`) and both are tidied together, unless something was typed between.
 - **Apple's engine** (`VoiceSession`) had four ways to lose words, all fixed: Stop called
   `cancelAndFinishNow()`, which drops what the analyzer hadn't finalized (now
   `finalizeAndFinishThroughEndOfInput()`, four seconds at most); nothing restarted the engine after a route
@@ -962,7 +969,10 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   spoken self-corrections, number formats and obvious mishearings. It reads the reply itself rather than
   through `front_answer`, which strips characters to make text speakable. Both the bridge and the app run
   the same faithfulness test. With the local Qwen 4B it took 3.0 s cold and 0.6 to 0.7 s warm for two
-  sentences. The app skips it under four words.
+  sentences. The app skips it under four words. oMLX lets an idle model go after 15 minutes, and then a tidy took 4 to 9 s,
+  so starting dictation wakes it (`wakeTidy`, `{"wake": true}`; `wake_tidy` asks only a local model, at most once a
+  minute). An older bridge sees empty text and does nothing. `TIDY_EXAMPLES` are given as earlier turns: told to join
+  sentences cut at a pause, the 4B model mostly didn't, and shown one it did.
 - **Send doesn't wait on the tidy.** On a phone it took 1.6 to 4.5 s, all of it with a spinner where Send
   was. Now `DictationController.send(then:)` waits only for the words to be written out (and Apple's
   read-over), then hands the composer a `TidyLater`: the tidy request already under way, the dictation's
@@ -994,14 +1004,16 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   once, and past six lines the offset is set by hand: `scrollRangeToVisible` did nothing there and the
   flow ran on out of sight. Typing settles everything at once, so typing attributes never pick up the
   clear color.
-- **Words as you speak** (Whisper only, `StretchTranscriber.writesAsYouSpeak`, setting `dictationLive`).
+- **Words as you speak** (the Mac and Whisper, `StretchTranscriber.writesAsYouSpeak`, setting `dictationLive`).
   `CallListener.stretchSoFar()` hands over the stretch in progress without ending it, and
   `StretchDictation.watchLive` has it written out once it holds 1.2 s, then again each 0.8 s of new sound,
   one look at a time, never while a finished stretch waits. The result is `saying`, shown after the
   pieces; the finished stretch replaces it. A look's last word is held back while the speaker is still
   loud, since a word cut short is misheard, and shown once 0.3 s were quiet. A look that comes back after
-  its stretch finished is dropped (`finishedUpTo`). The Mac engine doesn't do it: a request a second over
-  the network to someone's computer. `HERMES_DICTATION_LIVE=1` (debug) turns it on for any engine. The
+  its stretch finished is dropped (`finishedUpTo`). Each look hears the stretch from its start, so looks spread out
+  as it grows (`liveStep(at:)`). The Mac's go through `glance`, which gives up after 5 s and isn't sent in Low Data
+  Mode; a failed look is ignored, and only a finished stretch can stop dictation. It costs data: 16 kHz sound is
+  32 KB a second, and eight seconds said in one breath send about five times that. `HERMES_DICTATION_LIVE=1` (debug) turns it on for any engine. The
   voice log has each look's time and a total at Stop.
 - A chat can be left while iOS is still asking about the microphone. Both dictation paths note their generation
   before the wait and stop if it changed, or the microphone came on for a chat no longer on screen.

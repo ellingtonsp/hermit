@@ -93,7 +93,7 @@ struct DictationSettingsView: View {
                            locked: library.installed.isEmpty)
                 }
                 SettingsCard {
-                    ToggleRow(title: "Words as you speak", subtitle: "With Whisper, what you're saying is written out about once a second, not only when you pause. Uses more battery on long dictations.", isOn: $live)
+                    ToggleRow(title: "Words as you speak", subtitle: "What you're saying is written out about once a second, not only when you pause. Whisper uses more battery for it. Your \(Host.name) uses more data, and waits for a pause in Low Data Mode.", isOn: $live)
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Whisper models").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
@@ -105,7 +105,7 @@ struct DictationSettingsView: View {
                         }
                     }
                 }
-                Text("Your \(Host.name) writes out what you say each time you pause, so words land a moment after you stop. Whisper does too, and with Words as you speak on it also writes out the sentence you're in the middle of, so its last word or two can change. Nothing is read over while you're talking. Once you stop or send, the whole thing is, and Tidy dictation, under Voice in Settings, has the model calls use on your \(Host.name) fix punctuation and the corrections you said out loud. Typing while you dictate still works. Nothing downloads until you tap Download, models aren't included in iCloud backups, and they stay on this \(Device.name) until you delete them.")
+                Text("Your \(Host.name) and Whisper write out what you say each time you pause. With Words as you speak on, they also write out the sentence you're in the middle of, so its last word or two can change. Nothing is read over while you're talking. Once you stop or send, the whole thing is, and Tidy dictation, under Voice in Settings, has the model calls use on your \(Host.name) fix punctuation and the corrections you said out loud. Typing while you dictate still works. Nothing downloads until you tap Download, models aren't included in iCloud backups, and they stay on this \(Device.name) until you delete them.")
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Theme.secondary)
             }

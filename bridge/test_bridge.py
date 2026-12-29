@@ -8449,6 +8449,28 @@ class DictationTests(unittest.TestCase):
             with self.assertRaises(bridge.VoiceError):
                 bridge.tidy_dictation(said)
 
+    def test_the_tidys_model_is_woken_only_when_its_local_and_not_again_at_once(self):
+        asked = []
+
+        def post(job):
+            asked.append(json.loads(job.data))
+            return {"choices": [{"message": {"content": "H"}}]}
+        local = [{"id": "omlx/m", "local": True}]
+        with mock.patch.object(bridge, "front_providers", return_value={"omlx": {"name": "omlx", "base_url": "http://127.0.0.1:9"}}), \
+                mock.patch.object(bridge, "tidy_woken", 0.0):
+            with mock.patch.object(bridge, "front_models", return_value=[{"id": "omlx/m", "local": False}]):
+                self.assertFalse(bridge.wake_tidy(post=post))
+            with mock.patch.object(bridge, "front_models", return_value=local):
+                bridge.write_json(bridge.INTEGRATIONS, {"dictationTidy": False})
+                self.assertFalse(bridge.wake_tidy(post=post))
+                bridge.write_json(bridge.INTEGRATIONS, {})
+                self.assertEqual(asked, [])
+                self.assertTrue(bridge.wake_tidy(post=post))
+                self.assertFalse(bridge.wake_tidy(post=post))
+        self.assertEqual([job["max_tokens"] for job in asked], [1])
+        # What it's shown is what a real tidy starts with, so that part is already read.
+        self.assertEqual(asked[0]["messages"][:-1], bridge.tidy_messages("anything")[:-1])
+
     def test_a_faithful_tidy_is_mostly_the_same_words(self):
         self.assertTrue(bridge.tidy_is_faithful("Call Sam at 3.", "call sam at 3"))
         self.assertFalse(bridge.tidy_is_faithful("Nothing like it at all, really.", "call sam at three about the lease"))

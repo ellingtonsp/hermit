@@ -295,6 +295,12 @@ enum WhatsNew {
             Item(symbol: "bubble.left.and.exclamationmark.bubble.right", tint: .orange, title: "Send feedback from Hermit",
                  text: "Send a problem, an idea or a question from Settings, with no email needed. After a crash, Hermit offers to send the report."),
         ]),
+        Release(build: 58, items: [
+            Item(symbol: "waveform.badge.mic", tint: .red, title: "Dictation hears soft speech",
+                 text: "Quiet words and trailing ends of sentences are kept. When your computer does the listening, words now show as you speak."),
+            Item(symbol: "text.badge.checkmark", tint: .teal, title: "Quicker, better tidying",
+                 text: "Sentences split by a pause are joined again, and the first tidy of the day waits less. Needs the latest Hermit on your computer."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

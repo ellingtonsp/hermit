@@ -664,8 +664,9 @@ The mic in the composer can use one of three engines, picked in Settings under C
 While you dictate, with any engine, a small bar above the composer shows a waveform that follows your voice
 and how long it's been listening. It says when the microphone hears nothing at all, and where the sound went
 if it moves to AirPods. The words flow into the box a letter at a time, dimmed until dictation is done
-with them. Whisper writes out the sentence you're in the middle of about once a second (Words as you speak, in
-the Dictation settings). With the Mac or Whisper, the finished words land a moment after each pause.
+with them. The Mac and Whisper write out the sentence you're in the middle of about once a second (Words as you
+speak, in the Dictation settings; the Mac waits for a pause in Low Data Mode). The finished words land a moment
+after each pause.
 Nothing is read over until you stop or send, so a pause never holds up what you say next.
 Send is there while you dictate: it finishes the words first, then sends. It never waits on the reading over or the tidy: with
 the Mac or Whisper, the message shows straight away, as said, and goes to the bot tidied a moment later (the bubble changes to match),

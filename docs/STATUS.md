@@ -15,6 +15,21 @@ Last updated 2026-12-27. Update this when something is confirmed, breaks, or the
   need updating before 1.5 goes to the App Store.
 - First in build 57 (1.5).
 
+## Dictation hears soft speech (2026-12-29, unreleased, bridge 0.75.48)
+
+- Words went missing because the pause finder took soft speech for quiet and threw it away. Its bar is far lower, it
+  learns a louder room as it goes, and sound over the room's level is never trimmed.
+- The Mac writes words out as you speak, like Whisper. Starting dictation loads the tidy's model, sentences cut at a pause
+  are joined, and going on while the last dictation is tidied keeps both tidied.
+- **Measured on a Mac with generated speech** at the levels an iPhone logged, through Parakeet: word errors went from
+  47% to 5% at the softest and 19% to 4% a little louder, in a quiet room, and from 59% to 9% over a loud hum.
+- **Tidy, 38 made-up dictations on the local 4B model:** 29 right before, 37 after. 26 of them were used while writing it.
+- **iPhone simulator, this branch's bridge, soft generated speech:** 22 s with five pauses came out word for word. Words
+  showed as they were said, each look took about 0.2 s, and the sentences a pause had split were joined after Stop.
+- **Unit tests:** soft words around louder ones are kept, a room with a hum still has pauses, a dictation gone on with
+  keeps both as one piece, and the tidy's model is woken only when it's local.
+- **Not tested:** a real voice on a real phone, a noisy place, Whisper with the lower bar, and data used on cellular.
+
 ## Suggested messages (2026-12-28, bridge 0.75.47)
 
 - After a reply, the empty box may offer the next message, written by the chat's own model. A main switch and "Written by"
