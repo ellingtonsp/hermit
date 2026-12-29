@@ -10,8 +10,10 @@ Last updated 2026-12-27. Update this when something is confirmed, breaks, or the
   refused send and its email offer, the address check, and the offer after a crash.
 - **Not tested:** a real crash end to end, a screenshot picked by hand, the Mac app's screen (it builds), a real phone,
   and TestFlight's own feedback, since there has been none to copy.
-- **Not live until** the relay is deployed. The privacy page and the App Store's privacy answers need to say that reports
-  are collected before a build with this ships.
+- **Live since 2026-12-28:** the relay's `/api/feedback`, checked with one marked report that reached Linear once though sent
+  twice, and the privacy page's paragraph on reports. The App Store's privacy answers still say nothing is collected, so they
+  need updating before 1.5 goes to the App Store.
+- First in build 57 (1.5).
 
 ## Suggested messages (2026-12-28, bridge 0.75.47)
 
