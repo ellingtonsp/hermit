@@ -5816,7 +5816,8 @@ class CreateBotTests(unittest.TestCase):
         self.calls.append((method, params))
         home = self.root / "profiles" / params["name"]
         home.mkdir()
-        (home / ".env").write_text("MODEL_API_KEY=m\n")
+        (home / ".env").write_text("# keys\nMODEL_API_KEY=m\nLINEAR_API_KEY=l\nexport OP_SERVICE_ACCOUNT_TOKEN='o'\n")
+        (home / "config.yaml").write_text("model:\n  provider: custom:lab\nproviders:\n  lab: {api_key: '${MODEL_API_KEY}'}\n")
         return {"ok": True, "name": params["name"]}
 
     def make(self, title, job="", rpc=None):
@@ -5832,10 +5833,23 @@ class CreateBotTests(unittest.TestCase):
                                   "description": "Plan trips.", "soul": "You are Travel Planner.\n\nPlan trips.\n"})
         home = self.root / "profiles/travel-planner"
         self.assertEqual(len(bridge.api_key(home)), 64)
-        self.assertIn("MODEL_API_KEY=m", (home / ".env").read_text())
+        env = (home / ".env").read_text().splitlines()
+        self.assertEqual([line.split("=")[0] for line in env], ["MODEL_API_KEY", "API_SERVER_KEY"])
         self.assertEqual((home / ".env").stat().st_mode & 0o777, 0o600)
         self.assertEqual(bridge.bot_info("travel-planner", home)["title"], "Travel Planner")
         self.assertEqual(self.readied, ["travel-planner"])
+
+    def test_a_bot_keeps_only_what_its_model_and_voice_use(self):
+        def left(names, provider="anthropic"):
+            home = self.root / "profiles/sales"
+            (home / ".env").write_text("ANTHROPIC_API_KEY=a\nELEVENLABS_API_KEY=e\nLINEAR_API_KEY=l\nMY_ANTHROPIC=x\n")
+            (home / "config.yaml").write_text(f"model:\n  provider: {provider}\ntts:\n  key: ${{ELEVENLABS_API_KEY}}\n")
+            out = bridge.keep_model_keys(home, key_names=names)
+            self.assertEqual((home / ".env").stat().st_mode & 0o777, 0o600)
+            return out
+        self.assertEqual(left(lambda provider: {"ANTHROPIC_API_KEY"}), ["LINEAR_API_KEY", "MY_ANTHROPIC"])
+        # When Hermes can't say, the provider's own name decides, and nothing else gets in.
+        self.assertEqual(left(mock.Mock(side_effect=ImportError)), ["LINEAR_API_KEY", "MY_ANTHROPIC"])
 
     def test_a_bot_being_made_is_not_named_as_needing_setup(self):
         seen = []

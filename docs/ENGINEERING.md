@@ -1928,6 +1928,9 @@ leaves routine runs out on purpose.
 - `POST /bots` makes a bot through Hermes's `profiles.create`, which leaves out every channel's settings, the app's
   `API_SERVER_KEY` among them, so the bridge adds a new one. Hermes lists the profile before it has that key, so
   `making` keeps it from being named as needing setup meanwhile.
+- Hermes copies the rest of the default bot's `.env`, which can hold a password manager's token or a publishing key.
+  `keep_model_keys` leaves only what the model's provider reads and what the new bot's `config.yaml` names. That's about
+  what a bot is handed, not a wall: a bot with a terminal runs as you and can read other files.
 - The share sheet uses one `Idempotency-Key` for as long as it's open, and keeps the paths of files it has
   already uploaded, so sending again after a lost answer is the same request and Hermes answers with the
   first run. The same key with different words is refused, and the sheet says the bot already has it.

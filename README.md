@@ -1411,8 +1411,8 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
 - **Approvals with the bridge off:** Hermes can only deliver a prompt to a watched turn, so turns started
   from the phone need the bridge running.
 - **Created bots:** **New Bot** makes a Hermes profile with its own settings, memory and model. It starts
-  with a copy of the default bot's model and the keys in its `.env`, minus every messaging channel's, so
-  remove any key it shouldn't have. **New Side Chat** is a separate conversation with an existing bot.
+  with the default bot's model, and only the keys that model and its voice use. Add any other on the computer,
+  with `hermes -p <bot> config set LINEAR_API_KEY <key>`. **New Side Chat** is a separate conversation with an existing bot.
 - **Foreign sessions:** the API can't continue chats owned by Telegram or Desktop, other than Bot Chat.
   They're readable in All Conversations.
 - **Group chats:** text only, and updates arrive by polling rather than streaming.
