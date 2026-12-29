@@ -26,7 +26,18 @@ struct RoutinesView: View {
                 if loading { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
                 if let errorText { Text(errorText).font(.system(size: scaled(13))).foregroundStyle(Theme.danger) }
                 if !loading && groups.allSatisfy(\.jobs.isEmpty) {
-                    Text("No routines yet").foregroundStyle(Theme.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+                    VStack(spacing: 10) {
+                        Image(systemName: "clock.arrow.circlepath").font(.system(size: scaled(30))).foregroundStyle(Theme.tertiary)
+                            .accessibilityHidden(true)
+                        Text("No routines yet").foregroundStyle(Theme.secondary)
+                        Text("Something a bot does on a schedule, such as a summary of your day each morning.")
+                            .font(.system(size: scaled(14))).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
+                        if let first = store.pairedProfiles.first {
+                            Button("New Routine") { editing = draft(first, nil) }.buttonStyle(.prominent).padding(.top, 6)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
                 }
                 ForEach(groups, id: \.profile) { group in
                     if !group.jobs.isEmpty {

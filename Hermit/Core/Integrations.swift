@@ -24,6 +24,12 @@ enum Integrations {
     static let cardActions = "integration.cardActions"
     /// The bots' shared browser in the Mac's sandbox, kept running by the bridge. Off until turned on.
     static let botBrowser = "integration.botBrowser"
+    /// The computer's own screen, watched and used from the app. Off until turned on, and enforced on the
+    /// computer, which also needs its own permission for it.
+    static let macScreen = "integration.macScreen"
+    /// Sign-ins in the bot browser filled from the password manager Hermes uses, picked here by name. On by
+    /// default; the computer refuses them while it's off.
+    static let browserLogins = "integration.browserLogins"
     /// Calls heard and spoken on the Mac, with Hermes's own voice and a model there. On by default, and the
     /// Mac refuses them while it's off.
     static let macCalls = "integration.macCalls"
@@ -41,6 +47,15 @@ enum Integrations {
     /// In an area that asks for it, bots prepare what's open on your side (drafts, CRM changes, invites) for
     /// you to approve. On by default; each area also has to turn it on. The Mac checks it before asking a bot.
     static let prepareWork = "integration.prepareWork"
+    /// Projects in Focus and Active are read again each morning, and by day after something new comes in, so
+    /// their pages are ready before they're opened. On by default; the Mac checks it before each one.
+    static let pageRefresh = "integration.pageRefresh"
+    /// Each project's page leads with one thing to do next, and other ways to go, done with a tap. On by default;
+    /// the Mac proposes nothing while it's off.
+    static let nextStep = "integration.nextStep"
+    /// After a reply, the empty box suggests what you might send next. On by default, with a switch for each bot
+    /// too; the Mac writes none while it's off.
+    static let nextMessage = "integration.nextMessage"
 
     /// Bots are asked to show numbers, lists and finished work as cards with buttons for next steps, not only
     /// drafts and questions. On by default; the plugin on the Mac leaves the request out while it's off.
@@ -50,6 +65,24 @@ enum Integrations {
         UserDefaults.standard.object(forKey: key) as? Bool ?? value
     }
 
+    /// The Mac's switches that share a saved setting here: the Mac's name, the setting, and how it starts.
+    private static let shared: [(name: String, key: String, standard: Bool)] = [
+        ("messagesRead", messagesRead, false), ("notes", notes, false), ("terminal", terminal, false),
+        ("cardActions", cardActions, false), ("macCalls", macCalls, true),
+        ("macDictation", macDictation, true), ("dictationTidy", dictationTidy, true),
+        ("botBrowser", botBrowser, false), ("macScreen", macScreen, false), ("browserLogins", browserLogins, true),
+        ("subjects", subjects, false),
+        ("cardHelpers", cardHelpers, true), ("prepareWork", prepareWork, true),
+        ("infoCards", infoCards, true), ("pageRefresh", pageRefresh, true),
+        ("nextStep", nextStep, true), ("nextMessage", nextMessage, true),
+    ]
+
+    /// Puts a switch back to off, after the Mac refused to turn it on.
+    static func turnOff(_ name: String) {
+        if name == "recaps" { UserDefaults.standard.set(0, forKey: Recap.afterKey) }
+        if let key = shared.first(where: { $0.name == name })?.key { UserDefaults.standard.set(false, forKey: key) }
+    }
+
     /// The Mac decides what bots may reach, so it needs to hear about changes.
     static var macSettings: [String: Bool] {
         // Summaries are written on the Mac from a chat's text, so the Mac refuses them while this is off.
@@ -57,18 +90,16 @@ enum Integrations {
          "terminal": isOn(terminal, default: false), "cardActions": isOn(cardActions, default: false), "recaps": Recap.isOn,
          "macCalls": isOn(macCalls, default: true), "macDictation": isOn(macDictation, default: true),
          "dictationTidy": isOn(dictationTidy, default: true), "botBrowser": isOn(botBrowser, default: false),
+         "macScreen": isOn(macScreen, default: false), "browserLogins": isOn(browserLogins, default: true),
          "subjects": isOn(subjects, default: false), "cardHelpers": isOn(cardHelpers, default: true),
-         "prepareWork": isOn(prepareWork, default: true), "infoCards": isOn(infoCards, default: true)]
+         "prepareWork": isOn(prepareWork, default: true), "infoCards": isOn(infoCards, default: true),
+         "pageRefresh": isOn(pageRefresh, default: true), "nextStep": isOn(nextStep, default: true),
+         "nextMessage": isOn(nextMessage, default: true)]
     }
 
     /// Takes the Mac's switches as they stand, so a change made on another device shows here too.
     static func adopt(_ held: [String: Bool]) {
-        for (name, key, standard) in [("messagesRead", messagesRead, false), ("notes", notes, false), ("terminal", terminal, false),
-                                       ("cardActions", cardActions, false), ("macCalls", macCalls, true),
-                                       ("macDictation", macDictation, true), ("dictationTidy", dictationTidy, true),
-                                       ("botBrowser", botBrowser, false), ("subjects", subjects, false),
-                                       ("cardHelpers", cardHelpers, true), ("prepareWork", prepareWork, true),
-                                       ("infoCards", infoCards, true)] {
+        for (name, key, standard) in shared {
             if let value = held[name], value != isOn(key, default: standard) { UserDefaults.standard.set(value, forKey: key) }
         }
     }

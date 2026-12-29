@@ -29,7 +29,9 @@ struct InboxProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<InboxTimelineEntry>) -> Void) {
         // The app asks for a reload when the inbox changes, so this only re-reads now and then.
-        completion(Timeline(entries: [InboxTimelineEntry(date: .now, snapshot: InboxSnapshot.load())],
+        let snapshot = InboxSnapshot.load()
+        let moments = snapshot?.moments(from: .now) ?? [.now]
+        completion(Timeline(entries: moments.map { InboxTimelineEntry(date: $0, snapshot: snapshot?.at($0)) },
                             policy: .after(.now.addingTimeInterval(30 * 60))))
     }
 }
@@ -94,11 +96,20 @@ private struct InboxWidgetView: View {
             Circle().fill(Color(hex: item.colorHex)).frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                Text(item.need ?? item.preview).font(.system(size: 12))
+                // An approval that can be allowed here says what it's for, since that's what you'd be allowing.
+                Text(family == .systemMedium ? item.approval?.detail ?? item.need ?? item.preview : item.need ?? item.preview)
+                    .font(.system(size: 12))
                     .foregroundStyle(item.need?.hasPrefix("Needs your OK") == true ? .red : .gray).lineLimit(1)
+                // Allow or Deny here didn't go through. The buttons stay, to try again.
+                if let problem = item.approval?.problem, family == .systemMedium {
+                    Text(problem).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(1).minimumScaleFactor(0.8)
+                }
             }
             Spacer(minLength: 0)
-            if item.unread > 0 {
+            if let approval = item.approval, family == .systemMedium {
+                AnswerButtons(profile: item.profile, session: approval.session, prompt: approval.prompt,
+                              generation: approval.generation, compact: true)
+            } else if item.unread > 0 {
                 Text("\(item.unread)").font(.system(size: 11, weight: .semibold)).foregroundStyle(.black)
                     .padding(.horizontal, 6).padding(.vertical, 2).background(Color(hex: item.colorHex), in: Capsule())
             }
@@ -110,16 +121,12 @@ private struct InboxWidgetView: View {
     }
 }
 
-private extension Color {
-    init(hex: String) {
-        let value = UInt64(hex, radix: 16) ?? 0x8E8E93
-        self.init(red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
-    }
-}
-
 extension InboxSnapshot {
     static let sample = InboxSnapshot(items: [
         .init(profile: "chief-of-staff", name: "Chief of Staff", preview: "Your 10:00 is confirmed", unread: 2, need: nil, colorHex: "8FE3D6"),
-        .init(profile: "legal", name: "Legal Desk", preview: "", unread: 0, need: "Needs your OK", colorHex: "E5484D"),
+        .init(profile: "legal", name: "Legal Desk", preview: "", unread: 0, need: "Needs your OK", colorHex: "E5484D",
+              approval: .init(session: "sample", prompt: "sample", generation: 0, detail: "Send the signed copy")),
+        .init(profile: "research", name: "Research", preview: "Reading the filings", unread: 0, need: nil, colorHex: "F2C14E", working: true),
+        .init(profile: "family", name: "Family", preview: "Dinner is at seven", unread: 0, need: nil, colorHex: "9B8CFF"),
     ], updated: .now)
 }

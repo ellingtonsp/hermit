@@ -261,7 +261,8 @@ enum DemoServer {
                 let changed = memory.overrides[bot.profile] ?? [:]
                 return ["profile": bot.profile, "title": changed["title"] as? String ?? bot.name, "pinned": bot.pinned == true,
                         "hidden": changed["hidden"] as? Bool ?? false, "voiceCalls": changed["voiceCalls"] as? Bool ?? true,
-                        "voiceContext": changed["voiceContext"] as? Bool ?? true]
+                        "voiceContext": changed["voiceContext"] as? Bool ?? true,
+                        "nextMessage": changed["nextMessage"] as? Bool ?? true]
             }]
         case (false, "bots"):
             throw cannot
@@ -277,13 +278,18 @@ enum DemoServer {
         case (false, "speech"):
             // No Mac to speak, so this device's own voice reads instead.
             throw cannot
+        case (true, "next-message"):
+            return ["text": DemoFixtures.nextMessages[call.profile] ?? NSNull()] as [String: Any]
+        case (_, "next-message/settings"):
+            return ["model": call.fields["model"] ?? NSNull(),
+                    "models": [["id": "northwind/northwind-fast", "name": "northwind-fast", "provider": "northwind"]]] as [String: Any]
         case (true, "recap"):
             return ["text": DemoFixtures.profile(call.profile).recap, "at": now - 1_800] as [String: Any]
-        case (true, "access/devices"), (false, "access/revoke"), (false, "access/settings"):
+        case (true, "access/devices"), (false, "access/revoke"), (false, "access/settings"), (false, "access/computer"):
             // Two made-up devices, so the screen has something to show. A demo holds no keys to give or take.
-            return ["only": false, "devices": [
-                ["id": "demo-phone", "name": "Alex's iPhone", "made": now - 40 * 86_400, "seen": now - 60, "this": true],
-                ["id": "demo-pad", "name": "Alex's iPad", "made": now - 12 * 86_400, "seen": now - 3 * 86_400, "this": false],
+            return ["only": false, "computerApproving": true, "devices": [
+                ["id": "demo-phone", "name": "Alex's iPhone", "made": now - 40 * 86_400, "seen": now - 60, "this": true, "computer": true],
+                ["id": "demo-pad", "name": "Alex's iPad", "made": now - 12 * 86_400, "seen": now - 3 * 86_400, "this": false, "computer": false],
             ]] as [String: Any]
         case (true, "overview"), (false, "overview/settings"), (false, "overview/refresh"):
             // The inbox's own summary, switched on and already written.
@@ -365,7 +371,7 @@ enum DemoServer {
                               "sources": Dictionary(uniqueKeysWithValues: (["api_server"] + base.platforms).enumerated().map { ($1, base.chats / (2 << $0)) })] as [String: Any]]
         case (false, ""):
             // Name, description, the hide flag and the two voice switches all arrive here.
-            let kept = call.fields.filter { ["title", "description", "hidden", "voiceCalls", "voiceContext"].contains($0.key) }
+            let kept = call.fields.filter { ["title", "description", "hidden", "voiceCalls", "voiceContext", "nextMessage"].contains($0.key) }
             memory.overrides[profile, default: [:]].merge(kept) { $1 }
             return nil
         case (false, "model"):
@@ -571,8 +577,15 @@ enum DemoServer {
                                   "needs": state.needs.map { need -> [String: Any] in
                                       var entry: [String: Any] = ["kind": need.kind, "title": need.title]
                                       entry["card"] = need.card
+                                      entry["due"] = need.due
                                       return entry
                                   }]
+        row["upcoming"] = (state.upcoming ?? []).map { need -> [String: Any] in
+            var entry: [String: Any] = ["kind": need.kind, "title": need.title]
+            entry["card"] = need.card
+            entry["due"] = need.due
+            return entry
+        }
         row["tool"] = state.tool
         row["detail"] = state.detail
         return row
@@ -646,6 +659,14 @@ enum DemoServer {
         switch (call.method, call.route) {
         case ("GET", "connectors"):
             return ["connectors": list]
+        case ("GET", "connectors/sites"):
+            let profiles = ["default", "product", "devops", "research", "marketing"]
+            return ["sites": Dictionary(uniqueKeysWithValues: profiles.map { profile in
+                (profile, Dictionary(uniqueKeysWithValues: memory.connectors(profile).compactMap { entry -> (String, String)? in
+                    guard let name = entry["name"] as? String, let site = ConnectorSites.site(ofURL: entry["url"] as? String) else { return nil }
+                    return (ConnectorSites.key(name), site)
+                }))
+            })]
         case ("GET", "connectors/catalog"):
             let installed = Set(list.compactMap { $0["name"] as? String })
             return ["catalog": DemoFixtures.catalog.map { entry -> [String: Any] in
@@ -687,6 +708,9 @@ enum DemoServer {
             for (name, value) in call.fields where name == "model" || DemoFixtures.tidingsDefaults()[name] != nil {
                 memory.tidings[name] = value is NSNull ? nil : value
             }
+            if let sender = call.text("unmute") {
+                memory.tidings["muted"] = (memory.tidings["muted"] as? [String] ?? []).filter { $0 != sender }
+            }
         case ("POST", "tidings/refresh"):
             // A look takes a few seconds, like the real one, and then turns up something new.
             if memory.lookingUntil == nil { memory.lookingUntil = now.addingTimeInterval(4) }
@@ -699,6 +723,13 @@ enum DemoServer {
             }
         case ("POST", "tidings/close"):
             if let id = call.text("id") { memory.closed.insert(id) }
+            memory.closed.formUnion(call.fields["ids"] as? [String] ?? [])
+        case ("POST", "tidings/mute"):
+            guard let id = call.text("id"),
+                  let card = DemoFixtures.tidingsCards(now: now.timeIntervalSince1970, afterLooking: true).first(where: { $0["id"] as? String == id }),
+                  let sender = (card["mail"] as? [String: Any])?["sender"] as? String else { return nil }
+            memory.closed.insert(id)
+            memory.tidings["muted"] = [sender] + (memory.tidings["muted"] as? [String] ?? [])
         case ("POST", "tidings/context"):
             return nil
         default:

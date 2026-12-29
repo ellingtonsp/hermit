@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import sqlite3
 import tempfile
 import pathlib
@@ -649,7 +650,21 @@ class CardTests(unittest.TestCase):
                                  ("hermit_mini_app", "hermes_cards"), ("hermit_card_kind", "hermes_cards"),
                                  ("hermit_watch", "hermes_cards"), ("hermit_call", "hermes_cards"),
                              ("hermit_project", "hermes_cards"), ("hermit_device", "hermes_cards"), ("hermit_browser_help", "hermes_cards")])
-        self.assertEqual(skills, [("mini-apps", True, True), ("card-designs", True, True)])
+        self.assertEqual(skills, [("mini-apps", True, True), ("card-designs", True, True),
+                                  ("area-design", True, True), ("project-design", True, True)])
+
+
+class DueCardTests(unittest.TestCase):
+    def test_a_card_keeps_a_real_day_and_one_that_only_tells_has_none(self):
+        from datetime import date, timedelta
+        base = {"app": "Mail", "title": "Check in", "actions": [{"label": "Send", "message": "Send it"}]}
+        day = (date.today() + timedelta(days=12)).isoformat()
+        self.assertEqual(cards.build_card({**base, "due": day})["due"], day)
+        self.assertNotIn("due", cards.build_card(base))
+        self.assertNotIn("due", cards.build_card({"app": "Notion", "title": "Status", "info": True, "due": day}))
+        for wrong in ("January 4", "2027-13-01", "20270104", (date.today() + timedelta(days=500)).isoformat()):
+            with self.assertRaises(ValueError):
+                cards.build_card({**base, "due": wrong})
 
 
 class SubjectCardTests(unittest.TestCase):
@@ -712,6 +727,68 @@ class ProjectToolTests(unittest.TestCase):
         self.assertEqual(found[1]["propose"]["into"], "Cedar")
         self.assertIn("error", json.loads(cards.handle_project({"action": "propose", "kind": "rename", "name": "X"})))
 
+    def test_a_design_is_handed_over_whole_or_refused_with_the_reason(self):
+        with mock.patch.object(cards, "_write_json") as write, mock.patch.object(cards, "_integrations", return_value={"subjects": True}):
+            def ask(**args): return json.loads(cards.handle_project({"action": "design", **args}))
+            for wrong, says in (({}, "project"), ({"area": "Travel"}, "Say how"), ({"area": "Travel", "stages": ["x" * 25]}, "stages"),
+                                ({"area": "Travel", "stages": ["A"] * 9}, "stages"), ({"area": "Travel", "apps": ["tiktok"]}, "tiktok"),
+                                ({"area": "Travel", "color": "mauve"}, "color"), ({"project": "Trip", "due": "May"}, "due"),
+                                ({"project": "Trip", "dashboard": "pie"}, "dashboard"), ({"project": "Trip", "outcome": "x" * 241}, "outcome")):
+                self.assertIn(says, ask(**wrong)["error"])
+            write.assert_not_called()
+            self.assertTrue(ask(area="Travel", stages=["Planning", "Home"], apps=["gmail", "mcp:wispr-flow"], prepares=True)["sent"])
+            sent = write.call_args[0][1]["propose"]
+            self.assertEqual((sent["kind"], sent["name"], sent["stages"]), ("area", "Travel", ["Planning", "Home"]))
+            self.assertNotIn("prepares", sent)
+            self.assertTrue(ask(project="Lisbon trip", area="Travel", outcome="Home again", due="2027-05-14")["sent"])
+            sent = write.call_args[0][1]["propose"]
+            self.assertEqual((sent["kind"], sent["name"], sent["area"], sent["outcome"]), ("project", "Lisbon trip", "Travel", "Home again"))
+
+    def test_the_skills_name_only_what_the_tool_takes(self):
+        folder = pathlib.Path(cards.__file__).parent / "skills"
+        known = set(cards.PROJECT_SCHEMA["parameters"]["properties"])
+        for name in ("area-design", "project-design"):
+            text = (folder / name / "SKILL.md").read_text()
+            for example in re.findall(r"```json\n(.*?)```", text, re.S):
+                args = json.loads(example)
+                self.assertLessEqual(set(args), known)
+                cards._design(args)  # raises if it would be refused
+        area = (folder / "area-design" / "SKILL.md").read_text()
+        for word in (*cards.AREA_APPS, *cards.AREA_COLORS, *cards.AREA_SYMBOLS):
+            self.assertIn(word, area)
+        for kind in cards.PROJECT_DASHBOARDS:
+            self.assertIn(f"`{kind}`", (folder / "project-design" / "SKILL.md").read_text())
+
+    def test_a_bot_changes_whats_worth_raising_in_an_area_that_is_there(self):
+        saved = {"areas": {"trips": {"name": "Trips", "raising": "Only refunds.", "finished": ["Home"], "bots": ["family"]}}}
+        with mock.patch.object(cards, "_bot_home", return_value=pathlib.Path("/x/profiles/family")), \
+                mock.patch.object(cards, "_read_state", return_value=saved), mock.patch.object(cards, "_write_json") as write, \
+                mock.patch.object(cards, "_integrations", return_value={"subjects": True}):
+            [area] = json.loads(cards.handle_project({"action": "list"}))["areas"]
+            self.assertEqual((area["what's worth raising"], area["finished stages"]), ("Only refunds.", ["Home"]))
+            for wrong in ({"area": "Sales", "text": "Hi"}, {"area": "Trips"}, {"area": "Trips", "text": "x" * 501}):
+                self.assertIn("error", json.loads(cards.handle_project({"action": "raising", **wrong})))
+            write.assert_not_called()
+            self.assertIn("saved", json.loads(cards.handle_project({"action": "raising", "area": "trips", "text": " Refunds and visas. "})))
+            self.assertEqual(write.call_args[0][1], {"area": "Trips", "raising": "Refunds and visas."})
+            with mock.patch.object(cards, "_bot_home", return_value=pathlib.Path("/x/profiles/cfo")):
+                self.assertIn("until they say yes", json.loads(cards.handle_project({"action": "raising", "area": "trips", "text": "All"}))["note"])
+
+    def test_a_private_projects_details_reach_only_bots_that_work_on_it(self):
+        saved = {"areas": {"home": {"name": "Home", "bots": ["family"], "record": "Sheet", "record_bot": "clerk"}}, "projects": {
+            "taxes": {"name": "Taxes", "area": "home", "seems_private": True, "outcome": "Refund in", "sources": [{"title": "Return", "url": "https://x.example/1", "primary": True}]},
+            "rehab": {"name": "Rehab", "private": True, "outcome": "Walking", "by": "fitness"},
+            "patio": {"name": "Patio", "area": "home", "private": False, "seems_private": True, "outcome": "Built"}}}
+        with mock.patch.object(cards, "_read_state", return_value=saved), mock.patch.object(cards, "_integrations", return_value={"subjects": True}):
+            for bot, sees in (("family", {"Taxes", "Patio"}), ("clerk", {"Taxes", "Patio"}), ("fitness", {"Rehab", "Patio"}), ("cfo", {"Patio"})):
+                with mock.patch.object(cards, "_bot_home", return_value=pathlib.Path(f"/x/profiles/{bot}")):
+                    listed = json.loads(cards.handle_project({"action": "list"}))["projects"]
+                    self.assertEqual({p["name"] for p in listed if p != {"name": p["name"], "private": True}}, sees, bot)
+                    self.assertEqual(len(listed), 3)
+                    for name in ("Taxes", "Rehab", "Patio"):
+                        said = cards.handle_project({"action": "list", "project": name})
+                        self.assertEqual("outcome" in said, name in sees, (bot, name))
+
     def test_list_shows_each_area_and_where_projects_sit(self):
         state = {"areas": {"sales": {"name": "Sales", "about": "Selling", "stages": ["Lead", "Won"],
                                             "apps": ["notion"], "project_is": "a CRM row"}},
@@ -752,6 +829,34 @@ class OnBotBrowserTests(unittest.TestCase):
             self.assertFalse(cards.on_bot_browser(self.home("")))
         with mock.patch.object(cards, "_integrations", return_value={}):
             self.assertFalse(cards.on_bot_browser(self.home("http://127.0.0.1:9230")))
+
+    def test_a_browser_step_tells_the_bridge_which_tab_the_bot_is_on(self):
+        sent = []
+        with mock.patch.object(cards, "_emit", side_effect=lambda **event: sent.append(event)):
+            cards.report_tab("s1", "sales", "", None, ask=lambda session, task: "9AA520A6C9BCE92E139EF88F0BA5858F")
+            self.assertEqual(sent, [{"type": "browser_tab", "session": "s1", "profile": "sales",
+                                     "tab": "9AA520A6C9BCE92E139EF88F0BA5858F"}])
+            # No answer, or a broken browser tool, says nothing and breaks nothing.
+            cards.report_tab("s1", "sales", "", None, ask=lambda session, task: "")
+            cards.report_tab("s1", "sales", "", None, ask=mock.Mock(side_effect=RuntimeError("no browser")))
+            self.assertEqual(len(sent), 1)
+        self.assertEqual(cards._tab_probes, set())
+        self.assertEqual(cards.TAB_REPLY.search('{"output": "HERMIT_TAB 9AA520A6C9BC\\n"}').group(1), "9AA520A6C9BC")
+
+    def test_only_a_step_on_the_bot_browser_is_asked_about(self):
+        with mock.patch.object(cards, "report_tab") as asked, mock.patch.object(cards.threading, "Thread") as thread:
+            with mock.patch.object(cards, "on_bot_browser", return_value=False):
+                cards.on_post_tool_call(tool_name="browser_exec", args={"code": "x"}, session_id="s1")
+            with mock.patch.object(cards, "on_bot_browser", return_value=True):
+                cards.on_post_tool_call(tool_name="terminal", args={}, session_id="s1")
+                cards.on_post_tool_call(tool_name="browser_exec", args={"code": "x", "local": True}, session_id="s1")
+                cards.on_post_tool_call(tool_name="browser_exec", args={"code": "x"}, session_id="s1", error_type="Timeout")
+                cards.on_post_tool_call(tool_name="browser_exec", args={"code": "x"}, session_id="")
+                thread.assert_not_called()
+                cards.on_post_tool_call(tool_name="browser_exec", args={"code": "x", "session": "shop"}, session_id="s1", task_id="t1")
+                thread.assert_called_once()
+                self.assertEqual(thread.call_args.kwargs["args"][1:4], ("s1", cards._profile_name(cards._bot_home()), "shop"))
+            asked.assert_not_called()
 
     def test_a_bot_on_its_own_chrome_gets_no_card_and_no_browser_guidance(self):
         with mock.patch.object(cards, "on_bot_browser", return_value=False):

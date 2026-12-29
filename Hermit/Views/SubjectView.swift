@@ -26,6 +26,14 @@ struct SubjectView: View {
     @State private var namingType = false
     @State private var newType = ""
     @State private var nudging = false
+    @State private var editing: Editing?
+    @State private var dating = false
+    /// The sources, chats and cards the page is made from are showing.
+    @State private var showsAll = false
+    /// Why something asked for here didn't happen, beside the page rather than instead of it.
+    @State private var note: String?
+    /// An answer took the drafts away, to be written again with it.
+    @State private var redrafting = false
     @Environment(\.openURL) private var openURL
 
     private var items: [SubjectPage.Item] { page?.items ?? [] }
@@ -62,45 +70,104 @@ struct SubjectView: View {
                         if !inColumn { GlassCircleButton(systemName: "xmark", label: "Close") { dismiss() } }
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(page?.subject ?? name).font(.system(size: scaled(19), weight: .semibold))
-                        if let page {
+                        HStack(spacing: 7) {
+                            Text(page?.subject ?? name).font(.system(size: scaled(22), weight: .bold))
+                            if page?.private == true {
+                                Image(systemName: "lock.fill").font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                                    .accessibilityLabel("Kept off the Lock Screen")
+                            }
+                        }
+                        if let page, page.brief?.line?.isEmpty != false {
                             Text(summary(page)).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
                         }
                     }
                     Spacer(minLength: 0)
-                    if page != nil {
-                        GlassCircleButton(systemName: "bubble.left.and.text.bubble.right", label: "Ask a bot") { nudging = true }
+                    if let page, page.areas?.isEmpty != false { typeMenu }
+                    if let page, page.brief != nil || page.dashboard_choice != nil { pageMenu(page) }
+                }
+                // Where it stands comes first, in a sentence.
+                if let brief = page?.brief {
+                    if let line = brief.line, !line.isEmpty {
+                        Text(line).font(.system(size: scaled(17), weight: .medium)).fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, -10)
+                    } else if page?.summarizing == true, !building {
+                        checkingLine
                     }
-                    if let page, let areas = page.areas, !areas.isEmpty { areaMenu(page, areas) } else if page != nil { typeMenu }
+                }
+                // Its own line, so a project's name has room beside its buttons.
+                if let page, page.areas?.isEmpty == false || page.update != nil {
+                    HStack(alignment: .top, spacing: 8) {
+                        if let areas = page.areas, !areas.isEmpty { areaMenu(page, areas) }
+                        if let update = page.update, !building {
+                            UpdateLine(update: update, checked: page.checked) { Task { await self.update() } }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.top, -8)
+                }
+                if let note {
+                    Label(note, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        .font(.system(size: scaled(14))).fixedSize(horizontal: false, vertical: true)
                 }
                 if page == nil, problem == nil {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                 } else if let problem {
                     Text(problem).foregroundStyle(Theme.secondary).padding(.top, 40)
-                } else if items.isEmpty {
+                } else if !building, items.isEmpty, sources.isEmpty, page?.talk?.isEmpty != false, page?.record?.url == nil, page?.brief?.line?.isEmpty != false {
                     Text("Nothing else is about \(name) yet.").foregroundStyle(Theme.secondary)
                         .frame(maxWidth: .infinity).padding(.top, 60)
                 }
-                if let record = page?.record { recordView(record) }
+                if let outcome = page?.outcome, !outcome.isEmpty, page?.brief == nil {
+                    Text(outcome).font(.system(size: scaled(16))).padding(.horizontal, 4)
+                }
+                // A checklist shows the date itself, and the page's menu adds one.
+                if let page, page.own_due == true, dashboard?.kind != "checklist", page.due != nil || page.brief == nil { dueButton(page.due) }
+                if let update = page?.update, building { BuildCard(update: update, tint: accent) }
+                if let page, !building { nextStep(page) }
+                if let dashboard, !building {
+                    ProjectDashboardCard(board: dashboard, due: page?.due, tint: accent,
+                                         date: page?.own_due == true ? { dating = true } : nil,
+                                         correct: correct, log: log, chips: evidenceChips)
+                }
+                if dashboard == nil, !building, let kind = ProjectDashboard.asked(page?.dashboard_choice) {
+                    HStack(spacing: 8) {
+                        if page?.summarizing == true { ProgressView().controlSize(.small) }
+                        Text(page?.summarizing == true ? "Working out \(kind)" : "There isn't enough here yet for \(kind).")
+                    }
+                    .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                }
+                if page?.next?.do != "decide" { decide }
+                if let page, !building, !otherDrafts(page).isEmpty || page.sent?.isEmpty == false {
+                    ReadyCard(drafts: otherDrafts(page), sent: page.sent ?? [], tint: accent, answer: answerDraft) { evidenceChips($0) }
+                }
+                if redrafting, page?.summarizing == true, page?.drafts?.isEmpty != false {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Writing your drafts again with that")
+                    }
+                    .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                }
+                if let record = page?.record {
+                    RecordCard(record: record, tint: accent, stages: stages,
+                               elsewhere: Set((page?.brief?.behind ?? []).map(\.field))) { editing = Editing(field: $0) }
+                }
                 if let page, let brief = page.brief {
-                    if let record = page.record { behindView(brief.behind ?? [], record) }
-                    // Information, Decisions, Actions: what the page is for. Cards are the record below.
+                    if let record = page.record, let behind = brief.behind, !behind.isEmpty { behindView(behind, record) }
                     // What waits on you, as the real cards to act on, swiped through.
-                    DecisionDeck(title: "Waiting on you", tint: accent, cards: waiting.compactMap { item in
-                        guard let profile = item.profile, let message = item.message else { return nil }
-                        return DeckCard(profile: profile, session: item.session, message: message, title: item.title,
-                                        card: item.card)
-                    }) { card in openDeck(card) }
-                    briefView(brief)
-                    actionsView(brief)
-                    sourcesSection
-                    if !rest.isEmpty { section("Cards", rest) }
+                    if page.next?.do != "card" { deck }
+                    if let actions = brief.actions, !actions.isEmpty {
+                        StillOpenCard(actions: actions, tint: accent, correct: correct, chips: evidenceChips)
+                    }
+                    // With no dashboard, the facts are what there is to see at a glance.
+                    if dashboard == nil { factsView(brief) }
+                    behindThis(page, brief)
                 } else {
-                    if let page, page.summary != nil || page.summarizing == true || page.suggested_type != nil {
+                    if let page, !building, page.summary != nil || page.summarizing == true || page.suggested_type != nil {
                         standing(page)
                     }
                     if !waiting.isEmpty { section("Waiting on you", waiting) }
                     if page != nil { sourcesSection }
+                    talkSection
                     if !rest.isEmpty { section(waiting.isEmpty ? nil : "Everything else", rest) }
                 }
             }
@@ -108,16 +175,33 @@ struct SubjectView: View {
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) { if page != nil { askBar } }
         .foregroundStyle(Theme.primary)
         .background(alignment: .top) { AreaBackdrop(tint: accent) }
         .environment(\.shownProject, page?.subject ?? name)
         .background(Theme.surface)
         .presentationCornerRadius(40)
         .task { await load() }
+        .refreshable { if page?.update != nil { await update() } else { await load() } }
+        .task(id: busy) {
+            while !Task.isCancelled, busy {
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { return }
+                await load()
+            }
+        }
+        .sheet(isPresented: $dating) {
+            DueEditor(due: page?.due) { change(.due($0)) }
+        }
+        .sheet(item: $editing) { editing in
+            if let record = page?.record { editor(editing, record) }
+        }
         // A summary being written arrives a few seconds later.
         .task(id: page?.summarizing == true) {
             guard page?.summarizing == true else { return }
-            for _ in 0..<6 where !Task.isCancelled && page?.summarizing == true {
+            // The brief comes first, then what it gets ready.
+            for _ in 0..<24 where !Task.isCancelled && page?.summarizing == true {
                 try? await Task.sleep(for: .seconds(5))
                 await load()
             }
@@ -150,102 +234,166 @@ struct SubjectView: View {
 
     private var accent: Color { tint ?? Theme.secondary }
 
+    // MARK: Next step
+
+    /// What the page leads with. A choice or a card that has to be answered first is shown itself, in the step's place.
+    @ViewBuilder private func nextStep(_ page: SubjectPage) -> some View {
+        // Waiting for a day says so itself, with its own way back.
+        if let did = page.did, page.next?.do != "parked" { StepDoneRow(did: did) { Task { note = await takeStep("", "undo") } } }
+        if page.state == "archived", page.did?.undo != true {
+            HStack(spacing: 8) {
+                Label("Archived", systemImage: "archivebox").foregroundStyle(Theme.secondary)
+                Spacer(minLength: 0)
+                Button("Bring back") { change(.state("active")) }.buttonStyle(.plain).fontWeight(.semibold)
+            }
+            .font(.system(size: scaled(14))).padding(.horizontal, 6)
+        }
+        switch page.next?.do {
+        case nil: EmptyView()
+        case "decide": decide
+        case "card": deck
+        default:
+            if let step = page.next {
+                NextStepCard(step: step, tint: accent) { await takeStep($0.id, $1) } ask: { nudging = true } ready: {
+                    ReadyCard(drafts: (page.drafts ?? []).filter { $0.id == step.draft }, sent: [], tint: accent, answer: answerDraft,
+                              titled: false) { evidenceChips($0) }
+                } chips: { evidenceChips($0) }
+            }
+        }
+    }
+
+    /// Returns why it couldn't, for the card to say.
+    private func takeStep(_ id: String, _ how: String) async -> String? {
+        guard let api = store.bridgeAPI else { return "Connect to your \(Host.name) first." }
+        do {
+            page = try await api.takeStep(page?.subject ?? name, id: id, how)
+            return nil
+        } catch {
+            let why = AppStore.friendly(error)
+            await load()
+            return why
+        }
+    }
+
+    @ViewBuilder private var decide: some View {
+        if let decisions = page?.brief?.toDecide, !decisions.isEmpty, !building {
+            DecideCard(decisions: decisions, tint: accent) { question, text in answer(question, text) }
+                skip: { correct($0, "skip") } chips: { evidenceChips($0) }
+        }
+    }
+
+    private var deck: some View {
+        DecisionDeck(title: "Waiting on you", tint: accent, cards: waiting.compactMap { item in
+            guard let profile = item.profile, let message = item.message else { return nil }
+            return DeckCard(profile: profile, session: item.session, message: message, title: item.title, card: item.card)
+        }) { card in openDeck(card) }
+    }
+
+    /// The drafts not already in the next step.
+    private func otherDrafts(_ page: SubjectPage) -> [SubjectPage.Draft] {
+        (page.drafts ?? []).filter { page.next?.do != "draft" || $0.id != page.next?.draft }
+    }
+
     // MARK: Record
 
-    /// The project's row in its source of truth, as a bot last read it: its stage, then its other fields. Never
-    /// written by Hermit, only copied, and tapping opens the row itself.
-    private func recordView(_ record: SubjectPage.Record) -> some View {
-        let app = record.url.map { $0.contains("notion") ? "Notion" : $0.contains("linear") ? "Linear" : record.source } ?? record.source
-        return Button {
-            if let link = record.link { Haptics.tap(); openURL(link) }
-        } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    AppTile(app: app, url: record.url, size: 20)
-                    Text(record.source.uppercased()).font(.system(size: scaled(12), weight: .bold)).tracking(0.6)
-                        .foregroundStyle(accent)
-                    Spacer()
-                    if record.link != nil {
-                        Image(systemName: "arrow.up.right").font(.system(size: scaled(11), weight: .bold)).foregroundStyle(Theme.tertiary)
-                    }
-                }
-                if record.url != nil {
-                    Text(record.stage ?? "No status in the row")
-                        .font(.system(size: scaled(22), weight: .semibold))
-                        .foregroundStyle(record.stage == nil ? Theme.secondary : Theme.primary)
-                    if !record.details.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(record.details, id: \.self) { field in
-                                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                    Text(field.label).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
-                                        .frame(width: 104, alignment: .leading)
-                                    Text(field.value).font(.system(size: scaled(14))).lineLimit(4)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
-                    }
-                }
-                HStack(spacing: 6) {
-                    if record.reading == true { ProgressView().controlSize(.mini) }
-                    Text(recordNote(record)).font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary)
-                }
+    /// A field being changed, and the value to begin from when it isn't the row's own.
+    private struct Editing: Identifiable {
+        let field: SubjectPage.Source.Field
+        var start: String?
+        var id: String { field.label }
+    }
+
+    private func editor(_ editing: Editing, _ record: SubjectPage.Record) -> some View {
+        let isStage = editing.field.label == record.stageLabel
+        return RecordFieldEditor(field: editing.field, start: editing.start, source: record.source, link: record.link,
+                                 choices: isStage ? stages : []) { value in
+            changeRecord([(editing.field.label, value)])
+        }
+    }
+
+    private func behindView(_ behind: [SubjectPage.Brief.Behind], _ record: SubjectPage.Record) -> some View {
+        BehindCard(behind: behind, record: record, tint: accent, prepares: areaPrepares) { items in
+            changeRecord(items.map { ($0.field, $0.now) })
+        } edit: { item in
+            guard let field = record.fields?.first(where: { $0.label == item.field }) else { return }
+            editing = Editing(field: field, start: item.now)
+        } drop: { item in
+            correct("\(item.field): \(item.now)", "behind")
+        } evidence: { item in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) { ForEach(item.evidence, id: \.self) { evidenceChip($0) } }
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(accent.opacity(0.35)))
-            .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
-            .contentShape(Rectangle())
+        }
+    }
+
+    private func changeRecord(_ changes: [(field: String, to: String)]) {
+        guard let api = store.bridgeAPI else { return }
+        note = nil
+        Task {
+            do {
+                page = try await api.changeRecord(page?.subject ?? name, changes)
+            } catch {
+                note = AppStore.friendly(error)
+            }
+        }
+    }
+
+    // MARK: Update
+
+    private func update() async {
+        guard let api = store.bridgeAPI else { return }
+        note = nil
+        do {
+            page = try await api.updateProject(page?.subject ?? name)
+        } catch {
+            note = AppStore.friendly(error)
+        }
+    }
+
+    /// Something on its way on the Mac, so the page looks again until it lands.
+    private var busy: Bool {
+        page?.update?.running == true || page?.record?.changes?.contains { $0.state == "working" } == true
+    }
+
+    /// Its page is being filled for the first time.
+    private var building: Bool { page?.update?.running == true && page?.update?.build == true }
+
+    private func dueButton(_ due: ProjectList.Project.Due?) -> some View {
+        Button { Haptics.tap(); dating = true } label: {
+            Label(due.map { ($0.days() ?? 1) < 0 ? $0.label() : "Due \($0.label())" } ?? "Add a date", systemImage: "calendar")
+                .font(.system(size: scaled(14), weight: .medium))
+                .foregroundStyle((due?.days() ?? 0) < 0 ? Theme.danger : due == nil ? Theme.secondary : Theme.primary)
+                .padding(.horizontal, 4).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(record.link == nil)
-        .overlay(alignment: .topTrailing) {
-            HelpButton(topic: Help.record).padding(.top, 13).padding(.trailing, 42)
-        }
-        .accessibilityLabel("\(record.source): \(record.stage ?? "no status"). \(recordNote(record))")
+        .padding(.top, -8)
     }
 
-    private func recordNote(_ record: SubjectPage.Record) -> String {
-        if let checked = record.checked {
-            let when = Date(timeIntervalSince1970: checked).formatted(.relative(presentation: .named))
-            return record.reading == true ? "Read \(when), reading again" : "Read from the row \(when)"
-        }
-        if record.missing != nil { return "No row in \(record.source) for this project" }
-        return record.reading == true ? "Reading its row in \(record.source)" : "Not read from \(record.source) yet"
-    }
-
-    /// Where newer mail or cards show the row is out of date: each a change for you to approve.
-    @ViewBuilder private func behindView(_ behind: [SubjectPage.Brief.Behind], _ record: SubjectPage.Record) -> some View {
-        if !behind.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "\(record.source) is behind", tint: accent, symbol: "arrow.triangle.2.circlepath", help: Help.behind)
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(behind, id: \.self) { item in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(item.field).font(.system(size: scaled(12), weight: .semibold)).foregroundStyle(Theme.tertiary)
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                if !item.record.isEmpty {
-                                    Text(item.record).strikethrough().foregroundStyle(Theme.secondary)
-                                    Image(systemName: "arrow.right").font(.system(size: scaled(11), weight: .bold)).foregroundStyle(accent)
-                                }
-                                Text(item.now).fontWeight(.semibold)
-                            }
-                            .font(.system(size: scaled(15)))
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) { ForEach(item.evidence, id: \.self) { evidenceChip($0) } }
-                            }
-                        }
-                    }
-                    Text(areaPrepares ? "Its bot prepares each change as a card to approve. Nothing changes in \(record.source) until you do."
-                                      : "Turn on Prepare drafts and updates for this area to get each change as a card to approve.")
-                        .font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary)
-                }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(accent.opacity(0.3)))
+    private func answer(_ question: String, _ text: String) {
+        Haptics.step()
+        guard let api = store.bridgeAPI else { return }
+        note = nil
+        if page?.drafts?.isEmpty == false { redrafting = true }
+        Task {
+            do {
+                page = try await api.answerQuestion(page?.subject ?? name, question: question, text: text)
+            } catch {
+                note = AppStore.friendly(error)
             }
+        }
+    }
+
+    /// Sends a draft or puts it away. Returns why it couldn't, for the draft to say.
+    private func answerDraft(_ draft: SubjectPage.Draft, send: Bool, body: String?) async -> String? {
+        guard let api = store.bridgeAPI else { return "Connect to your \(Host.name) first." }
+        do {
+            page = try await api.answerDraft(page?.subject ?? name, draft, send: send, body: body)
+            return nil
+        } catch {
+            // The Mac sends each draft once, so asking again is safe, but it may already have gone.
+            let unsure = send && (error as? URLError) != nil
+            await load()
+            return unsure ? "No answer from your \(Host.name), so it may have gone out. Trying again won't send it twice." : AppStore.friendly(error)
         }
     }
 
@@ -255,53 +403,145 @@ struct SubjectView: View {
 
     // MARK: Brief
 
-    private func briefView(_ brief: SubjectPage.Brief) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionLabel(text: "Where it stands", tint: accent, symbol: "scope", help: Help.standing).padding(.leading, -6)
-            if let line = brief.line, !line.isEmpty {
-                Text(line).font(.system(size: scaled(17), weight: .medium)).fixedSize(horizontal: false, vertical: true)
-            } else if page?.summarizing == true {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Checking mail and cards").foregroundStyle(Theme.secondary)
-                }
-                .font(.system(size: scaled(14)))
-            }
-            ForEach(brief.information ?? [], id: \.self) { item in
-                briefItem(item, symbol: "circle.fill", small: true)
-            }
-            if let at = brief.at {
-                Text("Checked against mail \(Date(timeIntervalSince1970: at).formatted(.relative(presentation: .named)))")
-                    .font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary)
-            }
+    private var dashboard: ProjectDashboard? { page?.brief?.dashboard.flatMap { $0.isDrawable ? $0 : nil } }
+    private var stages: [String] { page?.areas?.first { $0.slug == page?.area }?.stages ?? [] }
+
+    private var checkingLine: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Checking mail and cards").foregroundStyle(Theme.secondary)
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.hairline))
-        .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
+        .font(.system(size: scaled(14)))
     }
 
-    /// Open actions: yours first, then theirs, then the bots'.
-    @ViewBuilder private func actionsView(_ brief: SubjectPage.Brief) -> some View {
-        let actions = brief.actions ?? []
-        if !actions.isEmpty {
+    /// What's true now, each fact with what it rests on.
+    @ViewBuilder private func factsView(_ brief: SubjectPage.Brief) -> some View {
+        if let facts = brief.information, !facts.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "Actions", tint: accent, symbol: "checklist", help: Help.actions)
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(["you", "them", "bot"], id: \.self) { who in
-                        ForEach(actions.filter { ($0.who ?? "you") == who }, id: \.self) { item in
-                            briefItem(item, symbol: who == "you" ? "person.fill" : who == "them" ? "hourglass" : "sparkles",
-                                      label: who == "you" ? "You" : who == "them" ? "Waiting on them" : "A bot")
-                        }
+                SectionLabel(text: "Where it stands", tint: accent, symbol: "scope", help: Help.standing)
+                ProjectPanel(spacing: 12) {
+                    ForEach(facts, id: \.self) { briefItem($0, symbol: "circle.fill", small: true) }
+                    if let at = brief.at {
+                        Text("Checked against mail \(Date(timeIntervalSince1970: at).formatted(.relative(presentation: .named)))")
+                            .font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary)
                     }
                 }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.hairline))
-                .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
             }
+        }
+    }
+
+    /// Everything the page is made from, folded into one row until it's wanted.
+    @ViewBuilder private func behindThis(_ page: SubjectPage, _ brief: SubjectPage.Brief) -> some View {
+        Button { Haptics.tap(); withAnimation(.snappy) { showsAll.toggle() } } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Everything behind this").font(.system(size: scaled(15), weight: .semibold))
+                    Text(behindWords(page)).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").font(.system(size: scaled(13), weight: .semibold)).foregroundStyle(Theme.secondary)
+                    .rotationEffect(.degrees(showsAll ? 180 : 0))
+            }
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .background(Theme.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.hairline))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(showsAll ? "Showing" : "Folded away")
+        if showsAll {
+            if let outcome = page.outcome, !outcome.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionLabel(text: "Done looks like", tint: accent, symbol: "flag.checkered")
+                    Text(outcome).font(.system(size: scaled(15))).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6)
+                }
+            }
+            if dashboard != nil { factsView(brief) }
+            sourcesSection
+            talkSection
+            if !rest.isEmpty { section("Cards", rest) }
+        }
+    }
+
+    /// "5 sources, 3 chats, 12 cards".
+    private func behindWords(_ page: SubjectPage) -> String {
+        func count(_ number: Int, _ word: String) -> String? { number == 0 ? nil : "\(number) \(word)\(number == 1 ? "" : "s")" }
+        let facts = dashboard == nil ? 0 : page.brief?.information?.count ?? 0
+        let parts = [count(facts, "fact"), count(sources.count, "source"), count(page.talk?.count ?? 0, "mention").map { $0 + " in chats" }, count(rest.count, "card")]
+        let words = parts.compactMap(\.self).joined(separator: ", ")
+        return words.isEmpty ? "Nothing yet. Add a link here" : words
+    }
+
+    private var askBar: some View {
+        Button { Haptics.tap(); nudging = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "bubble.left.and.text.bubble.right").font(.system(size: scaled(16), weight: .medium))
+                Text("Ask about \(page?.subject ?? name)").lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
+            .padding(.horizontal, 18).frame(height: scaledHeight(50))
+            .contentShape(Capsule())
+            .glass(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .frame(maxWidth: 640)
+    }
+
+    /// What the page shows, and what can be added to it.
+    private func pageMenu(_ page: SubjectPage) -> some View {
+        Menu {
+            if let choice = page.dashboard_choice {
+                Picker("Dashboard", systemImage: "rectangle.3.group", selection: Binding(get: { choice }, set: { choose($0) })) {
+                    ForEach(ProjectDashboard.choices, id: \.id) { kind in Label(kind.name, systemImage: kind.symbol).tag(kind.id) }
+                }
+                .pickerStyle(.menu)
+            }
+            if page.own_due == true {
+                Button(page.due == nil ? "Add a date" : "Change the date", systemImage: "calendar") { dating = true }
+            }
+            Button("Add a link", systemImage: "link") { newLink = ""; addingLink = true }
+            Divider()
+            if page.state == "archived" || page.state == "quiet" {
+                Button("Make active", systemImage: "arrow.uturn.backward") { change(.state("active")) }
+            } else {
+                Button("Put on hold", systemImage: "moon.zzz") { change(.state("quiet")) }
+            }
+            if page.state != "archived" {
+                Button("Archive", systemImage: "archivebox") { change(.state("archived")) }
+            }
+            if let isPrivate = page.private {
+                Divider()
+                Toggle("Keep off the Lock Screen", systemImage: "lock", isOn: Binding(get: { isPrivate }, set: { change(.keepPrivate($0)) }))
+            }
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: scaled(18), weight: .medium)).foregroundStyle(Theme.primary)
+                .frame(width: 46, height: 46).contentShape(Circle()).glass(Circle())
+        }
+        .accessibilityLabel("Page options")
+    }
+
+    private func choose(_ kind: String) {
+        change(.dashboard(kind))
+    }
+
+    private func log(_ value: Double?) {
+        Haptics.step()
+        guard let api = store.bridgeAPI else { return }
+        note = nil
+        Task {
+            do {
+                page = try await api.logNumber(page?.subject ?? name, value)
+            } catch {
+                note = AppStore.friendly(error)
+            }
+        }
+    }
+
+    private func evidenceChips(_ evidence: [SubjectPage.Brief.Evidence]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) { ForEach(evidence, id: \.self) { evidenceChip($0) } }
         }
     }
 
@@ -323,10 +563,21 @@ struct SubjectView: View {
                     }
                 }
             }
+            // The same choices as holding it, where they can be seen.
+            Menu { corrections(item, isAction: label != nil) } label: {
+                Image(systemName: "ellipsis").font(.system(size: scaled(13), weight: .semibold)).foregroundStyle(Theme.tertiary)
+                    .frame(width: 28, height: 24).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Correct this")
         }
         .contextMenu {
-            Button("This is wrong", systemImage: "exclamationmark.bubble") { wrong(item) }
+            corrections(item, isAction: label != nil)
         }
+    }
+
+    @ViewBuilder private func corrections(_ item: SubjectPage.Brief.Item, isAction: Bool) -> some View {
+        if isAction, page?.update != nil { Button("Done", systemImage: "checkmark.circle") { correct(item.text, "done") } }
+        Button("This is wrong", systemImage: "exclamationmark.bubble") { correct(item.text, "wrong") }
     }
 
     private func evidenceChip(_ evidence: SubjectPage.Brief.Evidence) -> some View {
@@ -335,26 +586,30 @@ struct SubjectView: View {
             if evidence.kind == "mail", let url = evidence.url.flatMap(URL.init(string:)) {
                 // Through the app's own links, so it reaches Gmail; a plain open was filtered out.
                 TidingsOpen.open(url)
-            } else if evidence.kind == "record", let url = evidence.url.flatMap(URL.init(string:)) {
+            } else if evidence.kind == "talk", let bot = store.bots.first(where: { $0.profile == evidence.profile }) {
+                dismiss()
+                store.pendingChat = bot
+            } else if ["record", "note"].contains(evidence.kind), let url = evidence.url.flatMap(URL.init(string:)) {
                 openURL(url)
             } else if let profile = evidence.profile, let message = evidence.message,
                       let bot = store.bots.first(where: { $0.profile == profile }) {
                 dismiss()
-                store.pendingJump = .init(profile: bot.profile, message: message)
-                if let session = evidence.session, session != bot.sessionId { store.pendingSession = session }
-                store.pendingChat = bot
+                store.openChat(bot, session: evidence.session, message: message)
             }
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: evidence.kind == "mail" ? (evidence.sent == true ? "paperplane" : "envelope")
-                      : evidence.kind == "record" ? "tablecells" : "bubble.left")
+                      : evidence.kind == "record" ? "tablecells" : evidence.kind == "you" ? "person"
+                      : evidence.kind == "note" ? "doc.text" : "bubble.left")
                     .font(.system(size: scaled(10), weight: .semibold))
                 Text(evidence.title).lineLimit(1)
                 Text(Date(timeIntervalSince1970: evidence.at).formatted(.dateTime.month(.abbreviated).day()))
                     .foregroundStyle(Theme.tertiary)
                 // Mail leaves the app for Gmail; a card opens its chat.
-                Image(systemName: evidence.kind == "card" ? "chevron.right" : "arrow.up.right")
-                    .font(.system(size: scaled(9), weight: .bold)).foregroundStyle(Theme.tertiary)
+                if evidence.leads {
+                    Image(systemName: ["card", "talk"].contains(evidence.kind) ? "chevron.right" : "arrow.up.right")
+                        .font(.system(size: scaled(9), weight: .bold)).foregroundStyle(Theme.tertiary)
+                }
             }
             .font(.system(size: scaled(12), weight: .medium))
             .foregroundStyle(Theme.secondary)
@@ -363,23 +618,26 @@ struct SubjectView: View {
             .frame(maxWidth: 240, alignment: .leading)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(evidence.kind == "mail" ? "Mail, opens Gmail" : evidence.kind == "record" ? "Record, opens it" : "Card, opens its chat"): \(evidence.title)")
+        .disabled(!evidence.leads)
+        .accessibilityLabel("\(evidence.spoken): \(evidence.title)")
     }
 
     private func openDeck(_ card: DeckCard) {
         guard let bot = store.bots.first(where: { $0.profile == card.profile }) else { return }
         Haptics.step()
         dismiss()
-        store.pendingJump = .init(profile: bot.profile, message: card.message)
-        if let session = card.session, session != bot.sessionId { store.pendingSession = session }
-        store.pendingChat = bot
+        store.openChat(bot, session: card.session, message: card.message)
     }
 
-    private func wrong(_ item: SubjectPage.Brief.Item) {
+    private func correct(_ text: String, _ how: String) {
         Haptics.step()
         guard let api = store.bridgeAPI else { return }
         Task {
-            try? await api.wrongBriefItem(project: page?.subject ?? name, text: item.text)
+            do {
+                try await api.wrongBriefItem(project: page?.subject ?? name, text: text, how: how)
+            } catch {
+                note = AppStore.friendly(error)
+            }
             await load()
         }
     }
@@ -694,7 +952,12 @@ struct SubjectView: View {
         Haptics.step()
         guard let api = store.bridgeAPI else { return }
         Task {
-            _ = try? await api.changeProject(page?.subject ?? name, change)
+            do {
+                _ = try await api.changeProject(page?.subject ?? name, change)
+                note = nil
+            } catch {
+                note = AppStore.friendly(error)
+            }
             await load()
         }
     }
@@ -708,6 +971,46 @@ struct SubjectView: View {
         if bots > 1 { parts.append("from \(bots) bots") }
         if !waiting.isEmpty { parts.append("\(waiting.count) waiting") }
         return parts.joined(separator: " · ")
+    }
+
+    /// What was said about it in your chats, as the last look found it. A line opens that bot's chat.
+    @ViewBuilder private var talkSection: some View {
+        if let talk = page?.talk, !talk.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("In your chats").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
+                    .padding(.horizontal, 4)
+                SettingsCard {
+                    ForEach(Array(talk.enumerated()), id: \.offset) { index, line in
+                        if index > 0 { CardDivider() }
+                        talkRow(line)
+                    }
+                }
+            }
+        }
+    }
+
+    private func talkRow(_ line: SubjectPage.Talk) -> some View {
+        let speaker = bot(line.bot)
+        let day = line.date.flatMap { $0.isEmpty ? nil : ProjectList.Project.Due(date: $0).day }
+        return Button {
+            guard let speaker else { return }
+            Haptics.tap()
+            dismiss()
+            store.pendingChat = speaker
+        } label: {
+            HStack(spacing: 12) {
+                if let speaker { BotFace(bot: speaker, size: 32) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(line.text).font(.system(size: scaled(16))).lineLimit(3)
+                    Text([speaker?.name, day?.formatted(.dateTime.month(.abbreviated).day())].compactMap(\.self).joined(separator: " · "))
+                        .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 12).padding(.horizontal, 18)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func section(_ title: String?, _ items: [SubjectPage.Item]) -> some View {
@@ -784,9 +1087,7 @@ struct SubjectView: View {
         if item.kind == "task" { return }
         guard let bot = bot(item.profile), let message = item.message else { return }
         dismiss()
-        store.pendingJump = .init(profile: bot.profile, message: message)
-        if let session = item.session, session != bot.sessionId { store.pendingSession = session }
-        store.pendingChat = bot
+        store.openChat(bot, session: item.session, message: message)
     }
 
     private func load() async {
@@ -796,7 +1097,10 @@ struct SubjectView: View {
         }
         do {
             page = try await api.subject(name)
+            problem = nil
         } catch {
+            // A look cut short by the next one isn't a failure, and a page already here stays as it was.
+            guard page == nil, !Task.isCancelled else { return }
             problem = "Couldn't gather everything about \(name). " + AppStore.friendly(error)
         }
     }

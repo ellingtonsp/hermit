@@ -57,13 +57,13 @@ struct CardsSettingsCard: View {
             }
             CardDivider()
             ToggleRow(title: "Information cards", subtitle: "Bots show numbers, lists, finished work and what routines found as cards you can act on, not only drafts and questions",
-                      isOn: $infoCards)
+                      isOn: $infoCards, held: "infoCards")
             CardDivider()
             ToggleRow(title: "Card helpers", subtitle: "A tap on a busy bot's card runs alongside it and reports back, so you needn't wait",
-                      isOn: $cardHelpers)
+                      isOn: $cardHelpers, held: "cardHelpers")
             CardDivider()
             ToggleRow(title: "Card actions", subtitle: "Card buttons can use a bot's connectors, such as marking a Notion page done. You confirm each one.",
-                      isOn: $cardActions)
+                      isOn: $cardActions, held: "cardActions")
         }
         .onChange(of: cardHelpers) { store.syncIntegrations(changed: ["cardHelpers"]) }
         .onChange(of: cardActions) { store.syncIntegrations(changed: ["cardActions"]) }
@@ -75,6 +75,9 @@ struct CardsSettingsCard: View {
 struct FeaturesSettingsCard: View {
     @AppStorage(Integrations.subjects) private var projects = false
     @AppStorage(Integrations.prepareWork) private var prepareWork = true
+    @AppStorage(Integrations.pageRefresh) private var pageRefresh = true
+    @AppStorage(Integrations.nextStep) private var nextStep = true
+    @AppStorage(Integrations.nextMessage) private var nextMessage = true
     @AppStorage(Recap.afterKey) private var recapAfter = 0
     @AppStorage(MessageMedia.key) private var images = true
     @Environment(AppStore.self) private var store
@@ -84,12 +87,26 @@ struct FeaturesSettingsCard: View {
             ToggleRow(title: "Images in chat", subtitle: "Pictures a bot sends show in its message", isOn: $images)
                 .onChange(of: images) { AutoLinks.refresh() }
             CardDivider()
+            ToggleRow(title: "Suggested messages", subtitle: "After a reply, the empty box offers what you might send next. Press space to use it, or type over it. Each bot has its own switch too.",
+                      isOn: $nextMessage, held: "nextMessage")
+            if nextMessage { NextMessageModelRow() }
+            CardDivider()
             ToggleRow(title: "Projects", subtitle: "Preview: cards about the same thing, such as a trip or a deal, gather into areas and projects",
-                      isOn: $projects)
+                      isOn: $projects, held: "subjects")
             if projects {
                 CardDivider()
-                ToggleRow(title: "Prepared work", subtitle: "In areas that ask for it, bots get drafts, record changes and invites ready to approve. Nothing is sent until you tap.",
-                          isOn: $prepareWork)
+                ToggleRow(title: "Next steps", subtitle: "Each project's page suggests what to do next, even if that's to archive it. Nothing happens until you tap.",
+                          isOn: $nextStep, held: "nextStep")
+                CardDivider()
+                ToggleRow(title: "Prepared work", subtitle: "Replies, calendar time and record changes, ready to approve in your projects. Nothing is sent until you tap.",
+                          isOn: $prepareWork, held: "prepareWork")
+                CardDivider()
+                ToggleRow(title: "Refresh project pages", subtitle: "Each morning, and during the day after something new comes in. Covers projects in Focus and Active.",
+                          isOn: $pageRefresh, held: "pageRefresh")
+                CardDivider()
+                NavigationLink { FinderSettingsView() } label: {
+                    SettingsRow(title: "Find projects", subtitle: "Suggests projects from the chats you choose", value: nil)
+                }
             }
             CardDivider()
             NavigationLink { TidingsSettingsView() } label: {
@@ -116,6 +133,9 @@ struct FeaturesSettingsCard: View {
         }
         .onChange(of: projects) { store.syncIntegrations(changed: ["subjects"]) }
         .onChange(of: prepareWork) { store.syncIntegrations(changed: ["prepareWork"]) }
+        .onChange(of: pageRefresh) { store.syncIntegrations(changed: ["pageRefresh"]) }
+        .onChange(of: nextMessage) { store.syncIntegrations(changed: ["nextMessage"]) }
+        .onChange(of: nextStep) { store.syncIntegrations(changed: ["nextStep"]) }
     }
 }
 
@@ -140,13 +160,13 @@ struct VoiceSettingsCard: View {
             }
             CardDivider()
             ToggleRow(title: "Calls on the \(Host.name)", subtitle: "Hermes's own voice and a model on your \(Host.name) can carry calls",
-                      isOn: $macCalls)
+                      isOn: $macCalls, held: "macCalls")
             CardDivider()
             ToggleRow(title: "Dictation on the \(Host.name)", subtitle: "Hermes's own speech-to-text on your \(Host.name) can write out what you dictate",
-                      isOn: $macDictation)
+                      isOn: $macDictation, held: "macDictation")
             CardDivider()
             ToggleRow(title: "Tidy dictation", subtitle: "When you stop, a model on your \(Host.name) fixes punctuation and the corrections you said out loud",
-                      isOn: $dictationTidy)
+                      isOn: $dictationTidy, held: "dictationTidy")
         }
         .onChange(of: macCalls) { store.syncIntegrations(changed: ["macCalls"]) }
         .onChange(of: macDictation) { store.syncIntegrations(changed: ["macDictation"]) }
@@ -165,6 +185,7 @@ struct LiveActivitiesRow: View {
                   isOn: $liveActivities)
             .onChange(of: liveActivities) { _, isOn in
                 if !isOn { LiveActivities.endAll() }
+                Task { await AppStore.shared.liveStartChanged() }
             }
         #else
         EmptyView()

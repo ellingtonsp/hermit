@@ -40,6 +40,27 @@ private actor FakeTranscriber: StretchTranscriber {
         #expect(dictation.pending == 0)
     }
 
+    @Test func wordsShowAsTheyAreSaidAndTheFinishedStretchTakesTheirPlace() async {
+        let dictation = StretchDictation()
+        var shown: [String] = []
+        let session = dictation.attach(FakeTranscriber()) { shown.append($0) }
+        dictation.heard(Data("First one.".utf8), range: 0..<100, session: session)
+        await dictation.settle()
+        // Still talking: the last word may be cut short, so it waits.
+        await dictation.look(Data("and then we went".utf8), range: 100..<200, settled: false, session: session)
+        #expect(shown.last == "First one. and then we")
+        // A pause: the last word is whole.
+        await dictation.look(Data("and then we went home".utf8), range: 100..<300, settled: true, session: session)
+        #expect(shown.last == "First one. and then we went home")
+        dictation.heard(Data("And then we went home.".utf8), range: 100..<320, session: session)
+        await dictation.settle()
+        #expect(shown.last == "First one. And then we went home.")
+        // A look that comes back after its stretch finished changes nothing.
+        await dictation.look(Data("and then we".utf8), range: 100..<180, settled: false, session: session)
+        #expect(shown.last == "First one. And then we went home.")
+        #expect(dictation.saying.isEmpty)
+    }
+
     @Test func aFailureStopsAndKeepsWhatWasWritten() async {
         let dictation = StretchDictation()
         let fake = FakeTranscriber(failOn: "for two")
@@ -85,52 +106,60 @@ private actor FakeTranscriber: StretchTranscriber {
 
 @MainActor
 @Suite struct DictationSecondPassTests {
-    /// A recording where each stretch is its words, so writing a span out again gives what the test says it does.
-    private func dictation(_ said: [String], again: String, typed: Bool = false) async -> (StretchDictation, String) {
+    /// A recording where each stretch is its words, a second each, so writing a span out again gives what the test
+    /// says it does.
+    private func dictation(_ said: [String], seconds: Int = 1, again: String) async -> (StretchDictation, FakeTranscriber) {
         let dictation = StretchDictation()
-        var draft = ""
-        var place = DictationDraft(base: draft)
         let fake = FakeTranscriber()
-        let session = dictation.attach(fake, onText: { draft = place.apply($0, to: draft) },
-                                       onRevise: { text in
-                                           guard let shown = place.revise(text, in: draft) else { return false }
-                                           draft = shown
-                                           return true
-                                       },
-                                       recording: { _ in Data(again.utf8) })
+        let session = dictation.attach(fake, onText: { _ in }, recording: { _ in Data(again.utf8) })
         for (index, words) in said.enumerated() {
-            dictation.heard(Data(words.utf8), range: (index * 16_000)..<((index + 1) * 16_000), session: session)
+            let start = index * seconds * 16_000
+            dictation.heard(Data(words.utf8), range: start..<(start + seconds * 16_000), session: session)
         }
         await dictation.settle()
-        if typed { draft += " (typed)" }
-        await dictation.recheck(session: session)
-        return (dictation, draft)
+        return (dictation, fake)
     }
 
     @Test func stretchesReadAsAWholeReplaceTheParts() async {
-        let (dictation, draft) = await dictation(["Can you move the", "meeting to two", "too late."],
-                                                 again: "Can you move the meeting to 2? Too late.")
-        #expect(draft == "Can you move the meeting to 2? Too late.")
-        #expect(dictation.transcript == draft)
-        #expect(dictation.pieces.count == 1)
+        let (dictation, _) = await dictation(["Can you move the", "meeting to two", "too late."],
+                                             again: "Can you move the meeting to 2? Too late.")
+        #expect(await dictation.reread()?.text() == "Can you move the meeting to 2? Too late.")
+    }
+
+    /// Reading over in a pause held up the words said after it.
+    @Test func nothingIsReadOverWhileListening() async throws {
+        let said = ["Can you move the", "meeting to two"]
+        let (dictation, fake) = await dictation(said, again: "Can you move the meeting to 2?")
+        try await Task.sleep(for: .seconds(2))
+        #expect(await fake.asked == said)
+        #expect(dictation.transcript == "Can you move the meeting to two")
     }
 
     @Test func aMadeUpSentenceIsSetAside() async {
-        let (_, draft) = await dictation(["Can you move the", "meeting to two"], again: "Thanks for watching, please subscribe.")
-        #expect(draft == "Can you move the meeting to two")
-    }
-
-    @Test func typingMeanwhileKeepsTheFirstVersion() async {
-        let (dictation, draft) = await dictation(["Can you move the", "meeting to two"], again: "Can you move the meeting to 2?",
-                                                 typed: true)
-        #expect(draft == "Can you move the meeting to two (typed)")
-        #expect(dictation.pieces.count == 2)
+        let (dictation, _) = await dictation(["Can you move the", "meeting to two"], again: "Thanks for watching, please subscribe.")
+        #expect(await dictation.reread()?.text() == "Can you move the meeting to two")
     }
 
     @Test func oneStretchIsntReadAgain() async {
-        let (dictation, draft) = await dictation(["Can you move the meeting"], again: "Something else entirely here")
-        #expect(draft == "Can you move the meeting")
-        #expect(dictation.pieces.count == 1)
+        let (dictation, _) = await dictation(["Can you move the meeting"], again: "Something else entirely here")
+        #expect(dictation.reread() == nil)
+    }
+
+    @Test func aLongDictationIsReadInPartsThatFit() async {
+        // Four stretches of 10 s, with 28 s heard at a time: two and two.
+        let (dictation, fake) = await dictation(["one two", "three four", "one two", "three four"], seconds: 10,
+                                                again: "One two three four.")
+        #expect(dictation.reread()?.groups.map(\.count) == [2, 2])
+        #expect(await dictation.reread()?.text() == "One two three four. One two three four.")
+        #expect(await fake.asked.count == 6)
+    }
+
+    @Test func aNewDictationDoesntWaitForTheOldOnesReread() async {
+        let (dictation, fake) = await dictation(["Can you move the", "meeting to two"], again: "Can you move the meeting to 2?")
+        let reread = dictation.reread()
+        dictation.attach(fake, onText: { _ in })
+        #expect(await reread?.text() == "Can you move the meeting to two")
+        #expect(await fake.asked.count == 2)
     }
 
     @Test func faithfulMeansMostlyTheSameWords() {
@@ -147,6 +176,20 @@ private actor FakeTranscriber: StretchTranscriber {
         #expect(place.revise("Book a table.", in: draft) == "Hi Book a table.")
         draft = "Hi Book a table. Thanks"
         #expect(place.revise("Book a table!", in: draft) == nil)
+    }
+
+    @Test func goingOnWhileTidyingKeepsBothAsOnePiece() {
+        var first = DictationDraft(base: "Hi")
+        let draft = first.apply("book a table", to: "Hi")
+        guard var next = first.continued(in: draft) else { Issue.record("not continued"); return }
+        // Nothing more was said: the words carried over are still there to tidy.
+        #expect(next.dictated == "book a table")
+        let more = next.apply(next.whole("for two"), to: draft)
+        #expect(more == "Hi book a table for two")
+        #expect(next.revise("Book a table for two.", in: more) == "Hi Book a table for two.")
+        // Typed after, so the new words start afresh.
+        #expect(first.continued(in: draft + " please") == nil)
+        #expect(DictationDraft(base: "Hi").continued(in: "Hi") == nil)
     }
 
     @Test func barsShowSoftSpeechAndKeepTheRoomLow() {
@@ -230,6 +273,30 @@ private actor FakeTranscriber: StretchTranscriber {
         #expect((last?.1.count ?? 0) >= Int(1.6 * 16_000))
     }
 
+    /// Most of a sentence is far below its loudest moment. Soft words before and after the loud part aren't quiet,
+    /// and used to be trimmed as if they were.
+    @Test(.timeLimit(.minutes(1))) func softWordsAroundLouderOnesAreKept() async throws {
+        let soft = try recording([(0.5, false), (1.5, true)], peak: 95, room: 12)
+        let loud = try recording([(0.8, true)], peak: 400, room: 12)
+        let tail = try recording([(1.2, true), (1.0, false)], peak: 95, room: 12)
+        let whole = FileManager.default.temporaryDirectory.appending(path: "hermit-dictation-\(UUID().uuidString).wav")
+        defer { for file in [soft, loud, tail, whole] { try? FileManager.default.removeItem(at: file) } }
+        var samples: [Int16] = []
+        for file in [soft, loud, tail] {
+            samples += try Data(contentsOf: file).dropFirst(44).withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+        }
+        try UtteranceDetector.wav(samples).write(to: whole)
+        let listener = CallListener(detector: StretchDictation.detector(), keepsListening: true, keepsWholeSession: true)
+        let got = Got()
+        listener.onStretch = { _, range in got.add(range) }
+        listener.resume()
+        try listener.play(whole)
+        try await Task.sleep(for: .seconds(5.6))
+        if let last = listener.finishStretch() { got.add(last.1) }
+        #expect((got.ranges.first?.lowerBound ?? .max) <= Int(0.5 * 16_000))
+        #expect((got.ranges.last?.upperBound ?? 0) >= Int(4.0 * 16_000))
+    }
+
     @Test func aSilentRecordingStillGivesNothing() throws {
         let listener = CallListener(detector: StretchDictation.detector(), keepsListening: true, keepsWholeSession: true)
         listener.resume()
@@ -275,6 +342,30 @@ private actor FakeTranscriber: StretchTranscriber {
         for _ in 0..<8 { _ = detector.feed(level: 0.06, seconds: 0.02) }
         let bump = detector.finish()
         #expect(!bump)
+    }
+
+    @Test func aRoomWithAHumStillHasPauses() {
+        // A hum well over the lowest bar, with speech over it, then only the hum.
+        var detector = StretchDictation.detector()
+        var outcomes: [UtteranceDetector.Outcome] = []
+        for _ in 0..<40 { outcomes.append(detector.feed(level: 0.003, seconds: 0.1)) }
+        for _ in 0..<20 { outcomes.append(detector.feed(level: 0.012, seconds: 0.1)) }
+        #expect(detector.inSpeech)
+        for _ in 0..<10 { outcomes.append(detector.feed(level: 0.003, seconds: 0.1)) }
+        #expect(!detector.inSpeech)
+        #expect(outcomes.contains(.ended))
+        #expect(detector.noiseFloor > 0.0025)
+    }
+
+    @Test func softSpeechStartsAStretchFromTheFirstWord() {
+        var detector = StretchDictation.detector()
+        #expect(detector.feed(level: 0.0025, seconds: 0.1) == .none)
+        #expect(detector.feed(level: 0.0025, seconds: 0.1) == .started)
+    }
+
+    @Test func looksSpreadOutAsASentenceGrows() {
+        #expect(StretchDictation.liveStep(at: 16_000 * 2) == StretchDictation.liveStep)
+        #expect(StretchDictation.liveStep(at: 16_000 * 20) == 16_000 * 2)
     }
 
     @Test func aStretchIsCutBeforeWhispersWindow() {
@@ -371,41 +462,42 @@ struct StagedTidyTests {
         #expect(tidied == "Book the room for Tuesday.")
     }
 
-    @Test func aSlowTidyIsLeftBehind() async {
+    @Test nonisolated func aSlowTidyIsLeftBehind() async {
         let clock = ContinuousClock.now
         let tidied = await ChatModel.tidied({
-            try? await Task.sleep(for: .seconds(60))
+            try? await Task.sleep(for: .seconds(120))
             return "Too late."
         }, wait: .milliseconds(200))
         #expect(tidied == nil)
-        #expect(ContinuousClock.now - clock < .seconds(30))
+        #expect(ContinuousClock.now - clock < .seconds(60))
     }
 
-    @Test func noTidyMeansTheWordsAsSaid() async {
+    @Test nonisolated func noTidyMeansTheWordsAsSaid() async {
         let clock = ContinuousClock.now
-        #expect(await ChatModel.tidied({ nil }, wait: .seconds(60)) == nil)
-        #expect(ContinuousClock.now - clock < .seconds(30))
+        #expect(await ChatModel.tidied({ nil }, wait: .seconds(120)) == nil)
+        #expect(ContinuousClock.now - clock < .seconds(60))
     }
 
     // Measure on the generic executor: unrelated voice suites can block the main actor while the
     // headless simulator initializes audio. That delay is not time spent waiting for the tidy request.
     @Test nonisolated func deadlineDoesNotWaitForAnIndependentRequest() async {
+        // A request far longer than the limit tells the two apart, however slow the machine is.
         // The production closure awaits an already-running request. Cancelling the waiter does not
         // cancel that request, unlike the sleep directly inside a task-group child in the test above.
         let request = Task<String?, Never> {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(120))
             return "Too late."
         }
         defer { request.cancel() }
         let clock = ContinuousClock.now
         let result = await ChatModel.tidied({ await request.value }, wait: .milliseconds(50))
         #expect(result == nil)
-        #expect(ContinuousClock.now - clock < .seconds(2))
+        #expect(ContinuousClock.now - clock < .seconds(60))
     }
 
     @Test nonisolated func cancellingTheWaitDoesNotWaitForTheRequest() async {
         let request = Task<String?, Never> {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(120))
             return "Too late."
         }
         defer { request.cancel() }
@@ -415,7 +507,7 @@ struct StagedTidyTests {
         waiter.cancel()
         let result = await waiter.value
         #expect(result == nil)
-        #expect(ContinuousClock.now - clock < .seconds(2))
+        #expect(ContinuousClock.now - clock < .seconds(60))
     }
 
     @Test func sendWithNothingDictatedGoesAtOnce() {

@@ -41,14 +41,30 @@ final class GroupChatModel {
         working = active.sorted()
     }
 
-    func send(_ text: String) {
-        Task {
-            do {
-                try await api?.sendToGroup(room.id, text: text)
-                await refresh()
-            } catch {
-                errorText = AppStore.friendly(error)
-            }
+    /// True once the Mac has the message. Otherwise `errorText` says why, for the words to go back in the box.
+    func send(_ text: String) async -> Bool {
+        do {
+            guard let api else { throw APIError(status: 0, message: "Connect to Hermes first.") }
+            try await api.sendToGroup(room.id, text: text)
+            errorText = nil
+            Task { await refresh() }
+            return true
+        } catch {
+            errorText = Delivery(error) == .unsure ? "No answer from your \(Host.name), so this may already be in the group. Check before sending it again."
+                : AppStore.friendly(error)
+            return false
+        }
+    }
+
+    /// Ends the group for everyone. True only when the Mac did it.
+    func disband() async -> Bool {
+        do {
+            guard let api else { throw APIError(status: 0, message: "Connect to Hermes first.") }
+            try await api.groupAction(room.id, "disband")
+            return true
+        } catch {
+            errorText = AppStore.friendly(error)
+            return false
         }
     }
 
@@ -99,7 +115,7 @@ struct GroupChatView: View {
         .confirmationDialog("End this group for everyone?", isPresented: $confirmDisband, titleVisibility: .visible) {
             Button("End Group", role: .destructive) {
                 Task {
-                    try? await store.pairedProfiles.first.flatMap { store.api(for: $0) }?.groupAction(room.id, "disband")
+                    guard await model?.disband() == true else { return Haptics.warning() }
                     store.removeGroup(room)
                     dismiss()
                 }
@@ -109,9 +125,16 @@ struct GroupChatView: View {
 
     private func sendDraft() {
         guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard let model else { return }
         Haptics.tap()
-        model?.send(draft)
+        let text = draft
         draft = ""
+        Task {
+            guard await !model.send(text) else { return }
+            // Before anything typed meanwhile, so neither is lost.
+            draft = draft.isEmpty ? text : text + "\n" + draft
+            Haptics.warning()
+        }
     }
 
     private var emptyState: some View {
@@ -215,7 +238,7 @@ struct GroupChatView: View {
                         } label: {
                             TeammateFace(handle: member, size: 28)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable(0.88))
                         .accessibilityLabel("Mention \(store.displayName(handle: member))")
                     }
                 }
@@ -243,7 +266,7 @@ struct GroupChatView: View {
                         .frame(width: 38, height: 38)
                         .background(Theme.pill, in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable(0.88))
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Send")
             }

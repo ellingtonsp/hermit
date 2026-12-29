@@ -108,38 +108,82 @@ final class ChatModel {
             MarkdownDocument.prepare(lines.compactMap {
                 if case .assistant(let text) = $0.kind { text } else { nil }
             })
+            Pins.follow(profile: bot.profile, lines: lines)
         }
     }
     private(set) var streamingText = "" { didSet { noteLive() } }
     /// Plain-language activity, never a tool name.
     private(set) var liveStatus = "Handling it"
     /// An SF Symbol for what the bot is doing right now, beside `liveStatus`.
-    private(set) var liveIcon = ActivityIcon.thinking
+    private(set) var liveIcon = ActivityIcon.thinking { didSet { liveApp = nil } }
+    /// The site of the connector the current step calls, whose icon stands in for the step's symbol.
+    private(set) var liveApp: String?
+    @ObservationIgnored private var browsedSite: String?
     /// The teammate being asked right now, shown as a second face while waiting.
     private(set) var liveTeammate: String?
-    private(set) var isUploading = false
+    var isUploading: Bool { uploads > 0 }
+    /// Counted, since Return can send a second message while the first one's files go up.
+    private var uploads = 0
     private(set) var modelName: String?
     private(set) var contextPercent: Int?
     /// Messages typed during a turn, sent in order when it finishes.
     private(set) var queued: [QueuedMessage] = []
+    /// On screen and not in the Mac's transcript yet, oldest first. Every reload puts them back.
+    private(set) var unsaved: [UnsavedLine] = []
+    /// This session's box. The chat screen reads it, and nothing the messages watch does.
+    private(set) var composer = Composer()
+    /// The box and the unsent messages of sessions left for another one.
+    @ObservationIgnored private var parked: [String: (composer: Composer, unsaved: [UnsavedLine])] = [:]
+    /// The turn is over and its finished reply is on its way to take the streamed one's place.
+    private var isFinishing = false
+    /// How many of the last lines are drawn under the live row: messages the bot hasn't read yet. Above the
+    /// reply it's writing they'd change places with it when it finished.
+    var linesBelowLive: Int { isRunning || isFinishing ? tail : 0 }
+    /// The newest reply, once the turn is over and nothing waits on you: when a next message may be suggested.
+    var replyToFollow: String? {
+        guard !isRunning, !isFinishing, queued.isEmpty, unsaved.isEmpty, pendingControl == nil else { return nil }
+        for line in lines.reversed() {
+            switch line.kind {
+            case .assistant, .card: return waitingCards.isEmpty ? line.id : nil
+            case .growth, .helper, .time: continue
+            default: return nil
+            }
+        }
+        return nil
+    }
+    private var tail: Int { unsaved.reduce(0) { $0 + ($1.isBelow ? $1.lines.count : 0) } }
     /// Being handed to the running turn, so the queue can't also send them.
     @ObservationIgnored private var correcting = Set<String>()
     /// Dictated messages on screen and waiting a moment for the Mac's tidy before they go to the bot.
     private var tidying = Set<String>()
-    private(set) var lastFailedInput: String?
+    /// The first message that didn't go, for Retry.
+    var lastFailedInput: String? { unsaved.first { $0.place == .failed }?.input }
+    /// Messages that didn't go, which say so on a long press and don't count as having answered a card.
+    var notSent: Set<String> { Set(unsaved.filter { $0.place == .failed }.map(\.id)) }
     /// Haptics only make sense while this chat is on screen.
     /// The chat is the open screen. It stays true while the app is in the background.
     @ObservationIgnored var isOpen = false
     /// Open and actually on screen. A reply that lands while the phone is locked hasn't been seen.
     var isVisible: Bool { isOpen && UIApplication.shared.applicationState == .active }
     private(set) var pendingControl: PendingControl? { didSet { noteLive() } }
-    private(set) var isRunning = false { didSet { noteLive() } }
+    private(set) var isRunning = false {
+        didSet {
+            noteLive()
+            if oldValue, !isRunning { BrowserPiP.shared.botFinished(profile: bot.profile) }
+        }
+    }
     /// True when the row under the messages has nothing in it: no streamed reply, no working line and
     /// nothing to approve. Kept beside the values it's made from and not watched, so the transcript can
     /// read it while placing rows without being redrawn for every revealed word.
     @ObservationIgnored private(set) var liveIsBare = true
 
-    private func noteLive() { liveIsBare = streamingText.isEmpty && pendingControl == nil && !isRunning }
+    /// True when it holds no reply and nothing to approve, though it may say what the bot is doing.
+    @ObservationIgnored private(set) var liveIsShort = true
+
+    private func noteLive() {
+        liveIsShort = streamingText.isEmpty && pendingControl == nil
+        liveIsBare = liveIsShort && !isRunning
+    }
     /// The line this bot keeps under the header, and the mini apps it offers.
     private(set) var pinnedStatus: PinnedStatus?
     private(set) var miniApps: [MiniApp] = []
@@ -150,8 +194,6 @@ final class ChatModel {
     /// The thinking effort chosen for this chat here, if any. Hermes doesn't report it back.
     private(set) var thinkingEffort: String?
     @ObservationIgnored private var loadingCommands = false
-    /// Words from a message whose files failed to upload, for the composer to put back.
-    var failedDraft: String?
     /// What a bot is doing in a turn this phone didn't start, such as one from Telegram or a routine.
     var awayActivity: String? {
         guard !isRunning, let session = bot.sessionId, let state = store?.inbox[session], state.working else { return nil }
@@ -168,12 +210,24 @@ final class ChatModel {
     private(set) var soloTaken: Set<String> = []
     @ObservationIgnored private var soloWatching = false
     var errorText: String?
+    /// The error a failed load left, so the next one that works can take it away, and only it.
+    @ObservationIgnored private var loadProblem: String?
     /// Fires with the final text of each completed turn, for voice mode.
     @ObservationIgnored var onReply: ((String) -> Void)?
 
     @ObservationIgnored private weak var store: AppStore?
     @ObservationIgnored private var runId: String?
+    /// A steer Hermes couldn't fit into the turn, handed back when the turn ended.
+    @ObservationIgnored private var lateSteer: String?
+    /// A tool is running and no words have come since. A steer sent now is read when it's done.
+    @ObservationIgnored private var isInStep = false
+    /// The rows from before this turn.
+    @ObservationIgnored private var rowsBefore: Set<String> = []
+    /// The reply still in the live row after its turn ended, until the reload brings it as a row.
+    @ObservationIgnored private var landing: ChatLine?
     @ObservationIgnored private var loaded = false
+    /// Loads under way, so the regular look for news doesn't start another beside a slow one.
+    @ObservationIgnored private var loading = 0
     @ObservationIgnored private var seenIds = Set<String>()
     @ObservationIgnored private var narrator = ActivityNarrator()
     @ObservationIgnored private var ticker: Task<Void, Never>?
@@ -213,16 +267,84 @@ final class ChatModel {
 
     /// Fills in the saved transcript before the chat is opened, so it never appears empty.
     func preload() async {
-        guard !loaded, lines.isEmpty, let session = bot.sessionId,
+        guard !loaded, rowsSession == nil, let session = bot.sessionId,
               let cached = await ChatCache.snapshot(session: session),
-              !loaded, lines.isEmpty, bot.sessionId == session else { return }
+              !loaded, rowsSession == nil, bot.sessionId == session else { return }
         // Keep the source rows too. Restoring only the visible lines forced the first refresh to
         // download all 500 rows again, even with a complete transcript already on disk.
         rows = cached.rows
         rowsSession = session
         callRecords = cached.calls
         seenIds = Set(cached.rows.map(\.id))
-        lines = cached.lines
+        publish(cached.lines)
+    }
+
+    /// Shows the chat built from `rows`, with what the Mac doesn't have yet still in it.
+    private func publish(_ built: [ChatLine]) {
+        let merged = UnsavedLine.merge(unsaved, into: built, rows: rows)
+        // Assigning equal lines would still wake every view watching them.
+        if merged.lines != lines { lines = merged.lines }
+        guard merged.unsaved != unsaved else { return }
+        // One that seemed to fail and had arrived after all has nothing to retry.
+        let left = Set(merged.unsaved.map(\.id))
+        for line in unsaved where line.place == .failed && !left.contains(line.id) {
+            if errorText == line.problem { errorText = nil }
+            settle(line.card)
+        }
+        unsaved = merged.unsaved
+    }
+
+    /// Adds a line the Mac has or will have, above the messages still waiting for the bot.
+    private func add(_ line: ChatLine) { lines.insert(line, at: max(0, lines.count - tail)) }
+
+    /// Shows a message at once, before the Mac has it.
+    private func show(_ input: String, id: String, lines shown: [ChatLine]? = nil, card: UnsavedLine.Card? = nil) {
+        let shown = shown ?? Self.userLines(input, id: id)
+        withAnimation(.spring(duration: 0.35, bounce: 0.3)) { lines += shown }
+        unsaved.append(UnsavedLine(id: id, input: input, lines: shown, card: card))
+    }
+
+    /// Takes a message that never went off the screen.
+    private func takeAway(_ id: String) {
+        guard let line = unsaved.first(where: { $0.id == id }) else { return }
+        let shown = Set(line.lines.map(\.id))
+        unsaved.removeAll { $0.id == id }
+        lines.removeAll { shown.contains($0.id) }
+    }
+
+    private func change(_ id: String, _ edit: (inout UnsavedLine) -> Void) {
+        guard let index = unsaved.firstIndex(where: { $0.id == id }) else { return }
+        edit(&unsaved[index])
+    }
+
+    /// Moves messages the bot is now reading from under the live row to the end of the chat above it.
+    private func raise(_ which: (UnsavedLine) -> Bool) {
+        let rising = unsaved.filter { $0.isBelow && which($0) }
+        guard !rising.isEmpty else { return }
+        let ids = Set(rising.map(\.id)), shown = Set(rising.flatMap { $0.lines.map(\.id) })
+        var rest = lines.filter { !shown.contains($0.id) }
+        rest.insert(contentsOf: rising.flatMap(\.lines), at: max(0, rest.count - (tail - shown.count)))
+        for index in unsaved.indices where ids.contains(unsaved[index].id) { unsaved[index].isBelow = false }
+        if rest != lines { lines = rest }
+    }
+
+    /// Hermes gives a steer to the bot after the step that was running, so it moves up once that step is over.
+    private func raiseSteers(step: Bool) {
+        isInStep = step
+        guard unsaved.contains(where: { $0.isBelow && $0.place == .given }) else { return }
+        raise { $0.place == .given && $0.sawStep }
+        if step { for index in unsaved.indices where unsaved[index].place == .given { unsaved[index].sawStep = true } }
+    }
+
+    /// Keeps what a reply had said so far, for when the Mac hasn't saved it yet. `before` is the message that
+    /// cut it off.
+    private func keepReply(_ text: String, kind: UnsavedLine.Kind, before: String? = nil) -> ChatLine {
+        let id = UUID().uuidString
+        let line = ChatLine(id: id, kind: .assistant(text))
+        var kept = UnsavedLine(id: id, kind: kind, input: text, lines: [line], isBelow: false)
+        kept.give(rows: rows)
+        unsaved.insert(kept, at: before.flatMap { id in unsaved.firstIndex { $0.id == id } } ?? unsaved.count)
+        return line
     }
 
     /// The rows the lines were last built from, and their chat, so a reload can ask for only the newest.
@@ -273,7 +395,8 @@ final class ChatModel {
         seenIds = Set(merged.map(\.id))
         let calls = callRecords
         let built = await Task.detached(priority: .userInitiated) { Self.mergedLines(merged, calls: calls) }.value
-        if rowsSession == session { lines = built }
+        guard rowsSession == session else { return false }
+        publish(built)
         return true
     }
 
@@ -285,16 +408,22 @@ final class ChatModel {
         guard store?.isDemo != true else { return }
         guard force || !loaded, let api else { return }
         let timing = PerformanceTrace("chat load")
-        defer { timing.mark("finished") }
+        loading += 1
+        defer {
+            loading -= 1
+            timing.mark("finished")
+        }
         await preload()
         timing.mark("cache ready", count: lines.count)
         if bot.followsBotChat {
             do {
                 let chat = try await api.botChat()
+                // Another session was opened while this asked, and loads itself.
+                guard bot.followsBotChat else { return }
                 store?.botChatIds[bot.profile] = chat.id
                 if chat.id != bot.sessionId { adopt(sessionId: chat.id) }
             } catch {
-                errorText = AppStore.friendly(error)
+                if bot.followsBotChat { loadFailed(error) }
                 return
             }
         }
@@ -319,18 +448,21 @@ final class ChatModel {
                     return merged
                 }.value
             }
+            guard bot.sessionId == session else { return }
             var rows: [TranscriptMessage]
             if let merged { rows = merged } else { rows = try await api.messages(session: session) }
+            guard bot.sessionId == session else { return }
             timing.mark(merged == nil ? "full response" : "tail response", count: rows.count)
             // Older rows fetched for a search result while this was loading stay in front of the newest 500.
             if merged == nil, rowsSession == session, let first = rows.first,
                let start = self.rows.firstIndex(where: { $0.id == first.id }), start > 0 {
                 rows = Array(self.rows[..<start]) + rows
             }
+            let calls = await callRecords ?? []
+            guard bot.sessionId == session else { return }
             self.rows = rows
             rowsSession = session
             seenIds = Set(rows.map(\.id))
-            let calls = await callRecords ?? []
             timing.mark("call history ready", count: calls.count)
             self.callRecords = calls
             // Off the main thread, so it can't stall the push into the chat.
@@ -367,15 +499,24 @@ final class ChatModel {
                 return lines
             }.value
             timing.mark("layout ready", count: built.count)
-            // Assigning equal lines would still wake every view watching them.
-            if built != lines { lines = built }
+            // Another session was opened meanwhile, and these lines aren't its own.
+            guard bot.sessionId == session else { return }
+            publish(built)
             timing.mark("published")
             // The finished reply takes the streamed one's place in the same step. A moment apart, the list
             // held both, jumped to fit them, then lost one and had to settle again.
             if endsStream {
                 endsStream = false
+                isFinishing = false
+                landing = nil
                 streamingText = ""
             }
+            if let problem = loadProblem {
+                if errorText == problem { errorText = nil }
+                loadProblem = nil
+            }
+            // A message that still hasn't gone keeps its reason and its Retry.
+            if errorText == nil, !isRunning { errorText = unsaved.first { $0.place == .failed }?.problem }
             // Only when you're looking at it. A chat also reloads when its bot finishes a turn, and
             // marking it read then wiped out the unread badge for a reply you hadn't seen.
             if isVisible { store?.markRead(bot) }
@@ -387,19 +528,31 @@ final class ChatModel {
                 editedCards = (try? JSONDecoder().decode([String: RichCard].self, from: saved)) ?? [:]
             }
             loaded = true
+            // Held back by a reload that failed at the end of the turn.
+            if !justReplied, lateSteer != nil {
+                sendLateSteer()
+                sendNextQueued(api: api)
+            }
         } catch {
-            errorText = AppStore.friendly(error)
+            if bot.sessionId == session { loadFailed(error) }
         }
+    }
+
+    /// Never in place of another error: that one may be about a message that didn't go.
+    private func loadFailed(_ error: Error) {
+        guard errorText == nil || errorText == loadProblem else { return }
+        loadProblem = AppStore.friendly(error)
+        errorText = loadProblem
     }
 
     /// Picks up anything added from Desktop, Telegram or a routine while this chat is open.
     func syncTail() async {
         // A turn from this phone watches its own controls and transcript every couple of seconds, so
         // asking again here only doubled the requests to a Mac that's busy with the turn.
-        guard !isRunning else { return }
+        guard !isRunning, loading == 0 else { return }
         await refreshControls()
-        guard !isRunning, let session = bot.sessionId, let api,
-              let rows = try? await api.recentMessages(session: session) else { return }
+        guard !isRunning, loading == 0, let session = bot.sessionId, let api,
+              let rows = try? await api.recentMessages(session: session), bot.sessionId == session else { return }
         if rows.contains(where: { !seenIds.contains($0.id) }) { await load(force: true) }
     }
 
@@ -417,7 +570,13 @@ final class ChatModel {
     /// Runs a slash command in Hermes. Its printed result opens in a sheet. A command that stands for a
     /// message, such as a skill, is sent to the bot as that message.
     func runCommand(_ command: String) async {
-        guard let session = bot.sessionId, let api else { return }
+        guard let session = bot.sessionId, let api else {
+            // Hermes runs a command inside a session, and a new chat has none until its first message.
+            composer.giveBack(command)
+            errorText = "Commands work once a chat has started. Send a message first."
+            return
+        }
+        let box = composer
         errorText = nil
         do {
             let reply: SlashReply = try await api.sessionControl("slash", session: session, fields: ["command": command], timeout: 120)
@@ -432,6 +591,7 @@ final class ChatModel {
             await load(force: true, full: true)
             await refreshControls()
         } catch {
+            box.giveBack(command)
             errorText = AppStore.friendly(error)
         }
     }
@@ -482,10 +642,34 @@ final class ChatModel {
     }
 
     func retry() {
-        guard let input = lastFailedInput else { return }
-        lastFailedInput = nil
-        if case .user(let text)? = lines.last?.kind, text == input { lines.removeLast() }
-        send(input)
+        errorText = nil
+        // In the order they were sent. The rest queue behind the first.
+        for line in unsaved where line.place == .failed {
+            takeAway(line.id)
+            mark(line.card)
+            send(line.input, card: line.card)
+        }
+    }
+
+    /// Sends your last message again in new words: the old turn comes out of the chat first. If it can't, the
+    /// words go back in the box they came from, whether or not the chat is still open.
+    func replace(message: Int, with text: String, mode: BusySend, tidy: TidyLater?) async -> Bool {
+        let box = composer, session = bot.sessionId
+        do {
+            try await undo(through: message)
+            guard bot.sessionId == session else {
+                box.giveBack(text)
+                return false
+            }
+            send(text, attachments: [], mode: mode, tidy: tidy)
+            return true
+        } catch {
+            // Nothing was changed. Typed over meanwhile, it's only words: sending must not take the old turn out.
+            if box.draft.isEmpty { box.replacing = message }
+            box.giveBack(text)
+            if bot.sessionId == session { errorText = "Couldn't replace the old message. " + AppStore.friendly(error) }
+            return false
+        }
     }
 
     /// A blank chat. Its session is made with the first message. A main bot leaves its Bot Chat for it.
@@ -497,7 +681,10 @@ final class ChatModel {
 
     /// Another session can open: nothing is running, or the Mac has the turn and nothing waits behind it. A call
     /// waiting on this turn's reply keeps the chat here too, or it would hear that the job failed.
-    var canSwitch: Bool { tidying.isEmpty && (!isRunning || (turnSubmitted && queued.isEmpty && onReply == nil)) }
+    /// So does a message still uploading or queued, which belongs to this session.
+    var canSwitch: Bool {
+        tidying.isEmpty && !isUploading && queued.isEmpty && (!isRunning || (turnSubmitted && onReply == nil))
+    }
 
     /// Opens another of this profile's sessions here, or the Bot Chat again with nil.
     func open(session: String?) {
@@ -513,19 +700,31 @@ final class ChatModel {
     }
 
     private func switchTo(session: String?, picked: Bool?) {
+        parked[bot.sessionId ?? ""] = (composer, unsaved)
+        let back = parked.removeValue(forKey: session ?? "")
+        composer = back?.composer ?? Composer()
+        unsaved = back?.unsaved ?? []
+        // A turn still tidying up after itself must not touch the session that opens now.
+        turn += 1
+        endsStream = false
+        isFinishing = false
+        landing = nil
+        streamingText = ""
+        lateSteer = nil
+        loadProblem = nil
         var updated = bot
         updated.sessionId = session
         updated.pickedSession = picked
         bot = updated
         store?.upsert(updated)
-        lines = []
+        lines = unsaved.flatMap(\.lines)
         rows = []
         rowsSession = nil
         callRecords = []
         seenIds = []
         answeredCards = [:]
         editedCards = [:]
-        errorText = nil
+        errorText = unsaved.first { $0.place == .failed }?.problem
         pinnedStatus = nil
         miniApps = []
         modelName = nil
@@ -533,13 +732,13 @@ final class ChatModel {
         loaded = false
     }
 
-    func send(_ text: String, mode: BusySend = .queue) {
+    func send(_ text: String, mode: BusySend = .queue, card: UnsavedLine.Card? = nil) {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
         // A dictated message just before this one is still waiting on its tidy, and goes first.
         if isRunning || !tidying.isEmpty {
             let id = UUID().uuidString
-            withAnimation(.spring(duration: 0.35, bounce: 0.3)) { lines += Self.userLines(input, id: id) }
+            show(input, id: id, card: card)
             hold(id: id, input: input, mode: isRunning ? mode : .queue)
             return
         }
@@ -548,23 +747,29 @@ final class ChatModel {
             return
         }
         guard let api else {
-            errorText = "This bot has no API key. Pair it again in Settings."
+            errorText = Self.noKey
+            unmark(card)
             return
         }
         errorText = nil
         isRunning = true
-        withAnimation(.spring(duration: 0.35, bounce: 0.3)) { lines += Self.userLines(input, id: UUID().uuidString) }
+        let id = UUID().uuidString
+        show(input, id: id, card: card)
         store?.updateSummary(bot, preview: Self.split(input).text, date: .now, read: isVisible)
         ShareSuggestions.donate(bot: bot)
-        begin(input, api: api)
+        begin(id, input, api: api)
     }
+
+    private nonisolated static let noKey = "This bot has no API key. Pair it again in Settings."
 
     /// Cards still waiting on you in this chat, newest first. The Mac decides when it can, since it also
     /// knows about cards dismissed on other devices. Without it, the shared rule decides alone.
     /// Cards the Mac says wait on you that this chat can't show: compacting hid their rows, or they're further back
     /// than the chat loads. The Mac sends each card whole, so it can still be shown and answered.
     var cardsFromMac: [ChatLine] {
-        guard let session = bot.sessionId, let needs = store?.inbox[session]?.needs else { return [] }
+        guard let session = bot.sessionId, let state = store?.inbox[session] else { return [] }
+        // One put off too, so it opens from Upcoming. `waitingCards` leaves those out.
+        let needs = state.needs + (state.upcoming ?? [])
         let shown = Set(lines.map(\.id))
         return needs.compactMap { need in
             guard let id = need.card, let full = need.full, !shown.contains(id) else { return nil }
@@ -598,7 +803,7 @@ final class ChatModel {
 
     var waitingCards: [ChatLine] {
         let fromMac = bot.sessionId.flatMap { store?.inbox[$0] }.map { Set($0.needs.compactMap(\.card)) }
-        let answered = Decisions.answered(in: lines)
+        let answered = Decisions.answered(in: sentLines)
         return (lines.reversed() + cardsFromMac).filter { line in
             guard case .card(let card) = line.kind, Decisions.asksSomething(card), answeredCards[line.id] == nil,
                   !answered.contains(line.id) else { return false }
@@ -606,6 +811,43 @@ final class ChatModel {
             if let job = soloJobs[line.id], !job.isFailed { return false }
             return fromMac?.contains(line.id) ?? true
         }
+    }
+
+    /// The chat without messages that never went, which haven't answered anything.
+    var sentLines: [ChatLine] {
+        let notSent = notSent
+        return notSent.isEmpty ? lines : lines.filter { !notSent.contains($0.id) }
+    }
+
+    /// Shows a card as answered the moment it's tapped. The Mac is told once the answer has reached the bot:
+    /// told before, a card whose answer never went stayed dealt with on every device.
+    private func mark(_ card: UnsavedLine.Card?) {
+        guard let card, let label = card.label else { return }
+        answeredCards[card.id] = label
+        saveAnswers()
+        if card.closes, let session = bot.sessionId { store?.closeNeed(session: session, card: card.id) }
+    }
+
+    /// The answer never went, so the card waits on you again.
+    private func unmark(_ card: UnsavedLine.Card?) {
+        guard let card, let label = card.label, answeredCards[card.id] == label else { return }
+        answeredCards[card.id] = nil
+        saveAnswers()
+    }
+
+    /// The bot has the answer.
+    private func settle(_ card: UnsavedLine.Card?) {
+        guard let card, let label = card.label else { return }
+        if answeredCards[card.id] == nil {
+            answeredCards[card.id] = label
+            saveAnswers()
+        }
+        if card.closes { close(card: card.id, dismissed: false) }
+    }
+
+    private func saveAnswers() {
+        guard let session = bot.sessionId else { return }
+        UserDefaults.standard.set(answeredCards, forKey: "answeredCards.\(session)")
     }
 
     /// Answered or dismissed: it stops waiting here, on Home and on the Mac. `session` is the chat the card lives
@@ -661,9 +903,8 @@ final class ChatModel {
             sendAnswer(message, action: action, onCard: id, mode: route == .steer ? .steer : .queue)
             return
         }
-        guard !isRunning else { return }
-        answeredCards[id] = action.label
-        close(card: id, dismissed: false)
+        let answer = UnsavedLine.Card(id: id, label: action.label)
+        mark(answer)
         // The card may be far back in the chat, so say which one this answers.
         let title = card(withID: id).flatMap { $0.title ?? $0.app }
         message += "\n" + Self.cardAnswerNote(title: title, choice: action.label)
@@ -673,10 +914,10 @@ final class ChatModel {
             message += "\n" + Self.finalDraftMarker + "\n" + Self.describe(final)
         }
         if let session = bot.sessionId {
-            UserDefaults.standard.set(answeredCards, forKey: "answeredCards.\(session)")
             UserDefaults.standard.set(try? JSONEncoder().encode(editedCards), forKey: "editedCards.\(session)")
         }
-        send(message)
+        // An edited card's own button, while the bot works: it waits its turn like any other answer.
+        send(message, card: answer)
     }
 
     /// Whether a card came from the turn running now: nothing you said since it, so that turn is waiting on it.
@@ -687,15 +928,12 @@ final class ChatModel {
 
     /// A card's answer sent while the bot works: settled on the card now, and steering or queued in the chat.
     private func sendAnswer(_ message: String, action: RichCard.Action, onCard id: String, mode: BusySend) {
-        answeredCards[id] = action.label
-        close(card: id, dismissed: false)
+        let answer = UnsavedLine.Card(id: id, label: action.label)
+        mark(answer)
         let title = card(withID: id).flatMap { $0.title ?? $0.app }
-        if let session = bot.sessionId {
-            UserDefaults.standard.set(answeredCards, forKey: "answeredCards.\(session)")
-        }
         Haptics.tap()
         send(message + "\n" + Self.cardAnswerNote(title: title, choice: action.label)
-             + decisionAnswerNote(onCard: id, choice: action.label), mode: mode)
+             + decisionAnswerNote(onCard: id, choice: action.label), mode: mode, card: answer)
     }
 
     /// A solo button: the Mac runs the message the bot put on the card in a short session of its own, so you can
@@ -774,29 +1012,34 @@ final class ChatModel {
 
     /// A button that runs a connector tool. The turn carries only which button on which card; the Mac's plugin
     /// finds that card in this chat and runs exactly what the bot put on it, with no model turn, and its reply
-    /// says how it went.
+    /// says how it went. While the bot works it's queued, never steered: the plugin only runs a call that
+    /// starts a turn.
     private func runCardCall(_ action: RichCard.Action, onCard id: String) {
-        guard !isRunning else { return }
+        // Already tapped and on its way.
+        guard !unsaved.contains(where: { $0.card?.id == id && $0.place != .failed && !$0.isAnswered }) else { return }
         let card = card(withID: id)
         let title = card?.title ?? ""
         // Durable calls are acknowledged by the registry after execution; a rejected stale tap must not
         // leave an optimistic success stuck on the phone.
-        if card?.decision == nil {
-            answeredCards[id] = action.done ?? action.label
-            if let session = bot.sessionId { UserDefaults.standard.set(answeredCards, forKey: "answeredCards.\(session)") }
+        let answer = UnsavedLine.Card(id: id, label: card?.decision == nil ? action.done ?? action.label : nil, closes: false)
+        if let label = answer.label {
+            answeredCards[id] = label
+            saveAnswers()
         }
         struct Tap: Encodable { let title: String; let label: String; let inputs: [String: CardValue]?; let decision: String? }
         let call = (try? JSONEncoder().encode(Tap(title: title, label: action.label, inputs: action.inputs, decision: card?.decision?.token ?? (card == nil ? nil : id))))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        send(action.label + "\n" + Self.cardCallPrefix + " " + call + "]")
+        send(action.label + "\n" + Self.cardCallPrefix + " " + call + "]", card: answer)
     }
 
     nonisolated static let cardCallPrefix = "[Card call:"
     /// What Hermes keeps in place of a turn a plugin answered itself, such as a card call. Never shown.
     nonisolated static let withheldPrompt = "[Message withheld: a pre_llm_call policy hook blocked it.]"
 
-    var mailAccounts: [MailAccount] {
-        get async { (try? await api?.mailAccounts()) ?? [] }
+    /// Throws when the Mac can't be asked, so a card can tell that from a Mac with no Gmail account.
+    func mailAccounts() async throws -> [MailAccount] {
+        guard let api else { throw APIError(status: 0, message: "Pair Hermes first.") }
+        return try await api.mailAccounts()
     }
 
     /// Sends the email directly from the Mac. The agent only hears about it afterwards, so a turn
@@ -936,7 +1179,7 @@ final class ChatModel {
     /// A call that just ended, shown at once without waiting for the next reload.
     func addCall(_ record: CallRecord) {
         guard !lines.contains(where: { $0.id == "call-\(Int(record.started))" }) else { return }
-        lines.append(ChatLine(id: "call-\(Int(record.started))", kind: .call(record)))
+        add(ChatLine(id: "call-\(Int(record.started))", kind: .call(record)))
     }
 
     /// Hidden after a card's answer. Without it, "Yes" reads as a reply to the bot's latest message.
@@ -1001,14 +1244,21 @@ final class ChatModel {
 
     /// Files go to the Mac first, then the message tells the agent where they are. Bot Chat itself
     /// refuses uploads, and this way the agent opens them with its normal tools.
-    func send(_ text: String, attachments: [PendingAttachment], mode: BusySend = .queue, tidy: TidyLater? = nil) {
+    /// `quote` is what the message replies to, only so it can go back in the box if the files don't arrive.
+    func send(_ text: String, attachments: [PendingAttachment], mode: BusySend = .queue, tidy: TidyLater? = nil,
+              quote: String? = nil) {
+        if store?.isDemo != true, api == nil {
+            composer.giveBack(Self.split(text).text, attachments: attachments, quote: quote)
+            errorText = Self.noKey
+            return
+        }
         if let tidy, attachments.isEmpty, store?.isDemo != true, api != nil { return stage(text, mode: mode, tidy: tidy) }
         guard !attachments.isEmpty else { return send(text, mode: mode) }
         if store?.isDemo == true {
             // A demo has nowhere to upload to, so the photo is shown and the made-up bot replies to the words.
             let shown = attachments.map { SentFile(name: $0.name, path: "local:\($0.id)") }
             for (file, attachment) in zip(shown, attachments) { PhotoCache.images[file.path] = attachment.thumbnail }
-            lines.append(ChatLine(id: "\(UUID().uuidString)-files", kind: .attachments(shown)))
+            add(ChatLine(id: "\(UUID().uuidString)-files", kind: .attachments(shown)))
             return send(text.isEmpty ? "Here's a file" : text, mode: mode)
         }
         guard let api else { return send(text, mode: mode) }
@@ -1016,13 +1266,14 @@ final class ChatModel {
         let id = UUID().uuidString
         let local = attachments.map { SentFile(name: $0.name, path: "local:\($0.id)") }
         for (file, attachment) in zip(local, attachments) { PhotoCache.images[file.path] = attachment.thumbnail }
-        lines.append(ChatLine(id: "\(id)-files", kind: .attachments(local)))
-        lines += Self.userLines(text, id: id)
-        isUploading = true
+        show(text, id: id, lines: [ChatLine(id: "\(id)-files", kind: .attachments(local))] + Self.userLines(text, id: id))
+        uploads += 1
+        let box = composer
         // The tidy, if one is owed, comes back while the files go up.
         let tidied = tidy.map { tidy in Task { await Self.tidied(tidy) } }
         Task {
-            defer { isUploading = false }
+            defer { uploads -= 1 }
+            var text = text
             do {
                 var notes: [String] = []
                 for attachment in attachments {
@@ -1030,17 +1281,18 @@ final class ChatModel {
                     PhotoCache.images[path] = attachment.thumbnail
                     notes.append("[Attached: \(attachment.name) | \(path)]")
                 }
-                var text = text
                 if let better = await tidied?.value {
                     text = better
                     retext(id, to: better)
                 }
                 let words = Self.split(text).text
+                change(id) { $0.input = Self.compose(text, notes: notes) }
                 submit(Self.compose(text, notes: notes), preview: words.isEmpty ? "Sent a photo" : words, id: id, mode: mode)
             } catch {
-                // Nothing reached the bot, so the bubbles come back off and the words return to the box.
-                lines.removeAll { $0.id == "\(id)-files" || $0.id.hasPrefix(id) }
-                failedDraft = text
+                // Nothing reached the bot, so the bubbles come back off and everything returns to the box it
+                // came from, open or not.
+                takeAway(id)
+                box.giveBack(Self.split(text).text, attachments: attachments, quote: quote)
                 errorText = "Couldn't send \(attachments.count == 1 ? "that file" : "those files"). " + AppStore.friendly(error)
             }
         }
@@ -1054,7 +1306,7 @@ final class ChatModel {
         guard !input.isEmpty else { return }
         let id = UUID().uuidString
         errorText = nil
-        withAnimation(.spring(duration: 0.35, bounce: 0.3)) { lines += Self.userLines(input, id: id) }
+        show(input, id: id)
         queued.append(QueuedMessage(id: id, input: input))
         tidying.insert(id)
         store?.updateSummary(bot, preview: Self.split(input).text, date: .now, read: isVisible)
@@ -1068,6 +1320,7 @@ final class ChatModel {
             guard let index = queued.firstIndex(where: { $0.id == id }) else { return }
             if let better, !better.isEmpty, better != input {
                 queued[index] = QueuedMessage(id: id, input: better)
+                change(id) { $0.input = better }
                 retext(id, to: better)
                 store?.updateSummary(bot, preview: Self.split(better).text, date: .now, read: isVisible)
             }
@@ -1076,9 +1329,9 @@ final class ChatModel {
         }
     }
 
-    /// Long enough for the Mac's tidy, which took 1.6 to 4.5 s on a phone, and no longer: past this the words go
-    /// as said.
-    nonisolated static let tidyWait = Duration.seconds(6)
+    /// Long enough for reading the stretches over and then the Mac's tidy, which took up to 6 s when its model had
+    /// to load, and no longer: past this the words go as said.
+    nonisolated static let tidyWait = Duration.seconds(8)
 
     /// The tidy, or nil if it has nothing or takes longer than `wait`.
     nonisolated static func tidied(_ tidy: @escaping TidyLater, wait: Duration = tidyWait) async -> String? {
@@ -1109,6 +1362,9 @@ final class ChatModel {
         let words = Self.split(text).text
         guard let index = lines.firstIndex(where: { $0.id == id }), case .user = lines[index].kind, !words.isEmpty else { return }
         lines[index] = ChatLine(id: id, kind: .user(words))
+        change(id) { line in
+            if let place = line.lines.firstIndex(where: { $0.id == id }) { line.lines[place] = lines[index] }
+        }
     }
 
     /// Sends a message whose chat lines are already on screen.
@@ -1120,7 +1376,7 @@ final class ChatModel {
         }
         store?.updateSummary(bot, preview: preview, date: .now, read: isVisible)
         ShareSuggestions.donate(bot: bot)
-        begin(input, api: api)
+        begin(id, input, api: api)
     }
 
     // MARK: Sending while a turn is running
@@ -1140,14 +1396,22 @@ final class ChatModel {
 
     /// Long press on a waiting message.
     func changePending(_ id: String, to mode: BusySend) {
-        guard mode != .queue, queued.contains(where: { $0.id == id }) else { return }
+        guard mode != .queue, let entry = queued.first(where: { $0.id == id }) else { return }
+        // A card's connector call only runs as a turn of its own.
+        if entry.input.contains(Self.cardCallPrefix) {
+            if mode == .interrupt { interruptAndSendNext(id) }
+            return
+        }
         correct(id, mode)
     }
 
     func removePending(_ id: String) {
         guard !correcting.contains(id) else { return }
+        guard let line = unsaved.first(where: { $0.id == id }), line.place != .given else { return }
         queued.removeAll { $0.id == id }
-        lines.removeAll { $0.id == id || $0.id.hasPrefix(id + "-") }
+        takeAway(id)
+        unmark(line.card)
+        if line.place == .failed, notSent.isEmpty, errorText == line.problem { errorText = nil }
     }
 
     /// A message stays queued until Hermes accepts it, so a refusal can never lose it.
@@ -1158,16 +1422,48 @@ final class ChatModel {
             return
         }
         correcting.insert(id)
+        // From now on, since a reload could bring its row before Hermes answers here.
+        change(id) {
+            $0.give(rows: rows)
+            $0.sawStep = isInStep
+        }
+        let thisTurn = turn, card = unsaved.first { $0.id == id }?.card
         Task {
             let status = try? await api.correct(session: session, verb: mode == .steer ? "steer" : "redirect", text: entry.input)
+            let accepted = status == "queued" || status == "redirected"
+            if accepted, mode == .interrupt {
+                // The last words of the reply it cut off are still arriving.
+                if liveConnected { try? await Task.sleep(for: .milliseconds(250)) }
+                if thisTurn == turn, isRunning { cutOff(by: id) }
+            }
             correcting.remove(id)
-            if status == "queued" || status == "redirected" {
+            if accepted {
                 queued.removeAll { $0.id == id }
-            } else if mode == .interrupt {
-                interruptAndSendNext(id)
+                settle(card)
+            } else if !unsaved.contains(where: { $0.id == id }) {
+                // Only Hermes's answer was lost: its row has already come back. Sent again, it'd be said twice.
+                queued.removeAll { $0.id == id }
+                settle(card)
+            } else {
+                change(id) { $0.place = .waiting }
+                if mode == .interrupt { interruptAndSendNext(id) }
             }
             sendNextQueued(api: api)
         }
+    }
+
+    /// An accepted interrupt: Hermes saves what the reply had said, then your message, then answers it. The
+    /// half reply used to stay in the live row under your message, with the new reply run on after it.
+    private func cutOff(by id: String) {
+        flushBacklog()
+        let said = streamingText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !said.isEmpty {
+            let place = lines.firstIndex { $0.id == id || $0.id.hasPrefix(id + "-") } ?? lines.count
+            lines.insert(keepReply(said, kind: .partial, before: id), at: min(place, max(0, lines.count - tail)))
+        }
+        streamingText = ""
+        raise { $0.id == id }
+        startThinkingTicker()
     }
 
     private func interruptAndSendNext(_ id: String) {
@@ -1180,10 +1476,17 @@ final class ChatModel {
         // A message still waiting on its tidy holds the ones behind it, so they keep their order.
         guard !isRunning, let index = queued.firstIndex(where: { !correcting.contains($0.id) }),
               !tidying.contains(queued[index].id) else { return }
-        begin(queued.remove(at: index).input, api: api)
+        let next = queued.remove(at: index)
+        begin(next.id, next.input, api: api)
     }
 
-    private func begin(_ input: String, api: HermesAPI) {
+    private func begin(_ id: String, _ input: String, api: HermesAPI) {
+        // Sent while the last reply was still being reloaded.
+        if isFinishing { land() }
+        change(id) { $0.give(rows: rows) }
+        raise { $0.place == .given }
+        rowsBefore = Set(rows.map(\.id))
+        isInStep = false
         errorText = nil
         isRunning = true
         streamingText = ""
@@ -1193,7 +1496,7 @@ final class ChatModel {
         narrator.prepare()
         startThinkingTicker()
         LiveActivities.start(bot: bot, api: api)
-        runTask = Task { await run(input: input, api: api) }
+        runTask = Task { await run(id, input: input, api: api) }
     }
 
     /// Lets go of a turn the Mac already has, so another session can open while it works. Its reply lands in
@@ -1221,6 +1524,7 @@ final class ChatModel {
         var phrases = ActivityNarrator.thinkingPhrases.shuffled()
         liveStatus = phrases.removeFirst()
         liveIcon = ActivityIcon.thinking
+        browsedSite = nil
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2.8))
@@ -1234,6 +1538,10 @@ final class ChatModel {
     /// Shows a plain phrase at once, then upgrades it when the on-device model has a better one.
     private func narrate(tool: String?, detail: String?) {
         ticker?.cancel()
+        // A bot on a page in the bot browser: its page comes up small beside the chat.
+        if let tool, tool.hasPrefix("browser_"), isVisible { BrowserPiP.shared.botBrowsing(profile: bot.profile, hint: detail) }
+        // A bot using the computer itself: its screen comes up small instead.
+        if tool == "computer_use", isVisible { BrowserPiP.shared.botOnScreen(profile: bot.profile) }
         if tool == "message_agent", let target = detail?.firstMatch(of: /['"]target['"]\s*:\s*['"]([^'"]+)/)?.1 {
             let handle = AppStore.profile(handle: String(target))
             liveTeammate = handle
@@ -1244,6 +1552,12 @@ final class ChatModel {
         }
         liveTeammate = nil
         liveIcon = ActivityIcon.symbol(forTool: tool)
+        liveApp = store?.site(forTool: tool, profile: bot.profile)
+        if liveApp == nil, ActivityIcon.isPageTool(tool) {
+            // A click or a scroll names no address, so it keeps the page the bot last opened.
+            browsedSite = ActivityIcon.pageSite(forTool: tool, detail: detail) ?? browsedSite
+            liveApp = browsedSite
+        }
         liveStatus = ActivityNarrator.fallback(forTool: tool)
         if isVisible { Haptics.step() }
         let previous = recentSteps
@@ -1276,7 +1590,7 @@ final class ChatModel {
     }
 
     private func demoReply(to input: String) {
-        withAnimation(.spring(duration: 0.35, bounce: 0.3)) { lines += Self.userLines(input, id: UUID().uuidString) }
+        withAnimation(.spring(duration: 0.35, bounce: 0.3)) { Self.userLines(input, id: UUID().uuidString).forEach(add) }
         let reply = DemoData.reply(for: bot, to: Self.split(input).text)
         // The made-up bot answers the way a real one does: a thought, a step, then words that stream in.
         isRunning = true
@@ -1286,14 +1600,27 @@ final class ChatModel {
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(900))
             self?.liveStatus = reply.step
+            #if DEBUG
+            // `HERMES_STEP=mcp__notion__search` holds the demo's step on that tool, to check its icon.
+            if let tool = ProcessInfo.processInfo.environment["HERMES_STEP"] {
+                self?.narrate(tool: tool, detail: ProcessInfo.processInfo.environment["HERMES_STEP_DETAIL"])
+                try? await Task.sleep(for: .seconds(6))
+            }
+            #endif
             try? await Task.sleep(for: .milliseconds(1100))
             guard let self else { return }
             self.reveal(reply.text)
             await self.finishPacing()
-            self.lines.append(ChatLine(id: UUID().uuidString, kind: .assistant(reply.text)))
+            self.add(ChatLine(id: UUID().uuidString, kind: .assistant(reply.text)))
             self.streamingText = ""
             self.isRunning = false
             if self.isVisible { Haptics.success() }
+            // One sent while it was replying is answered next.
+            if !self.queued.isEmpty {
+                let next = self.queued.removeFirst()
+                self.takeAway(next.id)
+                self.demoReply(to: next.input)
+            }
         }
     }
 
@@ -1324,7 +1651,7 @@ final class ChatModel {
     /// Also runs while idle, so a prompt from a turn started earlier shows when the chat opens.
     func refreshControls() async {
         guard bot.usesBotChat, let session = bot.sessionId, let api,
-              let state = try? await api.controls(session: session) else { return }
+              let state = try? await api.controls(session: session), bot.sessionId == session else { return }
         modelName = state.model
         if let percent = state.context?.percent { contextPercent = percent }
         // Assigned only on a change, so a status that sits still redraws nothing.
@@ -1366,10 +1693,10 @@ final class ChatModel {
         return word.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)) + "…"
     }
 
-    private func run(input: String, api: HermesAPI) async {
+    private func run(_ message: String, input: String, api: HermesAPI) async {
         var finalText: String?
         turn += 1
-        let thisTurn = turn
+        let thisTurn = turn, card = unsaved.first { $0.id == message }?.card
         var live: Task<Void, Never>?
         do {
             let session: String
@@ -1387,6 +1714,7 @@ final class ChatModel {
             let id = try await api.startRun(input: input, session: session)
             runId = id
             turnSubmitted = true
+            settle(card)
             // Clarify prompts only surface through run status, so poll alongside the stream.
             let watcher = Task { await watchControls(api: api, run: id, session: session) }
             defer { watcher.cancel() }
@@ -1400,8 +1728,16 @@ final class ChatModel {
             }
             if finalText == nil { finalText = try await waitForEnd(api: api, run: id) }
         } catch where !Task.isCancelled {
-            errorText = AppStore.friendly(error)
-            lastFailedInput = input
+            let problem = AppStore.friendly(error)
+            errorText = problem
+            // Only one that never started can be sent again.
+            if !turnSubmitted {
+                change(message) {
+                    $0.place = .failed
+                    $0.problem = problem
+                }
+                unmark(card)
+            }
         } catch {}
         // Left for another session. The turn goes on on the Mac, and this chat already shows something else.
         if Task.isCancelled {
@@ -1417,10 +1753,18 @@ final class ChatModel {
         live?.cancel()
         await finishPacing()
         turn += 1
+        let ended = turn
         runId = nil
         runTask = nil
         pendingControl = nil
         liveTeammate = nil
+        // What was on screen when the turn ended stays there until the Mac has it. After Stop, Hermes may save
+        // the half reply only after the reload below.
+        let shown = streamingText.trimmingCharacters(in: .whitespacesAndNewlines)
+        landing = shown.isEmpty || Self.isSilentReply(shown, kind: nil) ? nil
+            : keepReply(shown, kind: finalText?.isEmpty == false ? .reply : .partial)
+        if finalText?.isEmpty == false { change(message) { $0.isAnswered = true } }
+        isFinishing = true
         isRunning = false
         // In the same breath as the turn ending. A call watches for a turn that stopped with no reply, and told
         // while the reload below was still fetching, it said the work had failed just before saying the result.
@@ -1433,15 +1777,46 @@ final class ChatModel {
         if isVisible { LiveActivities.chatSeen(session: bot.sessionId) }
         endsStream = true
         await load(force: true)
-        // Normally cleared inside the reload, with the finished reply. This is for a reload that failed.
-        endsStream = false
-        streamingText = ""
+        // Another session was opened, or another message sent, during the reload.
+        guard ended == turn else { return }
+        // Normally done inside the reload, with the finished reply. This is for a reload that failed.
+        let reloaded = !endsStream
+        land()
         if let reply, !reply.isEmpty {
             // A reply that was a picture and nothing else still gets a few words in the inbox.
             store?.updateSummary(bot, preview: MessageMedia.preview(reply), date: .now, read: isVisible, fromBot: true)
             if isVisible { Haptics.success() }
         }
+        if reloaded { sendLateSteer() }
         sendNextQueued(api: api)
+    }
+
+    /// Ends the streamed reply without a reload: it stays in the chat as it was streamed.
+    private func land() {
+        if let landing { add(landing) }
+        landing = nil
+        endsStream = false
+        isFinishing = false
+        streamingText = ""
+    }
+
+    /// A steer that came too late for the turn goes as the next one. In a Bot Chat Hermes does that itself, in
+    /// the same run, and then the transcript already holds it.
+    private func sendLateSteer() {
+        guard !isRunning, let text = lateSteer?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+        lateSteer = nil
+        let words = UnsavedLine.plain(text)
+        let open = unsaved.filter { $0.kind == .message && $0.place == .given && !$0.isAnswered }
+        for start in open.indices {
+            guard UnsavedLine.joined(open[start...].map { UnsavedLine.plain($0.input) }, in: words) != nil else { continue }
+            queued.insert(QueuedMessage(id: open[start].id, input: text), at: 0)
+            return
+        }
+        // Steered from another device. This one started the turn, so it alone hears that the steer was too late.
+        guard !rows.contains(where: { $0.role == "user" && !rowsBefore.contains($0.id) && UnsavedLine.plain($0.content) == words }) else { return }
+        let id = UUID().uuidString
+        show(text, id: id)
+        queued.insert(QueuedMessage(id: id, input: text), at: 0)
     }
 
     private func followLive(api: HermesAPI, session: String, turn current: Int) async {
@@ -1452,12 +1827,14 @@ final class ChatModel {
                 switch event.type {
                 case "delta":
                     ticker?.cancel()
+                    raiseSteers(step: false)
                     reveal(event.text ?? "")
                 case "stream_end":
                     // A turn can stream in segments, and they need a paragraph break between them.
                     if !streamingText.isEmpty || !streamBacklog.isEmpty { reveal("\n\n") }
                 case "tool":
                     commitStreamedNote()
+                    raiseSteers(step: true)
                     narrate(tool: event.tool, detail: event.detail)
                 default:
                     break
@@ -1545,7 +1922,7 @@ final class ChatModel {
     private func commitStreamedNote() {
         flushBacklog()
         let note = streamingText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !note.isEmpty { lines.append(ChatLine(id: UUID().uuidString, kind: .assistant(note))) }
+        if !note.isEmpty { add(ChatLine(id: UUID().uuidString, kind: .assistant(note))) }
         streamingText = ""
     }
 
@@ -1553,14 +1930,15 @@ final class ChatModel {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1.2))
             guard let rows = try? await api.recentMessages(session: session), !Task.isCancelled else { continue }
+            guard bot.sessionId == session else { return }
             for row in rows where seenIds.insert(row.id).inserted && row.role != "user" {
                 if row.role == "tool", let card = RichCard.parse(toolResult: row.content), !Self.update(card, in: &lines, sourceID: row.id) {
-                    lines.append(ChatLine(id: row.id, kind: .card(card)))
+                    add(ChatLine(id: row.id, kind: .card(card)))
                     if isVisible { Haptics.card() }
                 }
                 guard row.role == "assistant", !liveConnected else { continue }
                 let text = Self.clean(row.content)
-                if !text.isEmpty { lines.append(ChatLine(id: row.id, kind: .assistant(text))) }
+                if !text.isEmpty { add(ChatLine(id: row.id, kind: .assistant(text))) }
                 if let call = row.toolCalls.last?.function {
                     narrate(tool: call.name, detail: call.arguments)
                 }
@@ -1570,8 +1948,10 @@ final class ChatModel {
 
     private func consume(_ events: AsyncThrowingStream<RunEvent, Error>) async throws -> String? {
         for try await event in events {
+            if let late = event.pendingSteer { lateSteer = late }
             switch event.event {
             case "message.delta":
+                raiseSteers(step: false)
                 streamingText += event.delta ?? ""
                 if streamingText.first?.isNewline == true {
                     streamingText = String(streamingText.drop(while: \.isNewline))
@@ -1580,6 +1960,7 @@ final class ChatModel {
                 if event.alreadyStreamed != true, let text = event.text { streamingText += text + "\n\n" }
             case "tool.started":
                 commitStreamedNote()
+                raiseSteers(step: true)
                 narrate(tool: event.tool, detail: event.preview)
             case "run.completed":
                 return event.output ?? streamingText
@@ -1640,6 +2021,7 @@ final class ChatModel {
                 let status = try await api.run(run)
                 misses = 0
                 if status.isTerminal {
+                    if let late = status.pendingSteer { lateSteer = late }
                     if status.status == "failed" { errorText = "\(bot.name) couldn't finish that reply." }
                     return status.output ?? ""
                 }
@@ -1669,7 +2051,7 @@ final class ChatModel {
         var lines: [ChatLine] = []
         var lastDate: Date?
         for message in messages {
-            let text = clean(message.content)
+            let text = message.role == "user" ? SteerText.words(clean(message.content)) : clean(message.content)
             let kind: ChatLine.Kind?
             switch message.role {
             case "user":
@@ -1794,7 +2176,7 @@ final class ChatModel {
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             if line == finalDraftMarker || line == alreadySentMarker || line == messageSentMarker || line == browserEnteredMarker || line == browserDoneMarker || line == browserCouldNotMarker || line == inviteSentMarker
                 || line.hasPrefix(cardAnswerPrefix) || line.hasPrefix("[Card decision:") || line.hasPrefix(cardCallPrefix) { break }
-            if line.hasPrefix(replyPrefix) { continue }
+            if line.hasPrefix(replyPrefix) || line.hasPrefix(BrowserTile.pageNotePrefix) { continue }
             if let match = line.firstMatch(of: /^\[Attached: (.+) \| (.+)\]$/) {
                 files.append(SentFile(name: String(match.1), path: String(match.2)))
             } else if line != attachmentIntro {
@@ -1811,7 +2193,7 @@ final class ChatModel {
         let parts = split(text)
         var lines: [ChatLine] = []
         if !parts.files.isEmpty { lines.append(ChatLine(id: "\(id)-files", kind: .attachments(parts.files))) }
-        if !parts.text.isEmpty, let title = answeredCardTitle(text) ?? repliedQuote(text) {
+        if !parts.text.isEmpty, let title = answeredCardTitle(text) ?? repliedQuote(text) ?? BrowserTile.notedSite(text) {
             lines.append(ChatLine(id: "\(id)-answered", kind: .answered(title)))
         }
         if !parts.text.isEmpty { lines.append(ChatLine(id: id, kind: .user(parts.text))) }

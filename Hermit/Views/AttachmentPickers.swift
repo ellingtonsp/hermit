@@ -56,17 +56,24 @@ struct PendingAttachmentsRow: View {
                             .frame(width: 84, height: 64)
                             .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
-                        Button { items.removeAll { $0.id == item.id } } label: {
+                        Button {
+                            Haptics.tap()
+                            withAnimation(.snappy) { items.removeAll { $0.id == item.id } }
+                        } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: scaled(9), weight: .bold))
                                 .foregroundStyle(Theme.pillText)
                                 .frame(width: 20, height: 20)
                                 .background(Theme.pill, in: Circle())
+                                // Easier to hit than it looks. The offset leaves the circle where it was.
+                                .frame(width: 36, height: 36)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .offset(x: 5, y: -5)
+                        .buttonStyle(.pressable(0.85))
+                        .offset(x: 13, y: -13)
                         .accessibilityLabel("Remove \(item.name)")
                     }
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
                 }
             }
             .padding(.horizontal, 28)

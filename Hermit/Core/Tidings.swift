@@ -60,10 +60,22 @@ struct Tidings: Decodable, Sendable, Equatable {
         var visual: TidingVisual? = nil
         /// A faded photo behind the card's top: what it's of, where it came from, and the Mac's copy.
         var image: TidingImage? = nil
+        /// Noticed as it happened, from new mail or a calendar change.
+        var signal: Bool? = nil
+        /// Written just before a meeting.
+        var prep: Bool? = nil
+        /// Who wrote the mail it's about, as an address, when it came from mail.
+        var sender: String? = nil
+
+        /// Something to do or answer, which leads the grouped feed. The rest is good to know.
+        var needsDoing: Bool { ["action", "followup"].contains(kind) || signal == true || prep == true }
 
         enum CodingKeys: String, CodingKey {
             case id, kind, title, body, from, link, open, place, action, at, rating, note, urgent, visual, image
+            case signal, prep, mail
         }
+
+        private struct Mail: Decodable { let sender: String? }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -82,6 +94,9 @@ struct Tidings: Decodable, Sendable, Equatable {
             urgent = (try? c.decodeIfPresent(Bool.self, forKey: .urgent)) ?? nil
             visual = (try? c.decodeIfPresent(TidingVisual.self, forKey: .visual)) ?? nil
             image = (try? c.decodeIfPresent(TidingImage.self, forKey: .image)) ?? nil
+            signal = (try? c.decodeIfPresent(Bool.self, forKey: .signal)) ?? nil
+            prep = (try? c.decodeIfPresent(Bool.self, forKey: .prep)) ?? nil
+            sender = ((try? c.decodeIfPresent(Mail.self, forKey: .mail)) ?? nil)?.sender
         }
     }
 
@@ -112,6 +127,12 @@ struct Tidings: Decodable, Sendable, Equatable {
     var prepMinutes: Int?
     /// Notice as it happens: new mail and calendar changes checked every few minutes. Nil from an older bridge.
     var live: Bool?
+    /// "grouped" puts what needs doing first and folds the rest, "single" is one list. Nil from an older bridge.
+    var layout: String?
+    /// Whether a card leaves once the meeting or day it's about has passed. Nil from an older bridge.
+    var clearPast: Bool?
+    /// Addresses, or "@domain", whose mail never becomes a card. Nil from an older bridge.
+    var muted: [String]?
     /// Card pictures (the small shapes), background photos, and each place a photo may come from.
     /// Nil from an older bridge.
     var pictures: Bool?
@@ -218,6 +239,16 @@ extension HermesAPI {
 
     func closeTiding(_ id: String, done: Bool) async throws -> Tidings {
         try await tidingsPost("/tidings/close", JSONSerialization.data(withJSONObject: ["id": id, "how": done ? "done" : "dismissed"]))
+    }
+
+    /// Dismisses several cards in one go.
+    func closeTidings(_ ids: [String]) async throws -> Tidings {
+        try await tidingsPost("/tidings/close", JSONSerialization.data(withJSONObject: ["ids": ids, "how": "dismissed"]))
+    }
+
+    /// Never raises mail from this card's sender again. The Mac takes the address from its own copy of the card.
+    func muteTidingSender(_ id: String) async throws -> Tidings {
+        try await tidingsPost("/tidings/mute", JSONSerialization.data(withJSONObject: ["id": id]))
     }
 
     private func tidingsPost(_ path: String, _ body: Data, timeout: TimeInterval = 30) async throws -> Tidings {

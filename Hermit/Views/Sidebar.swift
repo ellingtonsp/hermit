@@ -17,6 +17,20 @@ enum HomePlace: String, CaseIterable, Identifiable {
         }
     }
 
+    /// One word, for a phone's bar.
+    var short: String { self == .waiting ? "Waiting" : title }
+
+    /// The places in a phone's bar, in order: Projects while it's on, Tidings while the computer has it.
+    /// Routines stay under More, since five places and search crowd a phone.
+    static func bar(projects: Bool, tidings: Bool) -> [HomePlace] {
+        [.chats] + (projects ? [.projects] : []) + [.waiting] + (tidings ? [.tidings] : [])
+    }
+
+    /// The place a phone shows: the one picked, or the chats once that place has left the bar.
+    static func shown(_ picked: HomePlace, among places: [HomePlace]) -> HomePlace {
+        places.contains(picked) ? picked : .chats
+    }
+
     /// A page of its own rather than a list to open things from.
     var isFeed: Bool { self == .waiting || self == .tidings || self == .routines }
 
@@ -76,6 +90,7 @@ struct PlacesSidebar: View {
     let settings: () -> Void
     let newBot: () -> Void
     let newSideChat: () -> Void
+    let newProject: () -> Void
     let newGroup: () -> Void
     let more: () -> Void
     @Environment(AppStore.self) private var store
@@ -93,6 +108,7 @@ struct PlacesSidebar: View {
                     Button("New Bot", systemImage: "sparkles", action: newBot)
                     Button("New Side Chat", systemImage: "bubble.left.and.bubble.right", action: newSideChat)
                     Button("New Group", systemImage: "person.3", action: newGroup)
+                    if places.contains(.projects) { Button("New Project", systemImage: "circle.hexagongrid", action: newProject) }
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: scaled(17), weight: .medium))

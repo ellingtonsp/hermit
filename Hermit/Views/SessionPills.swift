@@ -114,7 +114,7 @@ struct SessionPillRow: View {
         .opacity(chat.canSwitch ? 1 : 0.6)
         .task(id: bot.sessionId) { await load() }
         .sheet(isPresented: $showList, onDismiss: { Task { await load() } }) {
-            SessionListSheet(chat: chat, sessions: sessions, showAll: showAll)
+            SessionListSheet(chat: chat, sessions: sessions, showAll: showAll).environment(store)
         }
     }
 

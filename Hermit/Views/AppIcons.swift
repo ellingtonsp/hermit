@@ -97,7 +97,8 @@ final class AppIconCache {
     }
 
     private static func file(for host: String) -> URL {
-        URL.cachesDirectory.appending(path: "icon-\(host.replacingOccurrences(of: "/", with: "_"))")
+        // Beside the bot faces, so a Live Activity can show a connector's icon too.
+        ActivityIcon.iconFile(host: host) ?? URL.cachesDirectory.appending(path: "icon-\(host.replacingOccurrences(of: "/", with: "_"))")
     }
 
     /// Many apps keep their icon at a custom path, named only in the home page's head.

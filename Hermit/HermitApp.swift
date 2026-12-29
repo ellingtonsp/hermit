@@ -8,13 +8,17 @@ struct HermitApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = Appearance.system
 
+    private var covered: Bool {
+        AppLock.covers(locked: lock.isLocked, enabled: lock.isEnabled, active: scenePhase == .active, isMac: Device.isMac)
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
                 if store.isPaired {
                     HomeView()
                 } else {
-                    PairView()
+                    FirstScreenView()
                 }
             }
             .environment(store)
@@ -25,19 +29,38 @@ struct HermitApp: App {
             }
             .onOpenURL { url in
                 // From a Live Activity: hermit://chat/<profile>
+                // From a widget: hermit://dictate/<profile> or hermit://call/<profile>
                 if url.host() == "chat", let profile = url.pathComponents.last { store.pendingProfile = profile }
+                if let action = BotAction(rawValue: url.host() ?? ""), let profile = url.pathComponents.last {
+                    store.act(action, profile: profile)
+                }
             }
             .environment(\.openURL, AppLinks.action)
             .preferredColorScheme(appearance.scheme)
             .tint(Theme.primary)
-            // On a phone the cover hides the chats in the app switcher. A Mac window is "inactive" whenever
-            // another app is in front, and covering it then hid a chat the owner was reading beside their work.
-            .overlay { if lock.isLocked || (lock.isEnabled && scenePhase != .active && !Device.isMac) { LockView(lock: lock) } }
+            // On iPhone and iPad the lock has windows of its own, over any sheet. This stays under them, for the
+            // moment before they're up.
+            .overlay {
+                if covered { if Device.isMac { LockView(lock: lock) } else { Theme.background.ignoresSafeArea() } }
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { lock.lock() }
+                // A control's tap opens the app and leaves what it was for.
+                if phase == .active { store.takeBotAction() }
+            }
+            .onChange(of: covered, initial: true) { _, covered in
+                // The bot browser's small picture is in a window of its own, over this one, so it's told to hide.
+                BrowserPiP.shared.covered = covered
+                if !Device.isMac { LockWindows.shared.show(covered, lock: lock) }
+            }
+            // Locked while already covered: the lock's window takes the keyboard, and asks once it's in front.
+            .onChange(of: lock.isLocked && scenePhase == .active, initial: true) { _, asks in
+                if !Device.isMac, lock.isLocked { LockWindows.shared.show(true, lock: lock) }
+                if asks { Task { await lock.ask() } }
             }
             .task { lock.lock() }
             .task { MacDesktop.setUp() }
+            .macUpdates()
             .task { TextScale.styleSegments() }
         }
         .commands {
@@ -46,6 +69,12 @@ struct HermitApp: App {
                     .keyboardShortcut(",", modifiers: .command)
                     .disabled(!store.isPaired)
             }
+            #if targetEnvironment(macCatalyst)
+            CommandGroup(after: .appInfo) {
+                // Hermit Dev can't install the published app, which is Hermit itself under another ID.
+                if !AppIdentity.isDev { Button("Check for Updates…") { Task { await MacUpdater.shared.ask() } } }
+            }
+            #endif
         }
     }
 }

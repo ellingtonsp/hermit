@@ -1,9 +1,22 @@
 # Hermit
 
-Hermit is a native client for [Hermes Agent](https://github.com/NousResearch/hermes-agent) on iPhone, iPad
-and Mac. It gives each Hermes profile a place in a messages-style inbox, with real faces, streaming replies,
-rich cards, group chats, push notifications, Live Activities, phone calls, native Calendar, Reminders and
-Messages cards, and Tidings, a feed of suggestions drawn from the chats you allow.
+**Your agents come to you.** Most AI waits for you to ask. Hermit brings your
+[Hermes](https://github.com/NousResearch/hermes-agent) agents to you: what they noticed, what they need you to
+decide, and a way to act on it in one tap. It's a native app for iPhone, iPad and Mac.
+
+- **Insights: they notice.** Say what matters in your own words, and your agents look out for it in the chats,
+  calendars, mail and apps you choose. (Watch guide, Tidings, Morning brief)
+- **Information: they bring it to you.** What they find arrives as a card made for the subject, not a wall of
+  text. Ask a bot to design your own for anything you check often. (Cards, Card designs)
+- **Decisions: they wait for you.** When something needs you, it stays in Waiting on You until you deal with
+  it, on every device.
+- **Actions: you finish it.** Send, accept or update right from the card, the Lock Screen or a notification.
+
+A customer writes back unhappy. Hermit notices, shows you what they said with a reply drafted, and keeps it
+waiting until you tap Send.
+
+Around that is a full client: a messages-style inbox with a bot for each Hermes profile, streaming replies,
+group chats, phone calls, Live Activities, widgets, projects, a shared bot browser and your Mac's screen.
 
 The app talks to your own Hermes install over Tailscale. There's no hosted backend, and nothing is
 reachable from the public internet.
@@ -61,14 +74,16 @@ xcodebuild -project Hermit.xcodeproj -scheme Hermit -destination 'platform=macOS
 
 **Mac updates:** the Mac app checks `mac.json` on the public `hermit-bridge` repo, so it finds updates with
 no pairing and from any Mac. **Update** downloads the disk image, checks it against the published
-fingerprint and the developer's signature, waits for Hermit to quit, swaps the new copy in and opens it. If
+fingerprint, the developer's signature and Apple's notarization, waits for Hermit to quit, swaps the new copy in and opens it. If
 the copy can't be replaced where it is, the disk image opens for you to drag Hermit across.
 
 ### Inbox
 
 Every paired Hermes profile is a bot in one list with your group chats, sorted by latest activity. The
-top has Settings, **Your Bots** (routines, tools and skills, connectors and usage) and **+** for a new
-bot, side chat or group. Beside the search field sit **Waiting on You** and **Tidings**.
+top has Settings, **Your Bots** (routines, tools and skills, connectors and usage) and **+** for a new bot,
+side chat or group. On an iPhone, a bar at the bottom moves between **Chats**, **Projects**, **Waiting on You** and
+**Tidings** (Projects and Tidings while they're on), with Search at its end. On iOS 26 and later it's the
+system's own tab bar.
 
 - Search shows when messages are loading, offers Retry after a failure, and says No matches only after
   a successful search with neither matching chats nor messages. The clear button resets the query.
@@ -81,17 +96,27 @@ bot, side chat or group. Beside the search field sit **Waiting on You** and **Ti
   Counts live on the Mac, so they survive a reinstall. Groups show a dot, tracked on the phone.
 - **Live status:** a row shows "Working" while a bot is busy. What needs you replaces the latest message:
   "Needs your OK", "Waiting on your answer" or "Draft ready".
-- **Waiting on You:** a button with a count opens every waiting card from every bot in one view, as
+- **Waiting on You:** its place in the bar carries a count and shows every waiting card from every bot in one view, as
   described under [Waiting on you](#waiting-on-you).
 - **Swipe:** swipe right for read or unread. Swipe left for pin, mute and hide. Long-press has the same
   actions, plus customize and remove. Mute can be for an hour, until tomorrow morning, or until you unmute.
 - **Hidden:** hidden chats move to a section at the bottom.
-- **Inbox summary:** a thin strip above the search field says, in one line, what matters across your
+- **Inbox summary:** a thin strip above the bar says, in one line, what matters across your
   bots: what's waiting on you first, then what got done. Tap it for the whole summary, a play button and a
   way to ask for a new one. It's off until you switch it on in **Settings → Summaries**, where you also
   choose which chats it reads and whether it's told what's waiting on you. Until you choose, it reads the
   chats Tidings reads.
-- **Widget:** a Home Screen and Lock Screen widget shows what's waiting on you and unread counts.
+- **Widgets:** the inbox widget shows what's waiting on you and unread counts, on the Home Screen and Lock
+  Screen, with Allow and Deny beside an approval at medium size. **Bots** shows your bots as faces, each in a
+  ring: red when it needs you, an open arc in its color while it works, a count when it has something new.
+  **A Bot** is one bot you pick, with a microphone button that opens its chat already listening and a phone
+  button that calls it.
+- **Pinned cards:** touch and hold a card in a chat and choose **Pin to Home Screen**, then add the **Pinned
+  Card** widget and pick it. The widget shows the card's heading, status, a progress bar and up to six values.
+  When the bot sends a newer version of that card, the widget changes with it the next time Hermit loads that
+  chat. A bot gives a card it means to update an `id`; a card without one is matched by its title.
+- **Controls:** **Ask a Bot** and **Call a Bot** go in Control Center, on the Lock Screen's corners and on the
+  Action button. Each is for a bot you pick, and opens its chat listening or calling.
 
 ### Chat
 
@@ -123,7 +148,8 @@ history carries across surfaces. An open chat also picks up new messages from ot
   wide as the screen and scrolls. A bot
   sends a picture by writing `MEDIA:` and the file's path, by naming an image file, or with a markdown image
   (`![chart](https://…)`). Pictures from the Mac come from the bot's own folder, like file links, and one
-  from anywhere else shows as a line with its name. **Settings → Features → Images in chat** turns it off,
+  from anywhere else shows as a line with its name. A web picture whose address looks like it carries text,
+  such as a long string after the `?`, waits for a tap, which also allows that site from then on. **Settings → Features → Images in chat** turns it off,
   and the text reads as the bot wrote it. Video isn't shown yet.
 - **Tables:** markdown tables render as tables, and scroll sideways when wide.
 - **Code:** code blocks wrap long lines, with wrapped parts indented, and copy with the button in their corner.
@@ -167,8 +193,20 @@ a reply you're watching doesn't also buzz, and a locked phone always gets the pu
 ### Live Activities
 
 When you send a message, the bot appears on the Lock Screen and in the Dynamic Island with its face, what
-it's doing in plain words, and a timer. It keeps updating over push even if you close the app. It only
-tracks progress: when the job is done it disappears, and anything that needs you arrives as a notification.
+it's doing in plain words, and a timer. It keeps updating over push even if you close the app. Under the
+status, small icons trail the steps it has taken so far. A step that calls one of the bot's connectors shows
+that connector's own icon, and one that opens or reads a web page shows that site's, here and beside the step in
+the chat. When the job is done it disappears, and the reply
+arrives as a notification.
+
+When a bot needs your OK to run something, the activity shows what it wants to do with **Allow** and **Deny**,
+on the Lock Screen and in the expanded Dynamic Island. The phone has to be unlocked for either to count. The
+medium inbox widget has the same two buttons beside a bot that's waiting on an approval. A question that needs
+typing, or anything about a private project, has no buttons and opens the chat.
+
+A turn you start away from the open app gets one too: a reply typed on a notification, an answer from the Lock
+Screen, a shortcut. The Mac starts it by push, and only on devices where Live Activities are on. A routine's
+own run doesn't show one yet.
 
 ### Waiting on you
 
@@ -187,10 +225,15 @@ card with buttons has a speech-bubble button beside them (**Chat about this**). 
 as swiping on a message does, so you can say what you'd rather. In Waiting on You and on project pages, it
 opens the card's chat with the card quoted.
 
-**Waiting on You**, beside the search field on Home, lists every bot's waiting cards in one view. A choice
+**Waiting on You**, in the bar at the bottom of Home, lists every bot's waiting cards in one view. A choice
 is answered right there and the bot carries on in its own chat, tapping a card opens its chat at that card,
 and **×** clears one after confirmation (unless disabled in Settings), including a card too far back for the view to show. Home, the tray and this view use
 the same rule, and the Mac keeps the answered and dismissed cards, so every device agrees.
+
+A card can be for a later day. The bot says which when it sends one, such as a follow-up agreed for January 4, and the
+clock on a card puts any card off to a day you pick. Until 7:00 that morning it sits under **Upcoming**, at the end of
+the page, with no count. Then it joins the rest, and one notification says what came due. The clock on an upcoming card
+changes its day or shows it now. A card past its day says how long it's been overdue. Cards without a day ask at once.
 
 ### Clearing cards fast
 
@@ -245,6 +288,21 @@ project) and **Not this**, which is remembered. Bots keep each project's stage f
 (`hermit_project` with `stage`), and one closed in its source is suggested for archiving. A project's page has
 an area and stage menu.
 
+**Bots set up your workspace:** a bot can design a whole area (what a project there is, its stages, which ones mean it's
+over, what's worth raising, its apps and connectors, its symbol and color) or a project (what done looks like, its day,
+its dashboard), and is told to when work has outgrown its setup, without waiting to be asked. The `area-design` and
+`project-design` skills teach it what makes a good one: what leads each page, which dashboard or visual answers which
+question, and what evidence it needs. An area's own bots fill in its projects' blanks at once. A new area, a new project, and a change
+to anything you set or took off wait on Projects for one tap, with every line shown and what it says now. Bots never set which bots
+work in an area, whether they add projects, or whether they prepare work.
+
+**Found in your chats:** choose which bots' chats may be read (the offer on Projects, or **Settings → Features → Find
+projects**), and once a day Sonnet, through Hermes, reads the last 45 days of them and their cards for efforts that
+run across chats, whether or not they have a record anywhere. It's off until you choose, and it only suggests: a new
+project with where it was said, or a merge of two you have that look the same. Every project in every area is compared
+first, with archived ones and ones you turned down, so what belongs to a project you have joins it instead. A project
+you add starts with its cards, what done looks like, and **In your chats**, the lines that led to it.
+
 Project and area pages open with **Waiting on you**: the real cards, full size, one at a time, swiped
 sideways with a count ("2 of 7"). A draft can be edited and sent, a choice answered, right there. A card from one
 of a bot's routine chats runs through the Mac for that chat, as a card helper, and the bot hears how it went;
@@ -256,14 +314,28 @@ project every six hours by day, and when a page is opened if it's been half an h
 sources with what was said. The project's brief reads them with its cards and mail. Bots preparing work or
 asked about a project are told where the area lives.
 
+**Finished stages and what's worth raising:** in the area editor you can pick the stages that mean a project is over,
+in your own words and any language, and write a few lines on what to bring up, such as "Once a trip is over, only raise
+refunds and receipts." Until you pick, Hermit judges from each project's stage and what the area is about. A finished
+project's next date is hidden and it's offered for archiving, but a follow-up with its own date still comes up on its
+day. You can ask a bot to change those lines (`hermit_project` with `raising`); the editor says which one did, with
+**Undo**. They only guide what's listed, and nothing is sent or changed without your OK.
+
+**Next up:** in areas with a source of truth, Projects opens with what's due: today, what's late, then the next
+seven days, across areas, with the next step from its row. The area's page lists its projects by next date too, and
+a next date keeps a project out of Quiet until it has been past for the area's quiet days. Each has a setting in the
+area editor: **Show its dates in Next up**, **Sort projects by** (next date, stage or recent activity) and **Quiet
+counts from** (cards and dates, or cards only). Without a source of truth nothing changes.
+
 **Asking a bot from a page:** the speech-bubble button on a project or area page sends what you type to the bot
 you pick, in its Bot Chat, with the project or area, its record and where it lives. The bot's cards about it carry
 its subject, so they come back to the page.
 
 **Prepared work:** in an area with **Prepare drafts and updates** on (area editor), what's open on your side
 of each project is made ready by its bot in its main chat: a mail draft with Send, a CRM change showing the old
-and new values with Approve, an invite, or a question. Each open item is prepared once, nothing at night, ten a
-day per area at most, and nothing is sent until you tap. **Settings → Features → Prepared work** turns it off
+and new values with Approve, an invite, or a question. An item with a date waits until the morning of that day ("in
+January" is January 1), and is prepared again if its date moves later; one without a date is prepared when it comes up. Each open item is otherwise
+prepared once, nothing at night, ten a day per area at most, and nothing is sent until you tap. **Settings → Features → Prepared work** turns it off
 everywhere.
 
 **Working through a deck:** taps on project and area pages never wait. A card from a loaded chat goes the way
@@ -282,23 +354,47 @@ the draft has a [gap] for you to fill. With prepared work on, the waiting ones a
 
 **Source of truth:** an area can name where its projects' truth is kept, such as **Notion CRM**, and the bot that
 reads it (**Read by**, in the area editor). Then a project's stage, dates and next step are copied from its row
-there and never guessed: the page leads with the row (tap to open it), with when it was read. The bot reads the
-rows out of sight every six hours by day, and when you open a page whose row is older. Stage can't be set in the
-app there; it changes in the row. When newer mail or cards show the row is out of date (a demo booked, a reply
-in), the page shows **Notion CRM is behind** with the old and new values, and with prepared work on, the bot that
+there and never guessed: the page leads with the row (**Open** goes to it), with when it was read. The bot reads the
+rows out of sight every six hours by day, and when you open a page whose row is older. **Update**, or pulling the
+page down, reads the row, the area's connectors and the mail again right then. Tap a field to change it: the bot
+changes the row and reads it back, and only then does the page show it. When newer mail or cards show the row is out of date (a demo booked, a reply
+in), the page shows **Notion CRM is behind** with the old and new values and **Update**, **Edit** or **Not this**, and with prepared work on, the bot that
 keeps the record prepares each change as a card to approve; after you approve, it reads the row again.
 
 An area opens as one drawer: a project inside it opens in place with **‹ Area** to go back, never another drawer
 on top. Chips say where they lead (↗ to Gmail, › to a chat).
 
-A project's page leads with what it's for: **Information** (facts), **Decisions** (cards waiting on you) and
-**Actions** (yours, theirs and the bots'), each with chips for the mail or card it rests on. The Mac writes it
+A project's page opens with one sentence on where it stands, then a **dashboard** that fits the project: a countdown
+with a **checklist** of its parts, a **trend** toward a goal with this week's sessions, an **itinerary** with its gaps
+and budget, or a few **figures**. A project with a record shows the record there, with how far along its stages it is.
+Hermit picks the kind, and **•••** → **Dashboard** changes or hides it. Tap a part's ring to say it's done, or **Log
+today** to add to a trend. Tap a part or a leg to see the mail, chat or card it came from: a number or date that isn't
+there is left out, and with too little to go on there's no dashboard. Then come the cards waiting on you, what's **Still
+open** (yours with a solid ring, what you're waiting on dashed), and one row, **Everything behind this**, that unfolds to the
+facts, sources, chats and cards. The bar at the bottom asks a bot about the project. The Mac writes the page
 from the project's cards and its people's recent mail, with mail as the record of what happened, so a video
 a card asked for doesn't stay "owed" once you've sent it. An item that can't be tied to evidence isn't shown.
-Mail you're only copied on never waits, and a notice gives way to newer mail in its thread. Hold an item and
-choose **This is wrong** to remove it; the Mac keeps count. Separately, every few minutes the
+Mail you're only copied on never waits, and a notice gives way to newer mail in its thread. Tapping a ring marks
+an item **Done**, and holding one offers **This is wrong**; the next brief knows, and the Mac keeps count. Separately, every few minutes the
 Mac checks waiting cards against Gmail: a "wrote back" card you've replied to, or a draft you've sent, stops
 waiting everywhere.
+
+Every project's page leads with a **next step**: what to do now and why, with a button that does it and other ways to go
+below. When a project is over, that step is to archive it. A bot asked to prepare something brings back a card, and nothing
+is sent until you approve it. **Settings → Features → Next steps** turns it off.
+
+**Decide** puts to you what only you can settle, one question at a time. Where your mail, cards or notes point to an
+answer it's marked **Suggested**, with why; **Something else** takes your own words. **Ready for your OK** has emails
+written in your voice and time found on your own calendar for what's still open. Read one, change its words, then
+**Send** or **Add**: nothing goes out until you tap, each goes once, and one with a [gap] can't be sent. An answer
+writes the drafts again. Areas with **Prepare drafts and updates** on get their bots' cards instead, and
+**Settings → Features → Prepared work** turns both off.
+
+Pages of projects in Focus and Active are read again each morning, and by day within a few hours of a new card or
+answer, so they're ready before you open them. With nothing new, no model is asked. **Settings → Features → Refresh
+project pages** turns it off. A project about your own health, money or family starts **private**, with a lock by its
+name: notifications and widgets say only that something private came in. **•••** → **Keep off the Lock Screen**
+changes that for any project.
 
 Without areas, Projects works as before:
 
@@ -306,7 +402,11 @@ Turn on **Settings → Features → Projects** and Home gets a **Chats | Project
 every project: Focus first in your order, then Active, with Quiet and Archived folded away. Each row shows
 the bots involved, its cards and Kanban tasks, and a red count for what waits on you. Swipe right to focus,
 left to quiet or archive, and long-press to rename, merge into another, move within Focus or forget one
-(its cards stay in their chats). **New project** starts one yourself. Projects come from the subjects bots
+(its cards stay in their chats). **New project**, there or under **+**, starts one yourself: write
+two words or a whole brief. If you already have it, you're offered that one first. Otherwise its page opens and fills in:
+the chats you chose for finding projects are read, then a bot looks through the mail, calendar, files and connectors it
+can reach, attaching what it finds and changing nothing. **Decide** then asks at most three things it couldn't
+find. Accepting a suggestion sets its page up the same way. A project without a record can have a due date of its own. Projects come from the subjects bots
 put on cards, and each project you shape is mirrored into the Hermes Projects of the bots working on it, so
 it shows in Hermes Desktop and a Kanban board can be bound to it. Hermit never moves a chat into a project.
 Kanban tasks whose tenant is the project's name show on its page.
@@ -373,16 +473,20 @@ Tidings**, but it reads nothing, and runs no model, until you choose which bots 
   Links are named for what they open, with the app's icon: Open Docs, Open GitHub, Open Maps for a place,
   Open Calendar for the event itself and Open Reminders. **Chat about this** opens the source bot's chat
   with the card quoted above the composer.
+- **Layout:** what needs you today leads, then **To do** (steps, follow-ups, live mail and meeting prep), and the
+  rest folds under **Good to know**, with **Clear all**. **Settings → Tidings → Layout** has one plain list instead.
+- **Past cards:** a card about a meeting or an event leaves once it's over. **Clear past cards** turns that off.
 - **Dismissing:** swipe a card off either side, or tap its **×**. A closed card's subject is remembered for
   90 days and doesn't come back under another name.
-- **Thumbs:** rate a card up or down, with a note after a thumbs down. Recent ratings shape the next runs,
-  and all of it stays on your Mac.
+- **Thumbs:** rate a card up or down, with a note after a thumbs down. Recent ratings shape the next runs
+  and what's noticed as it happens, and all of it stays on your Mac.
 - **Notice as it happens:** with this on in Tidings' settings, and Mail or Google Calendar on in Watching,
   the Mac looks every five minutes for new Gmail threads in your inbox and for meetings with guests in the
   next two days that are new, moved or gone. The Tidings bot, which has no tools, weighs them against your
   watch guide. Most need nothing; what matters becomes a card, and only what can't wait sends a
   notification, at most six a day and none from 10 PM to 7 AM. The first look after switching it on only
-  notes what's already there, so you don't get a day of old mail. It reads senders and subjects, not bodies.
+  notes what's already there, so you don't get a day of old mail. It reads the sender, the subject and
+  the first lines. **⋯** on a mail card has **Never from** its sender, undone under **Muted senders** in the settings.
 - **Meeting prep:** with **Meeting prep** on in Tidings' settings and Google Calendar on in Watching, a card
   arrives 5, 10, 15 or 30 minutes before a meeting that has guests, with a notification. It says who it's
   with and, with Mail on in Watching too, what your recent Gmail with them was about, written by the
@@ -470,8 +574,9 @@ gives everything the gateway runs access to your files, not just Messages.
 
 Small moments, never in the way: a burst of the bot's color when you send a mail or text, add an event or
 tick off a whole checklist, a little hop when a reply lands on Home, a face that breathes while its bot
-works, your message springing into the chat, and a hermit at the bottom of Home when you're all caught up.
-Tap it. **Settings → Playful touches** turns these off, and Reduce Motion is always respected.
+works, your message springing into the chat, a bot that hops when you open an empty chat, and a hermit at
+the bottom of Home when you're all caught up. Tap it. It also turns up when you clear the last card in
+Waiting on You. **Settings → Playful touches** turns these off, and Reduce Motion is always respected.
 
 ### Integrations
 
@@ -483,7 +588,8 @@ dictation on the Mac), Chat, Appearance, and Notifications and privacy (with Liv
 **Settings → Integrations** is access to apps and your Mac, in two groups. On this iPhone: Calendar,
 Meeting invitations, Reminders, Health, Places and Write messages. On your Mac: Files, Read messages,
 Notes, Terminal, Remote desktop and the bot browser. Every integration gets a control, and each is
-enforced where the work happens.
+enforced where the work happens. If the Mac can't be reached when you change one of its switches, the row says
+so and Hermit sends the change when it can. If the Mac won't turn one on, the row says why.
 
 **Watching**, under Settings → Features, is what Hermit may keep an eye on without being asked, so it
 can tell you about something before you ask. Everything is off until you turn it on, and your Mac refuses
@@ -492,9 +598,9 @@ to read anything that's off. There's a switch for each source: from this iPhone,
 Notes. Each bot's connectors, such as Notion or Gmail, get a switch too, listed under the bot they belong
 to, which is the bot that would watch them, so a sign-in never moves. Under each switch is what reads it
 today: Tidings reads Calendar and Reminders through these same switches, and the rest say "Nothing uses
-this yet" until something does. Only a device paired with its own key can turn something on, so a bot,
-which holds only its own profile's key, can't widen what Hermit reads. Turning something off works from
-any key.
+this yet" until something does. Only a device allowed the computer, in Settings → Devices, can turn something
+on, so a bot, which holds only its own profile's key, can't widen what Hermit reads. Turning something off
+works from any key.
 
 **Health and Places** come from the iPhone. Turn each on under Integrations first (Health asks which types
 Hermit may read, Places asks for location Always), save places under **Saved places**, then turn them on in
@@ -557,11 +663,15 @@ The mic in the composer can use one of three engines, picked in Settings under C
 
 While you dictate, with any engine, a small bar above the composer shows a waveform that follows your voice
 and how long it's been listening. It says when the microphone hears nothing at all, and where the sound went
-if it moves to AirPods. With the Mac or Whisper, words land a moment after each pause, and at a longer pause
-the last few sentences are read over together, so a sentence is written out as a whole rather than in parts.
-Send is there while you dictate: it finishes the words first, then sends. It never waits on the tidy: the
-message shows straight away, as said, and goes to the bot tidied a moment later (the bubble changes to match),
-or as said if the Mac takes more than six seconds. A late tidy never changes a message already sent.
+if it moves to AirPods. The words flow into the box a letter at a time, dimmed until dictation is done
+with them. The Mac and Whisper write out the sentence you're in the middle of about once a second (Words as you
+speak, in the Dictation settings; the Mac waits for a pause in Low Data Mode). The finished words land a moment
+after each pause.
+Nothing is read over until you stop or send, so a pause never holds up what you say next.
+Send is there while you dictate: it finishes the words first, then sends. It never waits on the reading over or the tidy: with
+the Mac or Whisper, the message shows straight away, as said, and goes to the bot tidied a moment later (the bubble changes to match),
+or as said if the Mac takes more than eight seconds. A late tidy never changes a message already sent.
+The mic stays beside Send once the box has words, so you can type part of a message and say the rest.
 Touch and hold the mic to talk instead: let go and the words are finished and sent, tidied the same way. Slide your
 finger away before letting go to keep them in the box instead.
 
@@ -576,11 +686,13 @@ already written stays; it never switches engines on its own. Dictation is off du
 
 ### Everything else
 
-**Report a Problem** (Settings) sends what happened by email, with a diagnostics file the sender can read
-first: app, system and device versions, the bridge and Hermes versions, how the server is reached (never its
-address), recent failed requests by status and shape with bot names and ids taken out, and Apple's crash and
-hang reports from the last week. No keys, addresses or chat content. Crash reports are only ever kept on the
-device until someone chooses to send them.
+**Send Feedback** (Settings) sends a problem, an idea or a question to the people who make Hermit, with a
+screenshot and a reply address if you like. It goes from inside the app through Hermit's relay into a private
+list, or by email if that doesn't work. A problem can carry a diagnostics file you can read first: app, system
+and device versions, the bridge and Hermes versions, how the server is reached (never its address), recent
+failed requests by status and shape with bot names and ids taken out, and Apple's crash and hang reports from
+the last week. No keys, server addresses or chat content. After Hermit closes unexpectedly it offers, once, to
+send the crash report. Nothing leaves the device until someone taps Send.
 
 - **Routines:** view, run, pause and resume Hermes scheduled jobs. **Archive when done** in a routine's
   editor archives each run's session once it finishes, along with any sessions it opened in other bots
@@ -592,10 +704,19 @@ device until someone chooses to send them.
 - **Shortcuts and Siri:** **Open Bot** opens a chat, and **Ask Bot** opens it and sends a message. **Call Bot** opens it and starts a phone call, so "Talk to Family in Hermit" works from Siri, and a Call Bot shortcut can sit on the Home Screen. Siri keeps the word "call" for phone calls of its own kind, so that word doesn't reach Hermit. The phone has to be unlocked, since the call starts in the app.
 - **Computer button:** add a VNC address in Settings and a button opens it in your VNC viewer, such as
   Screens or RealVNC.
+- **Computer screen** (preview): watch and use the Mac's own screen from the app, with no
+  viewer and no password, full size or as a small picture that comes up while a bot uses the Mac. Off until
+  turned on, and the Mac has to allow it too. See `docs/MAC-SCREEN.md`.
 - **Devices:** **Settings → Connection → Devices** lists the devices that hold a key of their own, and
   removes one by itself, which is what to do if a phone is lost. A device paired by code gets its own key,
   one paired earlier can be given one there, and **Only these devices** makes the server refuse the keys
-  every device used to share.
+  every device used to share. The others are told when a new device gets a key.
+  **Disconnect** also removes saved chats, pinned cards and what the widgets show.
+- **The computer, device by device:** the **Computer** switch beside each device there allows it the Mac's
+  screen, the bot browser, saved logins, and turning on what Hermit watches. The first device is chosen on the
+  Mac itself: run `hermes hermit setup --computer` in a terminal there and pick it from the list. After that, a
+  device that's allowed can allow another. One allowed the terminal has it already. Each still has its own
+  switch under Integrations, and only an allowed device can turn those on, or the Terminal's.
 - **Text size:** Small, Default, Large or Largest, for every screen in the app and not only messages.
 - **Bot icon border:** None, Round or Square (with rounded corners) puts each bot's face on a tile of its own
   color, everywhere a face shows. A photo fills the whole tile instead. Choosing one ("Use a photo" under
@@ -613,6 +734,8 @@ device until someone chooses to send them.
   anywhere. It's also how App Review sees the app.
 - **Haptics:** a soft bump when a reply starts, a faint typewriter tick as it streams, a double beat when
   it finishes, and firmer taps for cards.
+- **Reading back:** while you're further up a chat, the arrow back to the newest message gets a dot in the
+  bot's color when a reply finishes below.
 
 ## How it works
 
@@ -746,7 +869,7 @@ hermes hermit setup --check   # reports what's ready and changes nothing
 hermes hermit setup           # asks before each change
 ```
 
-Or tap **Copy Setup Prompt** on Hermit's first screen and send it to a bot, which runs the same steps. From
+Or tap **I Have Hermes** on Hermit's first screen, then **Copy Setup Prompt**, and send it to a bot, which runs the same steps. From
 a clone of this repo, `bridge/install.sh` runs the same setup.
 
 On Linux, turn on lingering once so the bridge keeps running after you log out
@@ -792,9 +915,14 @@ team keys and workspace. The app picks up changes the next time it refreshes.
 Run `scripts/fetch-webrtc.sh` once to download the voice framework. Then open `Hermit.xcodeproj`, set your
 team, and run on your iPhone. On the first screen, enter the address and the short code from setup.
 
-New to Hermes? The **New to Hermes?** card on that screen (also **Settings → Quick start**) explains what a
-personal agent does that a chat app doesn't, gives everyday things to ask it, and walks through installing
-Hermes and Tailscale with commands to copy.
+New to Hermes? Tap **I'm New Here** on the first screen. It goes one step at a time, from picking a computer to
+the code that connects Hermit, with a way to send each command to that computer, and it keeps your place.
+
+After pairing for the first time, Hermit takes a few minutes to show the loop with your own bot: say what
+matters (kept in the watch guide), let a bot look for one thing and bring it as a card, set the morning brief,
+and choose what may be watched. The look is an ordinary message in that bot's chat, which tells it to contact no
+one and change nothing. Any step can be skipped, and Home offers to carry on. **Settings → Get more from
+Hermit** lists everything else, with what's on, what's ready to try and what needs a step on the computer.
 
 The same screen has three other ways in: **Sign In with Hermes Dashboard**, which asks the bot there to
 install the plugin and then pairs, **Enter an API key instead** for one profile's address and key, and
@@ -989,18 +1117,19 @@ A mini app can have a small server of its own, for live data, credentials and ac
 `server` to `hermit_mini_app`, with a `command` (`python3` or `node`, run in the app's folder) and the names of
 the `secrets` it needs. Then:
 
-- **Nothing runs until the owner allows it** in the app, and they're asked again if the command or the secrets
-  change. The app shows what runs, which secrets it gets, and its log, and can stop it.
+- **Nothing runs until the owner allows it** in the app, and they're asked again if the command, the secrets or
+  the program's own files change. Its data files can change freely. The app shows what runs, which secrets it gets, and its log, and can stop it.
 - **The Mac runs it**, on loopback only, restarts it if it stops, and rests it if it keeps failing. The page
   reaches it at `api/...` under its own address, so there's no public address or tunnel.
 - **Secrets come from the owner's own Hermes setup**: the bot's secrets manager (1Password, Bitwarden) first,
   then its `.env`. A missing one can be typed into the app, which saves it to that `.env`. The server gets
   only the names it asked for, and never Hermes's own keys or a model provider's.
-- **It's fenced in on a Mac.** The server runs in macOS's sandbox: it can read and write its own folder, use
-  the internet and talk to the bridge, but can't read the owner's files, Hermes's folder (where every bot's keys
-  live) or reach other programs on the Mac. The bot can still edit the program after it's allowed, so allowing
-  a server means trusting that bot with those secrets.
-- **The OK is for what was on screen.** The app sends back a mark of the command and secrets it showed, and the
+- **It's fenced in on a Mac.** The server runs in macOS's sandbox: it can read and write its own folder and a
+  temporary folder of its own, use the internet and talk to the bridge, but can't read the owner's files or
+  Hermes's folder (where every bot's keys live), or reach other programs on the Mac, Docker and background jobs
+  among them. The app doesn't show the program itself, so allowing a server means trusting that bot with those
+  secrets.
+- **The OK is for what was on screen.** The app sends back a mark of the command, secrets and code it showed, and the
   Mac refuses if they changed in the meantime. A secret typed into the app can't replace one that's already saved.
 - **It can feed the status bar** by POSTing to `HERMIT_STATUS_URL` with `HERMIT_STATUS_TOKEN`.
 
@@ -1033,6 +1162,7 @@ any css, js, images or json it needs, and the button appears.
   anything anywhere else. For live numbers, have the bot write a `data.json` beside the page and fetch it.
 - **`window.hermit`** gives the page `close()`, `send(text)` to send a message to the bot as you,
   `openLink(url)` for an https link, `haptic()`, and `colorScheme`.
+  Any link that leaves the page asks you before it opens.
 - **Colours** arrive as CSS variables that follow light and dark: `--hermit-bg`, `--hermit-surface`,
   `--hermit-text`, `--hermit-secondary`, `--hermit-accent` and `--hermit-separator`. The page gets a
   `hermit:theme` event when they change.
@@ -1103,6 +1233,7 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `GET /status` | Any key | Whether push is configured |
 | `GET /bots` | Any key | Names, pins and avatar timestamps |
 | `GET /bots/<profile>` | That profile's key | Allow-listed profile details |
+| `POST /bots` | The default bot's key, or a device's own | Make a bot with a profile of its own |
 | `POST /bots/<profile>` | That profile's key | Save title or description |
 | `POST /bots/<profile>/face` | That profile's key | Save a generated face |
 | `POST /bots/<profile>/avatar` | That profile's key | Save a PNG or JPEG under 2 MB |
@@ -1118,6 +1249,7 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `ANY /hermes/<profile>/...` | A device key, or that profile's key | Passed to that profile's own API with its real key put in |
 | `GET /access/devices` | Any key | The devices that hold a key of their own, and whether only those are accepted |
 | `POST /access/enroll`, `/access/revoke`, `/access/settings` | Any key | Give a device its own key, take one away, or stop accepting profile keys |
+| `POST /access/terminal`, `/access/computer` | A device key already allowed it | Allow another device the terminal, or the screen, bot browser, saved logins and Watching |
 | `GET /updates/bridge`, `POST /updates/bridge` | Any key | The installed and published plugin versions, and start an update |
 | `GET /updates/mac`, `/updates/mac/download` | Any key | A Mac build hosted on this Mac, from an older setup. The app reads `mac.json` on `hermit-bridge` first |
 | `GET /bots/<profile>/files`, `GET` and `POST /bots/<profile>/file` | That profile's key | A bot's soul, memory and skills: the list, one file, and saving one |
@@ -1157,6 +1289,8 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `GET /calendar/accounts` | Any key | Google accounts `gog` can make events with |
 | `POST /calendar/invite` | Any key | Create an event with guests once, and have Google email them. `dry_run: true` checks without sending |
 | `GET /recap?profile=&session=` | That profile's key | Where a chat was left, written once for each state of the chat |
+| `GET /next-message?profile=&session=` | That profile's key | What the owner might send next, written once for each reply by the chat's own model, or `null` |
+| `GET /next-message/settings`, `POST` | Any key | The model that writes suggestions for every bot, or `null` for each bot's own, and the models to choose from |
 | `GET /overview` | Any key | The inbox's summary and what it reads. Asking also has a new one written when one is due |
 | `POST /overview/settings`, `/overview/refresh` | Any key | Switch it, choose its chats, or ask for a new one now |
 | `GET /speech` | Any key | Which voices the Mac can speak with |
@@ -1166,10 +1300,10 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /tidings/refresh` | Any key | Look now |
 | `POST /tidings/context` | Any key | A device's Calendar and Reminders lines, for sources that are on |
 | `POST /tidings/rate`, `/tidings/close` | Any key | A thumb with an optional note, and marking a card done or dismissed |
-| `GET /projects`, `POST /projects` | Any key | Every project with its counts; shape one by name: `state` (focus, active, quiet, archived), `order`, `rename`, `merge_into`, `forget`. Empty or refused while Projects is off |
+| `GET /projects`, `POST /projects` | Any key | Every project with its counts; shape one by name: `state` (focus, active, quiet, archived), `order`, `rename`, `merge_into`, `forget`. `finder` (`on`, `bots`, `look`) sets whose chats are read to find projects. `new_project` (`text`, `area`, `anyway`) makes one from a brief and answers `made`, or `match` for one that exists. Empty or refused while Projects is off |
 | `GET /subject?name=` | Any key | Everything about one subject: cards naming it in any bot's chats, whether each still waits, and Tidings cards. Empty while Subjects is off |
 | `POST /presence` | Any key | Say a chat is on screen, so its pushes are skipped |
-| `POST /integrations` | Any key | Save which Mac integrations bots may use |
+| `POST /integrations` | Any key | Save which Mac integrations bots may use. Turning on Terminal, Computer screen, Bot browser or Saved logins takes a device allowed them |
 | `GET /links` | Any key | Rules that turn identifiers into links |
 | `POST /live/register` | That profile's key | Register a Live Activity's push token |
 | `POST /inbox/state` | Any key | Unread counts, working status and what needs you, for a list of chats |
@@ -1203,7 +1337,7 @@ HermitLive/             Live Activity and inbox widget extension
 Shared/                 Code used by the app and extensions
 Config/                 Extension plists and entitlements
 bridge/                 Mac bridge, face renderer, launchd service, installer
-plugin/hermes-cards/    Hermes plugin, its skills (mini-apps, card-designs) and tests
+plugin/hermes-cards/    Hermes plugin, its skills (mini-apps, card-designs, area-design, project-design) and tests
 HermitTests/            Unit tests for the app
 scripts/linux-box.sh    A Linux machine in Docker, to try the bridge and setup as a server would run them
 scripts/fake-oidc-proxy.py  A test OIDC provider and sign-in proxy in front of the server
@@ -1236,6 +1370,9 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   every device ever paired. The bridge keeps only its hash, passes that device's requests on to Hermes with
   the real key, and can take one device's key away without touching the rest. Once every device has one,
   profile keys can be refused at the bridge altogether.
+- **A device key isn't enough for the computer.** The terminal, the screen, the bot browser, saved logins, their
+  switches, and turning on what Hermit watches take a device that's been allowed, since a pairing code or a
+  bot's key is all it takes to get a device key. The first is allowed on the Mac, by someone typing there.
 - **Wrong keys:** twenty from one address in five minutes shut that address out for ten, right key or not.
   The address is the one the proxy in front of the bridge reports.
 - **Pairing codes:** the short code holds no keys. It's stored hashed, works once, expires in 10 minutes
@@ -1246,6 +1383,8 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   Ratings and saved run material stay on the Mac, for as long as "Keep run data" says.
 - **Inbox summary:** it reads only the chats switched on for it, from the last day and a half, and that
   text goes to the model chosen for Tidings. Switching it off deletes what it wrote.
+- **Suggested messages:** the end of the chat, up to eight messages, goes to the model that chat already uses, or to
+  the one you chose under Written by. Nothing is sent until you tap Send, and the suggestion isn't saved.
 - **Where we left off:** the summary is written by the Tidings bot, which has no tools, connectors or
   memory, from the one chat you opened, and that chat's recent text goes to the model chosen for Tidings.
   The Mac refuses to write one while the setting is off. Hermes's own voice may be a local model or a
@@ -1262,7 +1401,8 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   the bridge never holds it.
 - **On-device:** status lines use Apple's on-device model. Speech recognition stays on-device when the
   phone supports it.
-- **Face ID:** the optional lock also hides chats in the app switcher.
+- **Face ID:** the optional lock hides chats in the app switcher, and on iPhone and iPad covers every screen,
+  sheets included.
 - **This repo:** never commit `.env` files, `.p8` keys or pairing codes. `.gitignore` covers `.env` and
   `.p8`.
 
@@ -1374,6 +1514,13 @@ and model from the thumbs kept on the Mac. `--replay` asks the current prompt ag
 counts how many disliked and liked cards come back, and `--replay --holdout` does the same on the one run
 in five kept aside. Raise `TIDINGS_PROMPT` in the bridge whenever the ask or the soul changes.
 
+**Project brief prompt work:** `scripts/brief-eval.py`, run with Hermes's Python, asks the model Hermit uses for briefs
+about made-up projects and counts what was raised wrongly and what was missed. `--against origin/main` compares with an
+older prompt, and `--show` prints every action.
+
+**Area and project design skills:** `scripts/design-check.py`, run with Hermes's Python, gives the model made-up work with
+and without the skill and checks the design it sends.
+
 **Tidying up:** `scripts/clean.sh` removes stale build folders, leftover `hermit-*` simulators and idle
 `idb` helpers. Builds go in `build/dev`, `build/tests` and `build/release`.
 
@@ -1426,6 +1573,7 @@ types. Inside one, they inherit its isolation and crash at runtime. `VoiceSessio
 | Send invites isn't offered | A guest has no address yet, Meeting invitations is off, or `gog` has no Google account. Check `/calendar/accounts` |
 | No summary strip on Home | Inbox summary is off in Settings → Summaries, or the Mac's bridge is older than 0.31.0 |
 | The inbox summary looks out of date | It's rewritten when the chats it reads have moved on, at most every half hour. The arrow on the strip asks now |
+| No suggested message | It only shows when there's a clear next step, for six hours after a reply, with the box empty and nothing waiting on you. Check Settings → Features → Suggested messages, the switch on the bot's page, and that the plugin is up to date |
 | No "Where we left off" card | It's off until a time is chosen in Settings, the chat needs at least four messages, and a first visit only starts the clock |
 | The summary is read by the device's voice, not the chosen one | The Mac's voice or OpenAI didn't answer. Check `app-bridge.log` for `speech:` lines, and that `ffmpeg` is installed |
 | A file name in a reply isn't a link | Files is off in Integrations, the type isn't a document or image, or the screen doesn't know which bot it's from |

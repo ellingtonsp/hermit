@@ -326,6 +326,11 @@ struct HermesAPI: Sendable {
         try JSONDecoder().decode(DeviceKeys.self, from: await accessPost("/access/terminal", ["id": id, "on": on]))
     }
 
+    /// The same for the screen, bot browser, saved logins and Watching.
+    func allowComputer(device id: String, _ on: Bool) async throws -> DeviceKeys {
+        try JSONDecoder().decode(DeviceKeys.self, from: await accessPost("/access/computer", ["id": id, "on": on]))
+    }
+
     func onlyDeviceKeys(_ on: Bool) async throws -> DeviceKeys {
         try JSONDecoder().decode(DeviceKeys.self, from: await accessPost("/access/settings", ["only": on]))
     }
@@ -413,6 +418,13 @@ struct HermesAPI: Sendable {
         try await bridgePost("/inbox/close", body: JSONSerialization.data(withJSONObject: fields))
     }
 
+    /// Puts a card off until a day (YYYY-MM-DD), on every device, or brings it back now with nil.
+    func moveCard(session: String, card: String, day: String?) async throws {
+        var fields: [String: Any] = ["profile": profile, "session": session, "card": card]
+        if let day { fields["day"] = day }
+        try await bridgePost("/inbox/move", body: JSONSerialization.data(withJSONObject: fields))
+    }
+
     /// What was chosen on this chat's answered cards, from any device or page. Empty from an older Mac.
     func cardAnswers(session: String) async throws -> [String: String] {
         struct Answers: Decodable { let answers: [String: String] }
@@ -426,9 +438,11 @@ struct HermesAPI: Sendable {
         try await bridgePost("/inbox/read", body: JSONSerialization.data(withJSONObject: fields))
     }
 
-    func registerLiveActivity(session: String, token: String) async throws {
+    /// `started` says the Mac began this one by push, so it ends it if the turn is already over.
+    func registerLiveActivity(session: String, token: String, started: Bool = false) async throws {
         let sandbox = PushEnvironment.isSandbox
-        let fields: [String: Any] = ["profile": profile, "session": session, "token": token, "sandbox": sandbox, "topic": AppIdentity.id]
+        let fields: [String: Any] = ["profile": profile, "session": session, "token": token, "sandbox": sandbox,
+                                     "topic": AppIdentity.id, "started": started]
         try await bridgePost("/live/register", body: JSONSerialization.data(withJSONObject: fields))
     }
 
@@ -442,6 +456,30 @@ struct HermesAPI: Sendable {
         var request = try bridgeRequest("/recap?profile=\(profile)&session=\(session)")
         request.timeoutInterval = 150
         return try JSONDecoder().decode(ChatRecap.self, from: await send(request))
+    }
+
+    /// What you might send next, or nothing when the Mac has no good one.
+    func nextMessage(session: String) async throws -> NextMessage.Answer {
+        var request = try bridgeRequest("/next-message?profile=\(profile)&session=\(session)")
+        request.timeoutInterval = 25
+        return try JSONDecoder().decode(NextMessage.Answer.self, from: await send(request))
+    }
+
+    func nextMessageSettings() async throws -> NextMessage.Settings {
+        try JSONDecoder().decode(NextMessage.Settings.self, from: await send(bridgeRequest("/next-message/settings")))
+    }
+
+    /// The model that writes suggestions for every bot, or nil for each bot's own.
+    func setNextMessageModel(_ id: String?) async throws -> NextMessage.Settings {
+        var request = try bridgeRequest("/next-message/settings")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["model": id ?? NSNull()] as [String: Any])
+        return try JSONDecoder().decode(NextMessage.Settings.self, from: await send(request))
+    }
+
+    func setSuggestsNext(_ on: Bool) async throws {
+        try await bridgePost("/bots/\(profile)", body: JSONSerialization.data(withJSONObject: ["nextMessage": on]))
     }
 
     /// The summary above Home's search field. Asking is also what has the Mac write a new one when due.
@@ -885,10 +923,13 @@ struct HermesAPI: Sendable {
     }
 
     /// One stretch of dictation, as 16 kHz mono WAV, written out by Hermes's speech-to-text on the Mac.
-    func dictate(audio: Data) async throws -> String {
+    /// `stillTalking` is a look at a sentence not finished yet: it isn't waited on for long, and in Low Data Mode
+    /// it isn't sent at all.
+    func dictate(audio: Data, stillTalking: Bool = false) async throws -> String {
         var request = try bridgeRequest("/dictation")
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = stillTalking ? 5 : 30
+        request.allowsConstrainedNetworkAccess = !stillTalking
         request.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
         request.httpBody = audio
         return try JSONDecoder().decode(DictationResult.self, from: await send(request)).text
@@ -903,6 +944,17 @@ struct HermesAPI: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["text": text])
         return try JSONDecoder().decode(DictationResult.self, from: await send(request)).text
+    }
+
+    /// Has the Mac load the model that tidies, while the person is still talking: after a quarter of an hour unused
+    /// it takes about five seconds to load. A Mac with an older Hermit answers with no text and does nothing.
+    func wakeTidy() async throws {
+        var request = try bridgeRequest("/dictation/tidy")
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["text": "", "wake": true])
+        _ = try await send(request)
     }
 
     /// Whether the Mac can write out dictation. `check` also wakes its hearing, so the first words don't wait.
@@ -926,7 +978,7 @@ struct HermesAPI: Sendable {
 
     func registerDevice(token: String, sandbox: Bool, muted: [String], mutedRoutines: [String] = [],
                         mutedUntil: [String: Double] = [:], callToken: String? = nil, botsCanCall: Bool = false,
-                        ringingRoutines: [String] = []) async throws {
+                        ringingRoutines: [String] = [], liveToken: String? = nil) async throws {
         var request = try bridgeRequest("/devices")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -934,6 +986,7 @@ struct HermesAPI: Sendable {
                                      "muted_routines": mutedRoutines, "muted_until": mutedUntil, "push_key": PushKey.base64(),
                                      "rings": botsCanCall, "ringing_routines": ringingRoutines]
         if let callToken { fields["voip_token"] = callToken }
+        if let liveToken { fields["live_token"] = liveToken }
         request.httpBody = try JSONSerialization.data(withJSONObject: fields)
         _ = try await send(request)
     }

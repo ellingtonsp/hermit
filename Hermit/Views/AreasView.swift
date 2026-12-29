@@ -82,9 +82,68 @@ struct AreaRow: View {
     }
 }
 
+/// Where each answer to a suggestion has got to. The page keeps it, since a row scrolled away forgets.
+@MainActor @Observable
+final class SuggestionAnswers {
+    enum Step: Equatable { case working(String), done(String), failed(String) }
+    private(set) var steps: [String: Step] = [:]
+    /// Answered here, so a page loaded before the answer can't bring one back.
+    private(set) var gone: Set<String> = []
+    private var overlapped = false
+
+    func left(_ suggestions: [Suggestion]?) -> [Suggestion] { (suggestions ?? []).filter { !gone.contains($0.id) } }
+
+    private var busy: Bool { steps.values.contains { if case .working = $0 { true } else { false } } }
+
+    /// Sends one answer. `reload` is true when another was on its way at the same time: either page could have
+    /// been made without the other's change, so neither is right.
+    func send(_ id: String, working: String, done: String?, hold: Duration = .seconds(1),
+              _ answer: () async throws -> Void, finished: (_ reload: Bool) async -> Void) async {
+        if case .working = steps[id] { return }
+        if gone.contains(id) { return }
+        if busy { overlapped = true }
+        steps[id] = .working(working)
+        do {
+            try await answer()
+        } catch {
+            steps[id] = .failed(AppStore.friendly(error))
+            return
+        }
+        if let done {
+            steps[id] = .done(done)
+            Haptics.success()
+            try? await Task.sleep(for: hold)
+        }
+        withAnimation(.snappy) {
+            _ = gone.insert(id)
+            steps[id] = nil
+        }
+        let reload = overlapped && !busy
+        if reload { overlapped = false }
+        await finished(reload)
+    }
+}
+
+extension Suggestion {
+    /// What its card says while an answer is on its way, and once it's in. Turning one down says no more.
+    func words(accept: Bool, rename: String?, area: String?, into: String?) -> (working: String, done: String?) {
+        guard accept else { return ("Removing…", nil) }
+        if changes == true { return ("Changing \(name)…", "Changed") }
+        if let target = into ?? (kind == "merge" ? self.into : nil) { return ("Merging into \(target)…", "Merged into \(target)") }
+        switch kind {
+        case "archive": return ("Archiving…", "Archived")
+        case "move": return (area.map { "Moving to \($0)…" } ?? "Moving…", area.map { "Moved to \($0)" } ?? "Moved")
+        default:
+            let what = rename ?? name
+            return ("Adding \(what)…", area.map { "Added to \($0)" } ?? "Added")
+        }
+    }
+}
+
 /// A suggestion: what a bot proposes, why, and what it found, with a yes and a no.
 struct SuggestionCard: View {
     let suggestion: Suggestion
+    var step: SuggestionAnswers.Step?
     let areas: [Area]
     let projects: [ProjectList.Project]
     let answer: (_ accept: Bool, _ rename: String?, _ area: String?, _ into: String?) -> Void
@@ -95,8 +154,8 @@ struct SuggestionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                if let bot = store.bots.first(where: { $0.profile == suggestion.by }) {
-                    BotFace(bot: bot, size: 20).clipShape(Circle())
+                HStack(spacing: -6) {
+                    ForEach(faces) { bot in BotFace(bot: bot, size: 20).clipShape(Circle()) }
                 }
                 Text(heading).font(.system(size: scaled(15), weight: .semibold)).lineLimit(2)
             }
@@ -107,44 +166,51 @@ struct SuggestionCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(found, id: \.self) { line in
                         Label(line, systemImage: "checkmark").font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
-                            .labelStyle(.titleAndIcon).lineLimit(1)
+                            .labelStyle(.titleAndIcon).lineLimit(suggestion.bots == nil ? 1 : 2)
                     }
                 }
             }
-            HStack(spacing: 8) {
-                button(primaryLabel, primary: true) {
-                    answer(true, nil, suggestion.kind == "project" ? (suggestion.area ?? areas.first?.slug) : nil, nil)
-                }
-                if suggestion.kind == "project" || suggestion.kind == "area" {
-                    button("Rename", primary: false) {
-                        newName = suggestion.name
-                        renaming = true
-                    }
-                }
-                if suggestion.kind == "project" {
-                    Menu {
-                        if !areas.isEmpty {
-                            Section("Add to") {
-                                ForEach(areas) { area in
-                                    Button(area.name) { answer(true, nil, area.slug, nil) }
-                                }
+            if let design = suggestion.design, !design.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(design, id: \.self) { line in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(line.label).font(.system(size: scaled(12), weight: .medium)).foregroundStyle(Theme.secondary)
+                            if let symbol = line.symbol {
+                                Image(systemName: symbol).font(.system(size: scaled(16)))
+                            } else {
+                                Text(line.value).font(.system(size: scaled(14))).fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let was = line.was {
+                                Text("Now: \(was)").font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-                        Section("Merge into") {
-                            ForEach(projects.filter { $0.state != "archived" }.prefix(20), id: \.slug) { project in
-                                Button(project.name) { answer(true, nil, nil, project.name) }
-                            }
-                        }
-                    } label: {
-                        pill("More", primary: false)
+                        .accessibilityElement(children: .combine)
                     }
                 }
-                Spacer(minLength: 0)
-                Button("Not this") { answer(false, nil, nil, nil) }
-                    .font(.system(size: scaled(14), weight: .medium))
-                    .foregroundStyle(Theme.secondary)
+            }
+            if let due = suggestion.due {
+                Label("Due \(ProjectList.Project.Due(date: due).label())", systemImage: "calendar")
+                    .font(.system(size: scaled(13), weight: .medium)).foregroundStyle(Theme.secondary)
+            }
+            if case .failed(let problem) = step {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: scaled(13))).foregroundStyle(.orange)
+            }
+            switch step {
+            case .working(let words):
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(words).foregroundStyle(Theme.secondary)
+                }
+                .modifier(StepLine())
+            case .done(let words):
+                Label(words, systemImage: "checkmark.circle.fill").foregroundStyle(.green).modifier(StepLine())
+            default:
+                choices
             }
         }
+        .animation(.snappy, value: step)
         .padding(14)
         .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.hairline))
@@ -153,9 +219,59 @@ struct SuggestionCard: View {
             Button("Cancel", role: .cancel) {}
             Button("Add") {
                 let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !name.isEmpty { answer(true, name, suggestion.area ?? areas.first?.slug, nil) }
+                if !name.isEmpty { answer(true, name, suggestion.area, nil) }
             }
         }
+    }
+
+    /// How it's going, in the buttons' place and as tall as they are, so the card holds still.
+    private struct StepLine: ViewModifier {
+        func body(content: Content) -> some View {
+            content.font(.system(size: scaled(14), weight: .medium)).lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: scaledHeight(32), alignment: .leading)
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var choices: some View {
+        HStack(spacing: 8) {
+            button(primaryLabel, primary: true) {
+                // With no area that fits, it's kept outside them rather than put in the first.
+                answer(true, nil, suggestion.kind == "project" ? suggestion.area : nil, nil)
+            }
+            if suggestion.changes != true, suggestion.kind == "project" || suggestion.kind == "area" {
+                button("Rename", primary: false) {
+                    newName = suggestion.name
+                    renaming = true
+                }
+            }
+            if suggestion.kind == "project", suggestion.changes != true {
+                Menu {
+                    if !areas.isEmpty {
+                        Section("Add to") {
+                            ForEach(areas) { area in
+                                Button(area.name) { answer(true, nil, area.slug, nil) }
+                            }
+                        }
+                    }
+                    Section("Merge into") {
+                        ForEach(projects.filter { $0.state != "archived" }.prefix(20), id: \.slug) { project in
+                            Button(project.name) { answer(true, nil, nil, project.name) }
+                        }
+                    }
+                } label: {
+                    pill("More", primary: false)
+                }
+            }
+            Spacer(minLength: 0)
+            Button("Not this") { answer(false, nil, nil, nil) }
+                .font(.system(size: scaled(14), weight: .medium))
+                .foregroundStyle(Theme.secondary)
+        }
+    }
+
+    private var faces: [Bot] {
+        Array((suggestion.bots ?? [suggestion.by].compactMap(\.self)).compactMap { p in store.bots.first { $0.profile == p } }.prefix(3))
     }
 
     private var areaName: String? {
@@ -164,6 +280,7 @@ struct SuggestionCard: View {
 
     private var heading: String {
         switch suggestion.kind {
+        case _ where suggestion.changes == true: "Change \(suggestion.name)"
         case "area": "New area: \(suggestion.name)"
         case "merge": "Merge \(suggestion.name) into \(suggestion.into ?? "")"
         case "archive": "Archive \(suggestion.name)"
@@ -174,6 +291,7 @@ struct SuggestionCard: View {
 
     private var primaryLabel: String {
         switch suggestion.kind {
+        case _ where suggestion.changes == true: "Change"
         case "merge": "Merge"
         case "archive": "Archive"
         case "move": "Move"
@@ -210,6 +328,7 @@ struct AreaView: View {
     @State private var opened: String?
     @State private var editing = false
     @State private var nudging = false
+    @State private var answers = SuggestionAnswers()
 
     /// Starts from the page as last loaded, so it shows at once and then updates.
     init(name: String) {
@@ -267,6 +386,25 @@ struct AreaView: View {
                         ForEach(apps, id: \.self) { app in AppTile(app: ProjectsView.appName(app), url: nil, size: 18) }
                     }
                 }
+                if let area, area.unread == true {
+                    Button { editing = true } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("No bot reads \(area.record ?? "its source of truth")").font(.system(size: scaled(15), weight: .semibold))
+                                Text("Stages and dates stay as they are until you choose one.")
+                                    .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Text("Choose").font(.system(size: scaled(15), weight: .semibold)).foregroundStyle(tint)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .padding(14)
+                        .background(Theme.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                }
                 DecisionDeck(title: "Waiting on you", tint: tint, cards: (page?.waiting ?? []).map {
                     DeckCard(profile: $0.profile, session: $0.session, message: $0.message, title: $0.title,
                              project: $0.project, card: $0.card)
@@ -274,13 +412,12 @@ struct AreaView: View {
                     guard let bot = store.bots.first(where: { $0.profile == card.profile }) else { return }
                     Haptics.step()
                     dismiss()
-                    store.pendingJump = .init(profile: bot.profile, message: card.message)
-                    if let session = card.session, session != bot.sessionId { store.pendingSession = session }
-                    store.pendingChat = bot
+                    store.openChat(bot, session: card.session, message: card.message)
                 }
-                if let suggestions = page?.suggestions, !suggestions.isEmpty {
+                let suggestions = answers.left(page?.suggestions)
+                if !suggestions.isEmpty {
                     ForEach(suggestions) { suggestion in
-                        SuggestionCard(suggestion: suggestion, areas: area.map { [$0] } ?? [], projects: projects) { accept, rename, area, into in
+                        SuggestionCard(suggestion: suggestion, step: answers.steps[suggestion.id], areas: area.map { [$0] } ?? [], projects: projects) { accept, rename, area, into in
                             answer(suggestion, accept: accept, rename: rename, area: area, into: into)
                         }
                     }
@@ -339,6 +476,23 @@ struct AreaView: View {
         return declared + Array(Set(used)).sorted()
     }
 
+    /// An older bridge says nothing, and lists by stage as before.
+    private var sort: String { area?.sort ?? "stage" }
+
+    private func byDate(_ projects: [ProjectList.Project]) -> [(String?, [ProjectList.Project])] {
+        let due = DueGroups(projects)
+        let dated: [(String?, [ProjectList.Project])] = [("Late", due.late), ("Today", due.today), ("Next 7 days", due.soon), ("Later", due.later)]
+            .filter { !$0.1.isEmpty }
+        return due.undated.isEmpty ? dated : dated + [(dated.isEmpty ? nil : "No date", due.undated)]
+    }
+
+    /// Its stage, where the list isn't already by stage, and when something last came in.
+    private func detail(_ project: ProjectList.Project) -> String {
+        let when = project.date.formatted(.relative(presentation: .named))
+        guard sort != "stage", let stage = project.stage, !stage.isEmpty else { return when }
+        return stage + " · " + when
+    }
+
     @ViewBuilder private var projectsSection: some View {
         let live = projects.filter { $0.state != "quiet" }
         let quiet = projects.filter { $0.state == "quiet" }
@@ -364,7 +518,9 @@ struct AreaView: View {
                 HelpButton(topic: Help.stages)
                 }
             }
-            let groups: [(String?, [ProjectList.Project])] = stages.isEmpty
+            let groups: [(String?, [ProjectList.Project])] = sort == "next" ? byDate(live)
+                : sort == "recent" ? [(nil, live.sorted { $0.at > $1.at })].filter { !$0.1.isEmpty }
+                : stages.isEmpty
                 ? [(nil, live)]
                 : stages.map { stage in (stage, live.filter { $0.stage == stage }) }.filter { !$0.1.isEmpty }
                     + [("No stage", live.filter { $0.stage == nil || !stages.contains($0.stage ?? "") })].filter { !$0.1.isEmpty }
@@ -418,16 +574,22 @@ struct AreaView: View {
                         Text(ProjectsView.trimmed(latest.title, of: project.name)).font(.system(size: scaled(14)))
                             .foregroundStyle(Theme.secondary).lineLimit(2)
                     }
-                    Text(project.date.formatted(.relative(presentation: .named)))
+                    // A waiting card already says what's next.
+                    if project.next == nil, project.building != true, let step = project.step {
+                        Label(step.text, systemImage: "arrow.forward.circle").font(.system(size: scaled(13), weight: .medium))
+                            .foregroundStyle(Theme.primary).lineLimit(1)
+                    }
+                    Text(detail(project))
                         .font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary)
                 }
                 Spacer(minLength: 0)
-                if project.waiting > 0 {
-                    Text("\(project.waiting)").font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
+                if let due = project.due { DueLabel(due: due) }
+                if project.forYou > 0 {
+                    Text("\(project.forYou)").font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(tint, in: Capsule())
-                        .accessibilityLabel("\(project.waiting) waiting on you")
+                        .accessibilityLabel("\(project.forYou) waiting on you")
                 }
                 Image(systemName: "chevron.right").font(.system(size: scaled(12), weight: .semibold))
                     .foregroundStyle(Theme.tertiary).accessibilityHidden(true)
@@ -516,9 +678,7 @@ struct AreaView: View {
         guard let bot = store.bots.first(where: { $0.profile == item.profile }) else { return }
         Haptics.step()
         dismiss()
-        store.pendingJump = .init(profile: bot.profile, message: item.message)
-        if item.session != bot.sessionId { store.pendingSession = item.session }
-        store.pendingChat = bot
+        store.openChat(bot, session: item.session, message: item.message)
     }
 
     // MARK: Changes
@@ -545,13 +705,11 @@ struct AreaView: View {
 
     private func answer(_ suggestion: Suggestion, accept: Bool, rename: String?, area: String?, into: String?) {
         guard let api = store.bridgeAPI else { return }
+        let words = suggestion.words(accept: accept, rename: rename, area: area == nil ? nil : self.area?.name, into: into)
         Task {
-            do {
+            await answers.send(suggestion.id, working: words.working, done: words.done) {
                 _ = try await api.answer(suggestion, accept: accept, rename: rename, area: area, into: into)
-                await load()
-            } catch {
-                problem = AppStore.friendly(error)
-            }
+            } finished: { _ in await load() }
         }
     }
 
@@ -582,6 +740,8 @@ struct AreaEditor: View {
     @State private var about = ""
     @State private var projectIs = ""
     @State private var stages = ""
+    @State private var finished = FinishedStages()
+    @State private var raising = ""
     @State private var apps: Set<String> = []
     @State private var bots: Set<String> = []
     @State private var botsAdd = false
@@ -589,6 +749,10 @@ struct AreaEditor: View {
     @State private var record = ""
     @State private var recordBot = ""
     @State private var quietDays = 10
+    /// Empty until chosen, so the Mac's own choice for the area stands.
+    @State private var quietBy = ""
+    @State private var sort = ""
+    @State private var nextUp = true
     @State private var symbol = ""
     @State private var color = ""
     @State private var problem: String?
@@ -615,13 +779,53 @@ struct AreaEditor: View {
                         HelpButton(topic: Help.stages).padding(.vertical, -6)
                     }
                 }
+                if keepsRaising {
+                    Section {
+                        Toggle("Pick the stages that mean it's over", isOn: $finished.chosen)
+                        if finished.chosen {
+                            ForEach(offeredStages, id: \.self) { stage in
+                                Toggle(stage, isOn: Binding(get: { finished.has(stage) }, set: { finished.set(stage, $0) }))
+                                    .padding(.leading, 16)
+                            }
+                        }
+                    } header: {
+                        HelpHeader(text: "Finished stages", help: Help.finishedStages)
+                    } footer: {
+                        Text(finishedNote)
+                    }
+                    Section {
+                        TextField("Such as: Once a trip is over, only raise refunds and receipts.", text: $raising, axis: .vertical)
+                            .lineLimit(3...8)
+                            .onChange(of: raising) { if raising.count > Self.raisingLimit { raising = String(raising.prefix(Self.raisingLimit)) } }
+                        if let change = area?.raising_by, raising == area?.raising {
+                            HStack {
+                                Text("Changed by \(botName(change.bot)) on \(Date(timeIntervalSince1970: change.at).formatted(.dateTime.month().day()))")
+                                    .font(.footnote).foregroundStyle(Theme.secondary)
+                                Spacer()
+                                Button("Undo") { raising = change.was ?? "" }.font(.footnote).buttonStyle(.borderless)
+                                    .accessibilityHint("Puts back your earlier words. Save to keep them.")
+                            }
+                        }
+                    } header: {
+                        HelpHeader(text: "What's worth raising", help: Help.raising)
+                    } footer: {
+                        Text("In your own words, or ask a bot to change them. They guide what's listed as open and prepared for you. Nothing is sent or changed without your OK."
+                             + (raising.count > Self.raisingLimit - 100 ? " \(raising.count) of \(Self.raisingLimit) characters." : ""))
+                    }
+                }
                 Section {
                     TextField("Such as Notion CRM", text: $record)
                     if !record.trimmingCharacters(in: .whitespaces).isEmpty {
+                        // Any bot, not only the area's: with none chosen below, this used to offer nobody.
                         Picker("Read by", selection: $recordBot) {
-                            Text("Its first bot").tag("")
-                            ForEach(store.bots.filter { bots.contains($0.profile) }) { bot in Text(bot.name).tag(bot.profile) }
+                            Text(bots.isEmpty ? "No one yet" : "Its first bot").tag("")
+                            ForEach(store.bots) { bot in Text(bot.name).tag(bot.profile) }
                         }
+                        if bots.isEmpty, recordBot.isEmpty {
+                            Label("Choose a bot, or it's never read.", systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote).foregroundStyle(.orange)
+                        }
+                        if known { Toggle("Show its dates in Next up", isOn: $nextUp) }
                     }
                 } header: {
                     HelpHeader(text: "Source of truth", help: Help.sourceOfTruth)
@@ -670,6 +874,20 @@ struct AreaEditor: View {
                         Text("Never").tag(0)
                         ForEach([5, 7, 10, 14, 21, 30], id: \.self) { Text("\($0) days").tag($0) }
                     }
+                    if known, hasRecord, quietDays > 0 {
+                        Picker("Quiet counts from", selection: Binding(get: { quietBy.isEmpty ? "record" : quietBy }, set: { quietBy = $0 })) {
+                            Text("Cards and dates").tag("record")
+                            Text("Cards only").tag("cards")
+                        }
+                    }
+                    if known {
+                        Picker("Sort projects by", selection: Binding(
+                            get: { sort.isEmpty || (sort == "next" && !hasRecord) ? (hasRecord ? "next" : "stage") : sort }, set: { sort = $0 })) {
+                            if hasRecord { Text("Next date").tag("next") }
+                            Text("Stage").tag("stage")
+                            Text("Recent activity").tag("recent")
+                        }
+                    }
                 } header: {
                     HelpHeader(text: "Rules", help: Help.rules)
                 } footer: {
@@ -710,6 +928,8 @@ struct AreaEditor: View {
             about = area.about ?? ""
             projectIs = area.project_is ?? ""
             stages = (area.stages ?? []).joined(separator: ", ")
+            finished = FinishedStages(area.finished)
+            raising = area.raising ?? ""
             apps = Set(area.apps ?? [])
             bots = Set(area.bots ?? [])
             botsAdd = area.bots_add == true
@@ -717,6 +937,9 @@ struct AreaEditor: View {
             record = area.record ?? ""
             recordBot = area.record_bot ?? ""
             quietDays = area.quiet_days ?? 10
+            quietBy = area.quiet_by ?? ""
+            sort = area.sort ?? ""
+            nextUp = area.next_up != false
             symbol = area.symbol ?? ""
             color = area.color ?? ""
         }
@@ -725,14 +948,36 @@ struct AreaEditor: View {
         }
     }
 
+    private var hasRecord: Bool { !record.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// Whether the Mac's bridge knows these settings. A new area has nothing to go by, so its page offers them after.
+    private var known: Bool { area?.sort != nil }
+
+    /// Whether the Mac's bridge keeps finished stages and what's worth raising.
+    private var keepsRaising: Bool { area?.raising != nil }
+    private static let raisingLimit = 500
+
+    private var stageList: [String] {
+        stages.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    private var offeredStages: [String] { finished.offered(stages: stageList, others: area?.other_stages ?? []) }
+
+    private var finishedNote: String {
+        if !finished.chosen { return "Not chosen yet, so it's judged from each project's stage and what this area is about." }
+        if offeredStages.isEmpty { return "There are no stages to pick from yet. Add some above." }
+        if finished.picked.isEmpty { return "None picked, so no stage means a project is over." }
+        return "At one of these, a project's next date is hidden and you're offered to archive it. A follow-up with its own date still comes up."
+    }
+
     private func binding(_ value: String, in set: Binding<Set<String>>) -> Binding<Bool> {
         Binding(get: { set.wrappedValue.contains(value) },
                 set: { on in if on { set.wrappedValue.insert(value) } else { set.wrappedValue.remove(value) } })
     }
 
+    private func botName(_ profile: String) -> String { store.bots.first { $0.profile == profile }?.name ?? profile }
+
     /// Which of the area's bots have a connector, or which bots do when none of its bots has it.
     private func reach(_ connector: ProjectList.Connector) -> String {
-        let names = { (profiles: [String]) in profiles.map { p in store.bots.first { $0.profile == p }?.name ?? p } }
+        let names = { (profiles: [String]) in profiles.map(botName) }
         let mine = connector.bots.filter { bots.contains($0) }
         if bots.isEmpty || !mine.isEmpty {
             let shown = names(bots.isEmpty ? connector.bots : mine)
@@ -744,8 +989,6 @@ struct AreaEditor: View {
     private func save() {
         guard let api = store.bridgeAPI else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stageList: [String] = stages.split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let appList: [String] = (SubjectPage.apps.map(\.kind) + connectors.map(\.kind)).filter { apps.contains($0) }
             + apps.filter { $0.hasPrefix("mcp:") && !connectors.map(\.kind).contains($0) }.sorted()
         let botList: [String] = Array(bots).sorted()
@@ -761,6 +1004,15 @@ struct AreaEditor: View {
         fields["record"] = record.trimmingCharacters(in: .whitespacesAndNewlines)
         fields["record_bot"] = recordBot
         fields["quiet_days"] = quietDays
+        // Only what was changed, so an area left alone follows its source of truth if it gains one.
+        if !quietBy.isEmpty, quietBy != area?.quiet_by { fields["quiet_by"] = quietBy }
+        if !sort.isEmpty, sort != area?.sort { fields["sort"] = sort }
+        if nextUp != (area?.next_up != false) { fields["next_up"] = nextUp }
+        if keepsRaising {
+            // Only what was changed, so another device's choice isn't written over.
+            if finished.saved != area?.finished { fields["finished"] = finished.saved.map { $0 as any Sendable } ?? NSNull() }
+            if raising != area?.raising { fields["raising"] = raising }
+        }
         fields["symbol"] = symbol
         fields["color"] = color
         if let area, area.name != trimmed { fields["rename"] = trimmed }

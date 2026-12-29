@@ -4,7 +4,7 @@ import UIKit
 /// A tab of the bot browser, live, for when a bot needs you: a captcha, a sign-in, a look before it acts.
 /// Two ways to use it: Touch, where a tap clicks where you tap and a swipe scrolls, and Trackpad, where a finger
 /// moves a cursor, a tap clicks under it and two fingers scroll. In both, touching and holding then moving
-/// drags, for sliders. A spike, only in Hermit Dev: see docs/BOT-BROWSER.md.
+/// drags, for sliders. A preview: see docs/BOT-BROWSER.md.
 struct BotBrowserView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -54,6 +54,14 @@ struct BotBrowserView: View {
                 Text(current?.title.isEmpty == false ? current!.title : "Bot browser")
                     .font(.system(size: scaled(16), weight: .semibold)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let tab {
+                    // The page goes on small in a corner, over the chats, while you do something else.
+                    GlassCircleButton(systemName: "pip.enter", label: "Shrink to a small picture") {
+                        Haptics.tap()
+                        BrowserPiP.shared.show(tab: tab)
+                        dismiss()
+                    }
+                }
                 Picker("Navigation", selection: $trackpad) {
                     Image(systemName: "hand.tap").tag(false).accessibilityLabel("Touch")
                     Image(systemName: "rectangle.and.hand.point.up.left").tag(true).accessibilityLabel("Trackpad")
@@ -182,7 +190,8 @@ struct BotBrowserView: View {
                                 } else {
                                     Text(item.title.isEmpty ? item.url : item.title)
                                 }
-                                Text(URL(string: item.url)?.host() ?? item.url)
+                                // And the bot that's on it, so it's plain which tab a bot is working in.
+                                Text([URL(string: item.url)?.host() ?? item.url, botLine(item)].compactMap { $0 }.joined(separator: " · "))
                             }
                         }
                     }
@@ -220,8 +229,10 @@ struct BotBrowserView: View {
         }
         .sheet(isPresented: $signingIn) {
             if let current {
-                BrowserSignInSheet(tab: current) { signingIn = false; show("Signed in from your passwords") }
-                    .presentationDetents([.height(340)])
+                BrowserSignInSheet(tab: current) { said in signingIn = false; show(said) }
+                    // On a Mac a sheet over a full-screen page doesn't inherit it, and reading it there crashes.
+                    .environment(store)
+                    .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
         }
@@ -233,9 +244,18 @@ struct BotBrowserView: View {
             if let new { lastWatched = new }
         }
         .onDisappear { if let tab { send(tab, ["kind": "unfit"]) } }
+        // One picture of the browser at a time: the small one steps aside for this.
+        .onAppear { BrowserPiP.shared.fullViewOpened() }
+        .onDisappear { BrowserPiP.shared.fullViewClosed() }
     }
 
     private var current: BrowserTab? { tabs.first { $0.id == tab } }
+
+    /// Who's on a tab: the bot by name when its session has said, "a bot" when the tool's mark is all there is.
+    private func botLine(_ item: BrowserTab) -> String? {
+        if let name = item.bot { return store.bots.first { $0.profile == name }?.name ?? name }
+        return item.held == true ? "a bot" : nil
+    }
 
     // MARK: Touches
 
@@ -612,7 +632,7 @@ struct BotBrowserButton: View {
     @State private var open = false
 
     var body: some View {
-        if on, AppIdentity.isDev, !store.isDemo {
+        if on, !store.isDemo {
             GlassCircleButton(systemName: "globe", label: "Bot browser") {
                 Haptics.tap()
                 open = true
@@ -629,8 +649,10 @@ struct BotBrowserButton: View {
 /// tab's site, and no bot sees it.
 private struct BrowserSignInSheet: View {
     let tab: BrowserTab
-    let onDone: () -> Void
+    /// Called once the page has the login, with what to tell the owner.
+    let onDone: (String) -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var username = ""
     @State private var password = ""
     @State private var sending = false
@@ -644,9 +666,16 @@ private struct BrowserSignInSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Sign in").font(.system(size: scaled(18), weight: .semibold))
+            HStack {
+                Text("Sign in").font(.system(size: scaled(18), weight: .semibold))
+                Spacer()
+                // A sheet on a Mac can't be swiped away.
+                if Device.isMac { GlassCircleButton(systemName: "xmark", label: "Close") { dismiss() } }
+            }
             Label("Filled into \(URL(string: tab.url)?.host() ?? tab.url) only. No bot sees it.", systemImage: "lock.fill")
                 .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+            // Saved logins from the password manager on the computer, filled there. Below, the phone's own.
+            SavedLoginRows(site: site, tab: tab.id, profile: tab.bot ?? store.pairedProfiles.first, onFilled: onDone)
             TextField("", text: $username, prompt: Text("Username or email").foregroundStyle(Theme.tertiary))
                 .textContentType(.username).keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -680,7 +709,6 @@ private struct BrowserSignInSheet: View {
         .padding(20)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.surface)
-        .onAppear { focus = true }
     }
 
     private func send() async {
@@ -691,7 +719,7 @@ private struct BrowserSignInSheet: View {
         do {
             try await api.browserSignIn(site: site, tab: tab.id, username: username, password: password)
             password = ""
-            onDone()
+            onDone("Signed in from your passwords")
         } catch {
             errorText = AppStore.friendly(error)
         }

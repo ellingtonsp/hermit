@@ -78,6 +78,10 @@ scripts/dev.sh voice       # what dictation and local calls logged: levels, paus
 # TestFlight: archive main and upload. Needs ~/.appstoreconnect/hermit.env (see the script). Maintainers only.
 scripts/release-ios.sh
 
+# Feedback: read a crash file from a report, and copy in what testers sent through TestFlight. Maintainers only.
+scripts/read-crash.py crash-123.json
+~/.hermes/hermes-agent/venv/bin/python3 scripts/testflight-feedback.py --look    # leave off --look to copy
+
 # Tidy up: stale build folders, leftover hermit-* simulators, idle idb helpers. --all also clears caches.
 scripts/clean.sh
 
@@ -96,9 +100,15 @@ scripts/release-mac.sh "What changed"   # notarizes, publishes to hermit-bridge 
 # Tidings: how each prompt version scored, and a replay of saved runs against the current prompt
 ~/.hermes/hermes-agent/venv/bin/python3 scripts/tidings-eval.py            # add --replay, then --replay --holdout
 
+# Do briefs raise the right things? Made-up projects, against the model Hermit uses for briefs
+~/.hermes/hermes-agent/venv/bin/python3 scripts/brief-eval.py --against origin/main    # add --show, --only lost
+
+# Suggested messages: made-up chats, half of which should get none. Name models as provider/model to compare them
+~/.hermes/hermes-agent/venv/bin/python3 scripts/next-message-eval.py
+
 # Bot browser (the bridge runs it while Integrations → Bot browser is on): check card entries reach the right
 # fields on a fake sign-in site
-~/.hermes/hermes-agent/venv/bin/python3 scripts/browser-fill-check.py
+HERMES_HOME=~/.hermes/profiles/<bot> ~/.hermes/hermes-agent/venv/bin/python3 scripts/browser-fill-check.py
 python3 scripts/connect-bot-browser.py --list     # which bots use it; name bots to connect, --undo to put back
 
 # Morning brief: routine output to notification, offline. --from <bot> uses its latest real brief,
@@ -130,7 +140,12 @@ live until a publish and a bridge update. To try a bridge change first, run this
 at scratch files before testing Tidings. For invitations, replace its `run_gog` and `calendar_accounts` too.
 `HERMES_SCREEN=tidings` opens the feed and `tidings-settings` its settings (others: `projects`, `watching`,
 `places`, `watch-guide`, `morning-brief`, `report`, `card-designs`, `settings`, `hub`, `waiting`, `profile`,
-`routines`, `create`, `models`, `voices`, `terminal`). `HERMES_TERMINAL=1` shows the terminal button without a
+`routines`, `create`, `models`, `voices`, `terminal`). `HERMES_SCREEN=browser-pip` floats the bot
+browser's first tab as its small picture and `HERMES_BROWSER_PIP=1` lets a bot's browsing bring it up, both without
+Bot browser on; `HERMES_BROWSER_PIP=out` also sends it to the system's picture in picture.
+`HERMES_SCREEN=mac-screen` opens the live view of the Mac's own screen and `mac-pip` its small picture (see
+`docs/MAC-SCREEN.md`); a test bridge needs `integration_on("macScreen")` swapped on.
+`HERMES_TERMINAL=1` shows the terminal button without a
 device key; the bridge still needs one, so a test bridge has to swap `terminal_allowed` and point
 `INTEGRATIONS` and `TERMINAL_HOSTS` at scratch files. `HERMES_DEVICE_KEY=hd_test` makes a debug build act as if
 paired with its own key, for a test bridge whose `device_for` knows it (Watching, Health and Places need one).
@@ -138,7 +153,7 @@ paired with its own key, for a test bridge whose `device_for` knows it (Watching
 as last seen thirty hours ago, for "Where we left off" (point `RECAPS`, `OVERVIEW` and `INTEGRATIONS` at scratch
 files too). `HERMES_CARD={"card": {...}}` shows that card at the end of the opened chat, `HERMES_REPLY=<text>`
 shows that text as a bot's reply there (`\n` for a new line, so `![a](https://…)` lines make pictures),
-`HERMES_PHOTOS=3` shows that many photos as if you had sent them, and `HERMES_FILE=<full path>` opens that file
+`HERMES_DICTATION_LIVE=1` has any dictation engine write words as you speak, `HERMES_LIVE=needs` starts a Live Activity waiting on an approval (`steps` for one a few steps in, `apps` for one calling connectors), `HERMES_STEP=mcp__notion__search` holds a demo reply's step on that tool (`HERMES_STEP_DETAIL` for what it was given, such as an address), `HERMES_PHOTOS=3` shows that many photos as if you had sent them, and `HERMES_FILE=<full path>` opens that file
 over whatever screen is up.
 
 Hermes scans a plugin when it's installed or updated and blocks a "caution" verdict, which locks users out of
@@ -151,7 +166,7 @@ Card designs (kinds) live in each bot's `hermit/cards/` and in `~/.hermes/hermit
 a card button's `call` runs inside the bot's own turn through the plugin's `pre_llm_call`. A bot deep in a long
 session can hold a stale description of `hermes_card`; the phone guidance tells it to look the tool up again.
 
-Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.20). Run `scripts/fetch-webrtc.sh`
+Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.49). Run `scripts/fetch-webrtc.sh`
 once on a fresh clone, since `Vendor/` is gitignored and Xcode's package resolver hung on WebRTC.
 
 ## Connection facts
@@ -188,7 +203,7 @@ no microphone, or `fake` anywhere for a call held open with no voice, to check t
 run it on a copy of the app, never the one in `build/`). Claude can't press keys or click in the Mac app
 here, so keyboard shortcuts need a person to try them.
 
-`scripts/fake-oidc-proxy.py` stands up an OIDC provider and sign-in proxy in front of a Hermes address for proxy sign-in tests. `HERMES_QUICKSTART=1` opens the quick start guide over the pairing screen. `HERMES_DEMO=1` runs with fictional data and no server, and `HERMES_MARKETING=1` with it leaves off the demo banner
+`scripts/fake-oidc-proxy.py` stands up an OIDC provider and sign-in proxy in front of a Hermes address for proxy sign-in tests. `HERMES_QUICKSTART=1` opens setup for someone new to Hermes. `HERMES_WELCOME=1` starts the first few minutes after pairing (`look`, `rhythm` or `watch` from there), and `HERMES_SCREEN=get-more` opens Get more from Hermit. `HERMES_DEMO=1` runs with fictional data and no server, and `HERMES_MARKETING=1` with it leaves off the demo banner
 for screenshots. `simctl ui appearance` doesn't change Home Screen
 icon style. State carries over between launches: the debug card keeps one id, so its answered or sent
 state sticks, and so does a changed text size. Clear the app's preferences when a check depends on them,

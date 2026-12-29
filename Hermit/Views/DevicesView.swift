@@ -35,22 +35,30 @@ struct DevicesView: View {
                         SettingsCard {
                             ForEach(Array(keys.devices.enumerated()), id: \.element.id) { index, device in
                                 if index > 0 { CardDivider() }
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(device.name ?? "A device").font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
-                                        Text(seen(device)).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                                VStack(alignment: .leading, spacing: 10) {
+                                    HStack(spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(device.name ?? "A device").font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
+                                            Text(seen(device)).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                                        }
+                                        Spacer(minLength: 8)
+                                        if !device.this {
+                                            Button("Remove") { removing = device }
+                                                .font(.system(size: scaled(15), weight: .semibold)).foregroundStyle(Theme.danger)
+                                                .buttonStyle(.plain)
+                                        }
                                     }
-                                    Spacer(minLength: 8)
+                                    if keys.computerApproving != nil {
+                                        // The terminal reaches all of this anyway, so it can't be taken away alone.
+                                        allowance("Computer", device, isOn: device.computer == true,
+                                                  enabled: keys.computerApproving == true && device.terminal != true) { api, on in
+                                            try await api.allowComputer(device: device.id, on)
+                                        }
+                                    }
                                     if terminalOn {
-                                        Toggle("Terminal", isOn: Binding(get: { device.terminal == true }, set: { allow(device, $0) }))
-                                            .labelsHidden()
-                                            .disabled(keys.terminalApproving != true)
-                                            .accessibilityLabel("Terminal on \(device.name ?? "this device")")
-                                    }
-                                    if !device.this {
-                                        Button("Remove") { removing = device }
-                                            .font(.system(size: scaled(15), weight: .semibold)).foregroundStyle(Theme.danger)
-                                            .buttonStyle(.plain)
+                                        allowance("Terminal", device, isOn: device.terminal == true, enabled: keys.terminalApproving == true) { api, on in
+                                            try await api.allowTerminal(device: device.id, on)
+                                        }
                                     }
                                 }
                                 .padding(.horizontal, 18)
@@ -66,6 +74,17 @@ struct DevicesView: View {
                 }
                 if let note {
                     Text(note).font(.system(size: scaled(14))).foregroundStyle(Theme.danger).padding(.horizontal, 4)
+                }
+                if let keys, keys.computerApproving != nil {
+                    Text("Computer is your \(Host.name)'s screen, the bot browser, your saved logins, and turning on what Hermit watches. " + (
+                        keys.computerApproving == true
+                            ? "A newly paired device has none of it until it's allowed here."
+                            : keys.computerNeedsSetup
+                            ? "No device is allowed yet. The first is chosen on your \(Host.name): run \(DeviceKeys.computerSetupCommand) there. After that, it can allow the others here."
+                            : "Allow this one on a device that already has it, or run \(DeviceKeys.computerSetupCommand) on your \(Host.name)."))
+                        .font(.system(size: scaled(13)))
+                        .foregroundStyle(Theme.secondary)
+                        .textSelection(.enabled)
                 }
                 if terminalOn {
                     Text(keys?.terminalApproving == true
@@ -127,10 +146,20 @@ struct DevicesView: View {
         }
     }
 
-    private func allow(_ device: DeviceKeys.Device, _ on: Bool) {
+    private func allowance(_ title: String, _ device: DeviceKeys.Device, isOn: Bool, enabled: Bool,
+                           save: @escaping (HermesAPI, Bool) async throws -> DeviceKeys) -> some View {
+        Toggle(isOn: Binding(get: { isOn }, set: { on in allow { try await save($0, on) } })) {
+            Text(title).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
+        }
+        .disabled(!enabled)
+        .accessibilityLabel("\(title) on \(device.name ?? "this device")")
+    }
+
+    private func allow(_ save: @escaping (HermesAPI) async throws -> DeviceKeys) {
         Task {
+            guard let api = store.bridgeAPI else { return }
             do {
-                keys = try await store.bridgeAPI?.allowTerminal(device: device.id, on)
+                keys = try await save(api)
                 Haptics.tap()
                 note = nil
             } catch {

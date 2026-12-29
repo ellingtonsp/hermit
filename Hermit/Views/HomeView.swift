@@ -5,7 +5,6 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selected: Bot?
-    @State private var showWaiting = false
     @State private var messageSearch = MessageSearch()
     @State private var searchAttempt = 0
     @State private var unlocked: AchievementList.Achievement?
@@ -16,19 +15,25 @@ struct HomeView: View {
     @State private var path: [Bot] = []
     @State private var search = ""
     @AppStorage(Integrations.subjects) private var projectsOn = false
-    /// Chats or Projects, while Projects is on.
-    @State private var showsProjects = false
+    /// The place shown on a phone, picked in the bar at the bottom. Every launch opens on the chats.
+    @State private var phonePlace = HomePlace.chats
+    /// The search field is open over the places bar.
+    @State private var searching = false
     @State private var showSettings = false
     @State private var showTidingsSettings = false
     @State private var showWatching = false
     @State private var showPlaces = false
     @State private var showBrowser = false
+    @State private var showScreen = false
     @State private var showWatchGuide = false
     @State private var showBrief = false
     @State private var showReport = false
+    @State private var offersCrash = false
+    @State private var reportsCrash = false
+    @State private var showGetMore = false
+    @State private var welcome = Welcome.shared
     @State private var showCardDesigns = false
     @AppStorage("sidebarHidden") private var sidebarHidden = false
-    @State private var showTidings = false
     @State private var hasRoom = true
     @State private var threeColumns = true
     /// The places column, which the Mac lets you fold away by dragging its divider.
@@ -45,6 +50,9 @@ struct HomeView: View {
     @State private var openRoom: GroupRoom?
     @State private var showModels = false
     @State private var showVoices = false
+    /// How often to ask for news, and a count that starts the asking over when it had slowed down.
+    @State private var pace = HomePace()
+    @State private var wakes = 0
     /// Set in the background, so coming back can tell a real return from a passing Face ID prompt.
     @State private var wasAway = false
     @FocusState private var searchFocused: Bool
@@ -197,21 +205,15 @@ struct HomeView: View {
     private var activeHome: some View {
         navigationHome
         .onChange(of: store.pendingScreen, initial: true) { _, screen in
-            guard screen == "watch-guide" || screen == "tidings" else { return }
+            guard let screen, ["watch-guide", "tidings", "waiting"].contains(screen) else { return }
             store.pendingScreen = nil
-            dismissSheets()
-            showTidings = false
-            TerminalStore.shared.isPresented = false
+            closeEverything()
             // A bot's proposal opens the guide; a meeting prep card opens the feed it's in.
-            if screen == "watch-guide" { showWatchGuide = true } else { go(.tidings) }
-        }
-        .onChange(of: store.pendingChat) { _, bot in
-            guard let bot else { return }
-            store.pendingChat = nil
-            dismissSheets()
-            showTidings = false
-            TerminalStore.shared.isPresented = false
-            show(bot)
+            switch screen {
+            case "watch-guide": showWatchGuide = true
+            case "tidings": go(.tidings)
+            default: go(.waiting)
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             hasRoom = $0 >= Self.splitWidth
@@ -227,27 +229,37 @@ struct HomeView: View {
             }
         }
         .task {
-            // Asked once there's a real bot to hear from, not in a demo.
-            if !store.isDemo { PushManager.requestPermission() }
+            // Asked once there's a real bot to hear from, not in a demo. Someone new is asked by the step that
+            // says what for.
+            if !store.isDemo, !welcome.holdsNotifications { PushManager.requestPermission() }
             // Unread counts are one quick request, so they don't wait behind every row's reload.
             async let counts: Void = store.refreshInbox()
             await store.refresh()
             await counts
             await checkAchievements()
-            await MacUpdater.shared.check()
             #if DEBUG
             let env = ProcessInfo.processInfo.environment
             if let name = env["HERMES_OPEN"], let bot = store.bots.first(where: { $0.name == name }) { show(bot) }
+            #if DEBUG && !targetEnvironment(macCatalyst)
+            LiveActivities.debugShow()
+            #endif
             if env["HERMES_SCREEN"] == "settings" { showSettings = true }
             if env["HERMES_SCREEN"] == "tidings-settings" { showTidingsSettings = true }
             if env["HERMES_SCREEN"] == "watching" { showWatching = true }
             if env["HERMES_SCREEN"] == "projects" { go(.projects) }
             if env["HERMES_SCREEN"] == "places" { showPlaces = true }
             if env["HERMES_SCREEN"] == "browser" { showBrowser = true }
+            if env["HERMES_SCREEN"] == "browser-pip" { BrowserPiP.shared.showFirstTab() }
+            if env["HERMES_SCREEN"] == "mac-screen" { showScreen = true }
+            if env["HERMES_SCREEN"] == "mac-pip" { BrowserPiP.shared.show(tab: BrowserTile.macScreen) }
             if env["HERMES_SCREEN"] == "watch-guide" { showWatchGuide = true }
             if env["HERMES_SCREEN"] == "morning-brief" { showBrief = true }
             if env["HERMES_SCREEN"] == "tidings" { go(.tidings) }
+            if env["HERMES_SCREEN"] == "get-more" { showGetMore = true }
+            // HERMES_WELCOME=1 goes through the first few minutes again, or =look, =rhythm, =watch from there.
+            if let start = env["HERMES_WELCOME"] { welcome.debugBegin(at: start) }
             if env["HERMES_SCREEN"] == "report" { showReport = true }
+            if env["HERMES_SCREEN"] == "crash-offer" { offersCrash = true }
             if env["HERMES_SCREEN"] == "card-designs" { showCardDesigns = true }
             // HERMES_FILE=<full path> opens that file a moment after launch, over whatever screen is up.
             if let path = env["HERMES_FILE"] {
@@ -277,31 +289,39 @@ struct HomeView: View {
             #endif
         }
         .task {
-            // Status every three seconds, which also reloads a row the moment it changes. Every half minute
-            // all the rows are reloaded anyway, for anything the status can't show.
-            var ticks = 0
             await store.refreshTidings()
             await store.refreshOverview()
             await store.refreshPluginUpdate()
+        }
+        // Status every few seconds, which also reloads a row the moment it changes, and now and then all the rows
+        // anyway, for anything the status can't show. Slower while nothing happens (see `HomePace`).
+        // Started over when the app becomes active, not checked inside: a task keeps the `scenePhase` it began
+        // with, which at a cold launch is inactive, and then it would never ask at all.
+        .task(id: Polling(active: scenePhase == .active, wakes: wakes)) {
+            guard scenePhase == .active else { return }
+            if wakes > 0 { await store.refreshInbox() }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: .seconds(pace.wait(besideChat: isSplit)))
                 // An open chat on a phone covers the list and keeps the status fresh itself.
-                guard scenePhase == .active, isSplit || path.isEmpty else { continue }
-                ticks += 1
-                if ticks % 10 == 0 {
+                guard !Task.isCancelled, isSplit || path.isEmpty else { continue }
+                let before = store.inbox
+                if pace.wantsFull() {
                     await store.refresh()
                     await store.refreshTidings()
                     await store.refreshOverview()
                 }
                 await store.refreshInbox()
+                pace.round(changed: store.inbox != before, busy: store.inbox.values.contains(where: \.working))
             }
         }
+        .background { TouchNotice { wakePolling() }.accessibilityHidden(true) }
         // Coming back to the app or to the list is when it has to be right, so don't wait for the next tick.
         // Only a return from the background reloads everything. Face ID, Control Center and a notification
         // banner also pass through inactive and back, and the counts are enough for those.
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { wasAway = true }
             guard phase == .active else { return }
+            wakePolling()
             let full = wasAway
             wasAway = false
             Task {
@@ -311,11 +331,11 @@ struct HomeView: View {
                 await store.refreshTidings()
                 await store.refreshOverview()
                 await store.refreshPluginUpdate()
-                await MacUpdater.shared.check()
             }
         }
         .onChange(of: path.count) { _, depth in
             guard depth == 0 else { return }
+            wakePolling()
             Task {
                 await store.refreshInbox()
                 await store.refresh()
@@ -336,7 +356,7 @@ struct HomeView: View {
         }
         // Also as the inbox first appears, and again once the bots are known. A shortcut that starts the app
         // names its bot before there's an inbox to hear it, and the chat never opened.
-        .onChange(of: store.pendingProfile, initial: true) { openPending() }
+        .onChange(of: store.pendingOpen, initial: true) { openPending() }
         .onChange(of: store.bots.map(\.profile)) { openPending() }
         .onChange(of: store.bots.map(\.name), initial: true) { store.publishShortcutNames() }
     }
@@ -364,7 +384,7 @@ struct HomeView: View {
         .task {
             // A moment after opening, so it doesn't land on top of a chat a notification is opening.
             try? await Task.sleep(for: .seconds(1))
-            guard !store.isDemo, store.pendingProfile == nil else { return }
+            guard !store.isDemo, store.pendingOpen == nil, !welcome.isShown else { return }
             whatsNew = WhatsNew.pending(paired: !store.bots.isEmpty)
         }
         // So the button's dot shows sessions already running on the Mac.
@@ -376,47 +396,49 @@ struct HomeView: View {
 
     private var presentedHome: some View {
         dialogsHome
+        .sheet(isPresented: Binding(get: { welcome.isShown }, set: { if !$0, welcome.isShown { welcome.postpone() } })) {
+            WelcomeView().environment(store).followsCall(always: true)
+        }
+        // Just paired, or opened again partway through. Whatever paired it closes first.
+        .task(id: welcome.isWaitingToShow) {
+            guard welcome.isWaitingToShow else { return }
+            closeEverything()
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { welcome.show() }
+        }
+        .onChange(of: welcome.holdsNotifications) { _, holds in
+            if !holds, !store.isDemo, store.isPaired { PushManager.requestPermission() }
+        }
+        // Answered here, in its chat or on another device: the first look is done either way.
+        .onChange(of: store.inbox) { welcome.follow(needs: store.needs(of: welcome.profile)) }
+        .sheet(isPresented: $showGetMore) { GetMoreView().environment(store).followsCall(always: true) }
         .sheet(isPresented: $showTidingsSettings) { NavigationStack { TidingsSettingsView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showWatching) { NavigationStack { WatchingView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showPlaces) { NavigationStack { PlacesView() }.environment(store).followsCall(always: true) }
         .fullScreenCover(isPresented: $showBrowser) { NavigationStack { BotBrowserView() }.environment(store) }
+        .fullScreenCover(isPresented: $showScreen) { NavigationStack { MacScreenView() }.environment(store) }
         .sheet(isPresented: $showWatchGuide) { NavigationStack { WatchGuideView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showBrief) { NavigationStack { MorningBriefView() }.environment(store).followsCall(always: true) }
-        .sheet(isPresented: $showReport) { NavigationStack { ReportProblemView() }.environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showReport) { NavigationStack { FeedbackView(afterCrash: reportsCrash) }.environment(store).followsCall(always: true) }
+        .onChange(of: showReport) { _, shown in if !shown { reportsCrash = false } }
+        .task {
+            // Apple hands over the report of a crash in the first moments of the next launch.
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, !store.isDemo, !welcome.isShown, CrashOffer.isDue() else { return }
+            offersCrash = true
+        }
+        .alert("Hermit closed unexpectedly", isPresented: $offersCrash) {
+            Button("Send Report…") {
+                reportsCrash = true
+                showReport = true
+            }
+            Button("Not Now", role: .cancel) {}
+        } message: {
+            Text("A report of what went wrong helps us fix it. You can read it before it's sent, and it holds none of your chats.")
+        }
         .sheet(isPresented: $showCardDesigns) { NavigationStack { CardDesignsView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showRoutines) { RoutinesView().environment(store).followsCall(always: true) }
         .sheet(isPresented: $showHub) { HubView().environment(store).followsCall(always: true) }
-        .sheet(isPresented: $showWaiting) {
-            WaitingView { bot, card in
-                showWaiting = false
-                if let card { store.pendingJump = .init(profile: bot.profile, message: card) }
-                show(bot)
-            }
-            .environment(store)
-            .followsCall(always: true)
-        }
-        .sheet(isPresented: $showTidings) {
-            TidingsView(open: { bot in
-                showTidings = false
-                show(bot)
-            }, chat: { bot, quote in
-                showTidings = false
-                store.pendingQuote = PendingAsk(profile: bot.profile, text: quote)
-                show(bot)
-            }, settings: {
-                showTidings = false
-                showTidingsSettings = true
-            }, go: { destination in
-                showTidings = false
-                switch destination {
-                case .settings: showSettings = true
-                case .tidingsSettings: showTidingsSettings = true
-                case .terminal: TerminalStore.shared.isPresented = true
-                }
-            })
-            .environment(store)
-            .followsCall(always: true)
-        }
         .sheet(isPresented: $showAchievements) { NavigationStack { AchievementsView() }.environment(store).followsCall(always: true) }
         #if DEBUG
         .sheet(isPresented: $showVoices) {
@@ -432,15 +454,109 @@ struct HomeView: View {
         .sheet(item: $editor) { mode in BotSheet(mode: mode).environment(store).followsCall(always: true) }
     }
 
-    /// The inbox: header, list and bottom bar.
-    private var home: some View {
+    /// The inbox. On a phone with iOS 26 the places are the system's own tab bar, so the glass, the lens under a
+    /// finger and the search button that opens into a field are the system's. Elsewhere, the bar drawn here.
+    @ViewBuilder private var home: some View {
+        if #available(iOS 26.0, *), !isSplit, !Device.isMac { tabbedHome } else { barredHome }
+    }
+
+    /// Which tab is up: a place's name, or "search".
+    private var phoneTab: Binding<String> {
+        Binding(get: { searching ? "search" : shown.rawValue }, set: { name in
+            guard let place = HomePlace(rawValue: name) else {
+                phonePlace = .chats
+                searching = true
+                return
+            }
+            searching = false
+            search = ""
+            go(place)
+        })
+    }
+
+    @available(iOS 26.0, *)
+    private var tabbedHome: some View {
+        TabView(selection: phoneTab) {
+            Tab(HomePlace.chats.short, systemImage: HomePlace.chats.symbol, value: HomePlace.chats.rawValue) {
+                tabPage { list }
+                    .safeAreaInset(edge: .top, spacing: 0) { header }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { VStack(spacing: 10) { notices }.padding(.bottom, 6) }
+            }
+            if projectsOn {
+                Tab(HomePlace.projects.short, systemImage: HomePlace.projects.symbol, value: HomePlace.projects.rawValue) {
+                    tabPage { ProjectsView() }.safeAreaInset(edge: .top, spacing: 0) { header }
+                }
+            }
+            Tab(HomePlace.waiting.short, systemImage: HomePlace.waiting.symbol, value: HomePlace.waiting.rawValue) {
+                tabPage { placeList(.waiting) }
+            }
+            .badge(waitingCount)
+            if showsTidingsButton {
+                Tab(HomePlace.tidings.short, systemImage: HomePlace.tidings.symbol, value: HomePlace.tidings.rawValue) {
+                    // Off, tapping it opens its settings and the tab never shows.
+                    tabPage { if store.tidingsOn { placeList(.tidings) } }
+                }
+                .badge(store.tidingsOn && store.tidingsHasNews ? Text("New") : nil)
+            }
+            Tab(value: "search", role: .search) {
+                // The app's own field, over the keyboard: the system's needs a navigation bar, and Home has none.
+                tabPage { list }
+                    .safeAreaInset(edge: .top, spacing: 0) { header }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { searchField.padding(.horizontal, 16).padding(.bottom, 8) }
+            }
+        }
+        .onChange(of: searching) { _, on in
+            if on { searchFocused = true }
+        }
+        // A chat opened from the results puts the keyboard away, so coming back shows the results and the
+        // field, not a keyboard over them.
+        .onChange(of: path.isEmpty) { _, home in
+            if !home { searchFocused = false }
+        }
+        .tint(Theme.primary)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func tabPage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         ZStack {
             Theme.background.ignoresSafeArea()
-            if projectsOn, showsProjects, !isSplit { ProjectsView() } else { list }
+            content()
         }
-        .safeAreaInset(edge: .top, spacing: 0) { header }
+    }
+
+    private var barredHome: some View {
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            switch shown {
+            case .projects: ProjectsView()
+            // Waiting and Tidings head their own pages, as they do beside the places on a wide screen.
+            case .waiting, .tidings: placeList(shown)
+            default: list
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { if !shown.isFeed { header } }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
+                if shown == .chats { notices }
+                bottomBar
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        // The keyboard put away with nothing typed: the places come back.
+        .onChange(of: searchFocused) { _, focused in
+            if !focused, search.isEmpty, searching { withAnimation(.snappy) { searching = false } }
+        }
+    }
+
+    /// What a phone shows under the header: the place picked in the bar. A wide window has its places beside it.
+    private var shown: HomePlace {
+        isSplit ? .chats : HomePlace.shown(phonePlace, among: phonePlaces)
+    }
+
+    private var phonePlaces: [HomePlace] { HomePlace.bar(projects: projectsOn, tidings: showsTidingsButton) }
+
+    /// What sits over the bar on the chats: setup, updates, offers, and the summary of the day.
+    @ViewBuilder private var notices: some View {
                 if store.isDemo, !Self.marketingShots { DemoBanner() }
                 if store.bridgeMissing {
                     FinishSetupBanner(title: "Finish setting up Hermit", detail: "Cards and notifications need one step on your \(Host.name).")
@@ -452,12 +568,22 @@ struct HomeView: View {
                 #if targetEnvironment(macCatalyst)
                 MacUpdateBanner()
                 #endif
+                if welcome.step != nil {
+                    HomeOfferCard(symbol: "eye.fill", title: "Finish getting started", detail: "A few minutes, and your bots start coming to you.",
+                                  button: "Continue", open: { welcome.show() }, close: { welcome.leave() })
+                } else if welcome.offersGuide, !store.isDemo {
+                    HomeOfferCard(symbol: "sparkles", title: "Get more from Hermit", detail: "Start with a card designed for something you check often.",
+                                  button: "Look", open: {
+                                      welcome.offersGuide = false
+                                      showGetMore = true
+                                  }, close: { welcome.offersGuide = false })
+                }
                 if showsTidingsOffer {
-                    TidingsOfferCard {
-                        store.tidingsOfferSeen = true
-                        showTidingsSettings = true
-                    }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    HomeOfferCard(symbol: "sparkles", title: "Try Tidings",
+                                  detail: "Suggestions from the chats you choose. It's off until you switch it on.", button: "Set Up", open: {
+                                      store.tidingsOfferSeen = true
+                                      showTidingsSettings = true
+                                  }, close: { store.tidingsOfferSeen = true })
                 }
                 if let unlocked {
                     UnlockBanner(badge: unlocked) {
@@ -478,10 +604,6 @@ struct HomeView: View {
                     .padding(.horizontal, 14)
                     .transition(.opacity)
                 }
-                bottomBar
-            }
-        }
-        .toolbar(.hidden, for: .navigationBar)
     }
 
     /// Narrower than this, a list and a chat side by side leave the chat too little room.
@@ -530,10 +652,16 @@ struct HomeView: View {
             return
         }
         switch place {
-        case .chats: path = []
-        case .waiting: showWaiting = true
-        case .tidings: showTidings = true
-        case .projects: showsProjects = true
+        case .chats:
+            path = []
+            phonePlace = .chats
+        case .waiting, .projects: phonePlace = place
+        case .tidings:
+            // Off, it opens its own settings, which say what it is and hold the switch.
+            if store.tidingsOn { phonePlace = .tidings } else {
+                store.tidingsOfferSeen = true
+                showTidingsSettings = true
+            }
         case .routines: showRoutines = true
         }
     }
@@ -541,7 +669,7 @@ struct HomeView: View {
     private var sidebar: some View {
         PlacesSidebar(place: placeBinding, places: places, count: placeCount, dot: placeDot,
                       settings: { showSettings = true }, newBot: { editor = .create },
-                      newSideChat: { editor = .createSideChat },
+                      newSideChat: { editor = .createSideChat }, newProject: { newProject() },
                       newGroup: { showNewGroup = true }, more: { showHub = true })
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
             .toolbar(removing: .sidebarToggle)
@@ -559,8 +687,9 @@ struct HomeView: View {
     }
 
     private var feedPage: some View {
-        placeList
+        placeList(place)
             .environment(\.placeSwitcher, switcher)
+            .macUpdateNotice()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
@@ -613,14 +742,15 @@ struct HomeView: View {
                 if place == .projects {
                     PlaceHeader(place: placeBinding, places: places, switcher: placesFolded, showPlaces: switcher?.showPlaces)
                 }
-                placeList
+                placeList(place)
                     .environment(\.placeSwitcher, switcher)
             }
             .background(Theme.background)
+            .macUpdateNotice()
         }
     }
 
-    @ViewBuilder private var placeList: some View {
+    @ViewBuilder private func placeList(_ place: HomePlace) -> some View {
         Group {
             switch place {
             case .chats: EmptyView()
@@ -688,22 +818,35 @@ struct HomeView: View {
         }
     }
 
-    /// A notification tap lands in its chat, not under whatever sheet happened to be open.
-    private func dismissSheets() {
+    private func newProject() {
+        go(.projects)
+        store.startsProject = true
+    }
+
+    /// A notification tap lands in its chat, not under whatever happened to be open.
+    private func closeEverything() {
         showSettings = false
         showRoutines = false
         showHub = false
-        showWaiting = false
         showAchievements = false
         showNewGroup = false
         showModels = false
         showVoices = false
         showReport = false
+        showGetMore = false
+        if welcome.isShown { welcome.postpone() }
         showCardDesigns = false
         showTidingsSettings = false
         showWatching = false
         showWatchGuide = false
+        showPlaces = false
+        showBrief = false
+        showBrowser = false
+        showScreen = false
+        whatsNew = []
         editor = nil
+        TerminalStore.shared.isPresented = false
+        FilePresenter.closeAll()
     }
 
     private var header: some View {
@@ -715,11 +858,12 @@ struct HomeView: View {
                 Button { showSettings = true } label: {
                     InitialsBadge(name: store.userName, size: 46)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable(0.9))
                 .accessibilityLabel("Settings")
                 Spacer()
             }
             ComputerButton()
+            MacScreenButton()
             BotBrowserButton()
             if !isSplit {
             GlassCircleButton(systemName: "ellipsis", label: "Routines, tools, connectors and usage") { showHub = true }
@@ -727,6 +871,7 @@ struct HomeView: View {
                 Button("New Bot", systemImage: "sparkles") { editor = .create }
                 Button("New Side Chat", systemImage: "bubble.left.and.bubble.right") { editor = .createSideChat }
                 Button("New Group", systemImage: "person.3") { showNewGroup = true }
+                if projectsOn { Button("New Project", systemImage: "circle.hexagongrid", action: newProject) }
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: scaled(18), weight: .medium))
@@ -741,19 +886,6 @@ struct HomeView: View {
         .padding(.horizontal, 20)
         .padding(.top, 6)
         .padding(.bottom, 10)
-        .overlay(alignment: .bottom) {
-            if projectsOn, !isSplit {
-                // Projects sit beside the chats rather than behind another button.
-                Picker("Show", selection: $showsProjects.animation(.snappy)) {
-                    Text("Chats").tag(false)
-                    Text("Projects").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 200)
-                .offset(y: 44)
-            }
-        }
-        .padding(.bottom, projectsOn && !isSplit ? 44 : 0)
     }
 
     private var list: some View {
@@ -763,6 +895,7 @@ struct HomeView: View {
         let sections = InboxEntry.sections(found)
         // Pinned chats are ordinary rows kept at the top, so pinning never hides a chat's preview.
         let rows = query.isEmpty ? sections.pinned + sections.rows : found
+        let order: [String] = flat ? [] : rows.map(\.id)
         return List {
             if let error = store.loadError {
                 Button {
@@ -796,7 +929,7 @@ struct HomeView: View {
                     .padding(.top, 60)
                     .inboxRow()
             }
-            if !flat, !entries.isEmpty, entries.allSatisfy({ $0.unread == 0 && $0.needs.isEmpty }) {
+            if !flat, Whimsy.isOn, !entries.isEmpty, entries.allSatisfy({ $0.unread == 0 && $0.needs.isEmpty }) {
                 CaughtUpHermit().inboxRow()
             }
             if !query.isEmpty, messageSearch.query != query || messageSearch.phase != .loaded || messageSearch.showsNoResults(chatCount: rows.count) {
@@ -831,6 +964,9 @@ struct HomeView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        // A chat with something new glides to its place rather than jumping there. Not while searching, when
+        // the list changes with every letter.
+        .motion(.snappy, value: order)
         .refreshable {
             await store.refresh()
             await store.refreshInbox()
@@ -851,7 +987,7 @@ struct HomeView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.primary)
             } else if messageSearch.showsNoResults(chatCount: chatCount) {
-                Text("No matches")
+                Text("No matches for “\(query)”")
             }
         }
         .font(.system(size: scaled(15)))
@@ -880,12 +1016,7 @@ struct HomeView: View {
                 GroupRow(room: room, entry: entry)
             }
         }
-        .buttonStyle(.plain)
-        .background {
-            if isOpen(entry) {
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.fill).padding(.horizontal, 8)
-            }
-        }
+        .buttonStyle(InboxRowStyle(isOpen: isOpen(entry)))
         .accessibilityAddTraits(isOpen(entry) ? .isSelected : [])
         .contextMenu { menu(entry) }
         // Swiping is a touch gesture. On the Mac a trackpad swipe squeezed the row to a sliver around its button,
@@ -1007,19 +1138,45 @@ struct HomeView: View {
         #endif
     }
 
-    /// Opens the chat a notification or a shortcut asked for.
+    /// What the polling starts over for.
+    private struct Polling: Equatable {
+        let active: Bool
+        let wakes: Int
+    }
+
+    /// Back to asking often. Only when it had slowed down does the wait start over, so a touch costs nothing.
+    private func wakePolling() {
+        let slow = pace.isSlow
+        pace.wake()
+        if slow { wakes += 1 }
+    }
+
+    /// Opens the chat a notification, a card or a shortcut asked for, in the session it's about.
     private func openPending() {
-        guard let profile = store.pendingProfile,
-              let bot = store.bots.first(where: { $0.profile == profile && $0.usesBotChat }) else { return }
-        store.pendingProfile = nil
-        let session = store.pendingSession
-        store.pendingSession = nil
-        // A chat moved to another session goes back to the one the notification is about.
-        if let session, session != bot.sessionId {
-            store.chat(for: bot).open(session: session)
+        guard let opening = store.pendingOpen, let bot = opening.bot(in: store.bots) else { return }
+        store.pendingOpen = nil
+        let chat = store.chat(for: bot)
+        // A chat moved to another session goes back to the one asked for. One that can't leave where it is says
+        // so, rather than showing another conversation as if it were that one.
+        if let session = opening.session, session != chat.bot.sessionId {
+            if chat.canSwitch {
+                chat.open(session: session)
+            } else {
+                chat.errorText = "That's in another conversation. \(bot.name) is busy in this one, so open it again in a moment."
+                // Not in this composer, where it would go to the wrong conversation, but not lost either.
+                if let draft = opening.draft { chat.errorText? += " Your reply was: \(draft)" }
+                return finishOpening(chat, message: nil, draft: nil)
+            }
         }
-        dismissSheets()
-        show(bot)
+        finishOpening(chat, message: opening.message, draft: opening.draft)
+    }
+
+    private func finishOpening(_ chat: ChatModel, message: String?, draft: String?) {
+        // Replaced even with nothing: a jump whose message never loaded would scroll a later chat.
+        store.pendingJump = message.map { .init(profile: chat.bot.profile, message: $0) }
+        if let draft { chat.composer.giveBack(draft) }
+        closeEverything()
+        show(chat.bot)
     }
 
     private var showsPluginUpdate: Bool {
@@ -1031,90 +1188,120 @@ struct HomeView: View {
 
     private var showsTidingsOffer: Bool {
         HomeNotices.showsTidingsOffer(tidingsOn: store.tidings?.on, seen: store.tidingsOfferSeen, demo: store.isDemo,
-                                      busy: store.bridgeMissing || !store.botsNeedingSetup.isEmpty || showsPluginUpdate)
+                                      busy: welcome.step != nil || welcome.offersGuide || store.bridgeMissing || !store.botsNeedingSetup.isEmpty || showsPluginUpdate)
     }
 
     /// Every card and approval waiting, across bots.
     private var waitingCount: Int { store.entries().reduce(0) { $0 + $1.needs.count } }
 
     private var bottomBar: some View {
-        // Worked out once: each use sorted and rebuilt every row of the inbox again.
-        let waitingCount = waitingCount
-        return HStack(spacing: 12) {
-            // Beside the places in a wide window, Waiting and Tidings have their own rows there.
-            if !isSplit {
-            Button { showWaiting = true } label: {
-                Image(systemName: "tray")
-                    .font(.system(size: scaled(20), weight: .medium))
+        HStack(spacing: 10) {
+            // Beside the places in a wide window there's only the search. On a phone the places are the bar,
+            // and search opens over them from the button at its end.
+            if isSplit || searching {
+                searchField
+                if !isSplit {
+                    Button("Cancel") {
+                        search = ""
+                        searchFocused = false
+                        withAnimation(.snappy) { searching = false }
+                    }
+                    .font(.system(size: scaled(17)))
                     .foregroundStyle(Theme.primary)
-                    .frame(width: 50, height: 50)
-                    .glass(Circle())
-                    .overlay(alignment: .topTrailing) {
-                        if waitingCount > 0 {
-                            Text("\(waitingCount)")
-                                .font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
-                                .foregroundStyle(Theme.pillText)
-                                .padding(.horizontal, 5)
-                                .frame(minWidth: 20, minHeight: 20)
-                                .background(Theme.pill, in: Capsule())
-                                .offset(x: 3, y: -3)
-                        }
-                    }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Waiting on you")
-            .accessibilityValue(waitingCount == 0 ? "Nothing" : "\(waitingCount)")
-            if showsTidingsButton {
-                // Off, it opens its own settings, which say what it is and hold the switch.
+                    .frame(minHeight: 44)
+                }
+            } else {
+                PlacesBar(places: phonePlaces, place: shown, count: waitingCount,
+                          news: store.tidingsOn && store.tidingsHasNews) { go($0) }
                 Button {
-                    if store.tidingsOn { showTidings = true } else {
-                        store.tidingsOfferSeen = true
-                        showTidingsSettings = true
-                    }
+                    go(.chats)
+                    withAnimation(.snappy) { searching = true }
+                    searchFocused = true
                 } label: {
-                    Image(systemName: "sparkles")
+                    Image(systemName: "magnifyingglass")
                         .font(.system(size: scaled(19), weight: .medium))
                         .foregroundStyle(Theme.primary)
-                        .frame(width: 50, height: 50)
+                        .frame(width: 54, height: 54)
                         .glass(Circle())
-                        .overlay(alignment: .topTrailing) {
-                            if store.tidingsOn, store.tidingsHasNews {
-                                Circle().fill(Theme.pill).frame(width: 11, height: 11).offset(x: -3, y: 3)
-                            }
-                        }
+                }
+                .buttonStyle(.pressable(0.9))
+                .accessibilityLabel("Search")
+            }
+        }
+        .padding(.horizontal, isSplit ? 28 : 16)
+        .padding(.bottom, 6)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.primary)
+            TextField("Search", text: $search)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+            if !search.isEmpty {
+                Button {
+                    search = ""
+                    searchFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Tidings")
-                .accessibilityValue(!store.tidingsOn ? "Off" : store.tidingsHasNews ? "New" : "")
+                .accessibilityLabel("Clear search")
             }
-            }
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.primary)
-                TextField("Search", text: $search)
-                    .focused($searchFocused)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                if !search.isEmpty {
-                    Button {
-                        search = ""
-                        searchFocused = true
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.secondary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear search")
-                }
-            }
-            .font(.system(size: scaled(17)))
-            .padding(.horizontal, 16)
-            .frame(height: 50)
-            .glass(Capsule())
         }
-        .padding(.horizontal, 28)
-        .padding(.bottom, 6)
+        .font(.system(size: scaled(17)))
+        .padding(.horizontal, 16)
+        .frame(height: 50)
+        .glass(Capsule())
+    }
+}
+
+/// A phone's places, in one bar under the thumb: where you are is lit, and what's waiting is counted.
+private struct PlacesBar: View {
+    let places: [HomePlace]
+    let place: HomePlace
+    /// Cards and approvals waiting, across bots.
+    let count: Int
+    /// Tidings has something new.
+    let news: Bool
+    let go: (HomePlace) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(places) { item in
+                Button {
+                    Haptics.tap()
+                    go(item)
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: item.symbol)
+                            .font(.system(size: scaled(18), weight: .medium))
+                            .frame(height: 22)
+                            .overlay(alignment: .topTrailing) {
+                                if item == .waiting { CountBadge(count: count).offset(x: 14, y: -6) }
+                                if item == .tidings, news { Circle().fill(Theme.pill).frame(width: 9, height: 9).offset(x: 6, y: -2) }
+                            }
+                        Text(item.short).font(.system(size: scaled(11), weight: .medium)).lineLimit(1)
+                    }
+                    .foregroundStyle(item == place ? Theme.primary : Theme.secondary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background { if item == place { Capsule().fill(Theme.fill) } }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable(0.94))
+                .accessibilityLabel(item.title)
+                .accessibilityValue(item == .waiting ? (count == 0 ? "Nothing" : "\(count)") : item == .tidings && news ? "New" : "")
+                .accessibilityAddTraits(item == place ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .frame(height: 54)
+        .glass(Capsule())
     }
 }
 
@@ -1123,6 +1310,21 @@ private extension View {
         listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
+    }
+}
+
+/// An inbox row lights up under a finger, in the shape that marks the open chat on iPad and Mac.
+private struct InboxRowStyle: ButtonStyle {
+    let isOpen: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Theme.fill)
+                .padding(.horizontal, 8)
+                .opacity(isOpen || configuration.isPressed ? 1 : 0)
+                .animation(.easeOut(duration: configuration.isPressed ? 0.08 : 0.25), value: configuration.isPressed)
+        }
     }
 }
 
@@ -1135,10 +1337,12 @@ private struct UnreadBubble: View {
         Text(count > 99 ? "99+" : "\(count)")
             .font(.system(size: scaled(13), weight: .semibold))
             .monospacedDigit()
+            .contentTransition(.numericText(value: Double(count)))
             .foregroundStyle(accent.ink)
             .padding(.horizontal, 6)
             .frame(minWidth: 22, minHeight: 22)
             .background(accent.fill, in: Capsule())
+            .motion(.snappy, value: count)
             .accessibilityLabel("\(count) unread")
     }
 }
@@ -1383,22 +1587,26 @@ private struct PluginUpdateBanner: View {
     }
 }
 
-/// Tidings is off until it's switched on, and easy to never find. Shown once, and closing it is an answer.
-private struct TidingsOfferCard: View {
-    @Environment(AppStore.self) private var store
-    let setUp: () -> Void
+/// Something worth setting up, over the bar until it's opened or put away.
+private struct HomeOfferCard: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    let button: String
+    let open: () -> Void
+    let close: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "sparkles").font(.system(size: scaled(20))).foregroundStyle(Theme.primary)
+            Image(systemName: symbol).font(.system(size: scaled(20))).foregroundStyle(Theme.primary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Try Tidings").font(.system(size: scaled(15), weight: .semibold)).lineLimit(1)
-                Text("Suggestions from the chats you choose. It's off until you switch it on.")
-                    .font(.system(size: scaled(12))).foregroundStyle(Theme.secondary)
+                Text(title).font(.system(size: scaled(15), weight: .semibold)).lineLimit(1)
+                Text(detail).font(.system(size: scaled(12))).foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
-            Button("Set Up", action: setUp).buttonStyle(.prominent)
-            Button { withAnimation(.snappy) { store.tidingsOfferSeen = true } } label: {
+            Button(button, action: open).buttonStyle(.prominent)
+            Button { withAnimation(.snappy, close) } label: {
                 Image(systemName: "xmark").font(.system(size: scaled(13), weight: .semibold))
                     .foregroundStyle(Theme.secondary).frame(width: 30, height: 30)
             }
@@ -1408,6 +1616,7 @@ private struct TidingsOfferCard: View {
         .padding(14)
         .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .padding(.horizontal, 14)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 

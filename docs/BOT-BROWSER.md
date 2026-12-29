@@ -6,16 +6,16 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
 
 ## The design
 
-- **One browser, many bots.** Chromium runs in the `hermes-sandbox` container on the Mac mini, on its own
+- **One browser, many bots.** Chromium runs in the `hermes-sandbox` container on the Mac that runs Hermes, on its own
   screen, with its profile in the container's volume (`/config/bot-browser`). Each bot drives its own tabs
   over DevTools. Sign-ins live in that one profile, which is how they last and how every bot has them; a
   bot that needs keeping apart from them would get an isolated context, without the owner's sessions.
-- **Google, once, by hand.** The owner signs in to both Google accounts through the live view, so a bot
+- **Google, once, by hand.** The owner signs in to their Google accounts through the live view, so a bot
   never types a Google password and Google never sees an automated sign-in. Bots pick an account with
   `authuser=`. Google Chrome has no Linux build for Apple silicon, so this is Chromium; signing in on the web
   is the same, only Chrome sync is missing.
 - **1Password.** Hermes's vault already fills logins model-blind from 1Password, bound to each login's own
-  site, with one-time codes. Every profile already has the service account, so the bot browser uses it as is.
+  site, with one-time codes. A profile that has the 1Password service account set up needs nothing more for the bot browser.
 - **The live view.** The bridge streams one tab with Chrome's own screencast and sends taps, drags, scrolling
   and typing back as input events. While someone watches, the page is laid out at the phone's size, and put
   back when they leave.
@@ -45,18 +45,37 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
   every channel, and in the app's guide: for a password, code or other secret it doesn't have, try
   `browser_vault`, then call `hermit_browser_help`; never ask in chat, and if the owner sends one there
   anyway, don't type it in. It's guidance, not a guard: nothing stops a bot that ignores it (0.59.0).
-- **The bridge keeps it running.** With **Bot browser** on in Integrations (Hermit Dev only for now), the
+- **The bridge keeps it running.** With **Bot browser** on in Integrations (a preview, off until turned on), the
   bridge starts Chromium in the sandbox when it isn't running and forwards its DevTools port to
   `127.0.0.1:9230`, checking every 30 seconds. Off, the forward stops and the browser is left as it is, with
   its sign-ins. The hand-run `scripts/bot-browser.py` was retired in 0.59.0: it leaked a process per connection, and the
   bridge's forward is the one that's fixed.
 - **Connecting a bot** sets its `browser.cdp_url` to that port with `hermes config set`
   (`scripts/connect-bot-browser.py`, which keeps the old value for `--undo`). Hermes then gives each of a
-  bot's browsing sessions a tab of its own in the shared browser. In November 2026 Chief of Staff, Family and
-  Hermes Sysadmin each had a Chrome of their own on the Mac (ports 9225, 9224 and 9223) and CFO the owner's
-  real profile, all signed in to things, so the script leaves those alone unless told `--force`.
+  bot's browsing sessions a tab of its own in the shared browser. A bot that already has a Chrome of its own,
+  or drives the owner's real profile, is likely signed in to things there, so the script leaves it alone
+  unless told `--force`. `--list` shows which bots are connected.
+- **What the vault can see is set in 1Password, not here.** With a service account, Hermes reads only the
+  vaults that account was granted, never a personal one, so a login a bot should use has to be in one of
+  those, with the site's address on it (a fill is refused unless the page's origin matches) and its
+  one-time-code key if the bot should pass that step alone.
 - **The vault** fills saved logins and authenticator codes from 1Password in any browser a bot uses, so it
   needs nothing here. A bot asks the owner only for what the vault can't answer.
+- **Saved logins, picked by name.** The owner can fill from the same password manager without a bot: the
+  key in the live view, and a card that asks for a password or a code, list the logins saved for that
+  page's exact site (name, username, which manager). A tap has the bridge fill it, and the `#` beside it
+  enters the login's one-time code. The bridge asks Hermes's own vault code (`bridge/hermit_vault.py`, a
+  short program run under Hermes's Python with one bot's home, since Hermes keeps each bot's secrets apart),
+  so 1Password, Bitwarden and Hermes's own store all work and nothing is set up here. The password goes
+  from that program to the bridge over a pipe and into the page; it never reaches the phone, the chat, a
+  bot or a log, and a failure never quotes what the program printed. The site is checked twice: the tab
+  must still be on the site the sheet showed, and that site must be one saved on the login. When nothing
+  fits, the sheet says why: no login for that site in what the bots can see, the manager not open to this
+  bot, or none set up. `GET /browser/logins`, `POST /browser/login`, both behind a device that's
+  allowed the computer (Settings → Devices, the first by `hermes hermit setup --computer`) and
+  **Settings → Integrations → Saved logins** (on unless turned off). **Password manager** under it lists
+  each bot, how many logins it can see and, for 1Password, in which vaults (`GET /browser/vault`).
+  Passkeys still can't be used: see below.
 - **When a bot is stuck,** it calls `hermit_browser_help` with the page's address. Hermit reads the page
   itself (Chrome's view of its fields: `autocomplete`, type, label, a captcha's frame) and posts the card
   that fits: a password, a new password, a code, another answer, a captcha to do by hand, or else a look at
@@ -116,7 +135,7 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
   check off, the live bot browser): paste in Touch and Trackpad modes, a two-step sign-in (fake site), a
   one-page sign-in on a real https site (the-internet.herokuapp.com's public test login), a `window.open`
   pop-up and its close, a link with `target=_blank`, and Google's sign-in page read for its fields without
-  submitting. Google turned down the owner's own sign-in that day ("You didn't provide enough info for Google
+  submitting. Google turned down a real sign-in that day ("You didn't provide enough info for Google
   to be sure this account is really yours"), its risk check for a device it hasn't seen, not a fill problem;
   "Try again" and approving on a signed-in phone is the way through.
 - **Picking it up.** While Bot browser is on, a globe in the inbox's top bar and in each chat's opens the live
@@ -147,7 +166,7 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
 - **Errors you can read.** The live view's message and spinner are white on the page's black in both modes, with
   **Try again**; typing with nothing focused says "Tap a field on the page first", as paste does.
 - **Only bots on the bot browser.** The help card reads the bot browser's tab, so a bot on a Chrome of its own
-  (Family, Chief of Staff and others, December 2026) was handed a card for some other page. Now
+  was handed a card for some other page. Now
   `on_bot_browser()` (the bot's `browser.cdp_url` is the bot browser's port, and Integrations → Bot browser is
   on) decides both the guidance line and the tool: anyone else gets an error saying to tell the user plainly
   what the page needs. With several tabs on the page's site, only the exact address is used; the bot is asked
@@ -181,10 +200,11 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
 - Bridge: `GET /browser/tabs`, `POST /browser/open` (web addresses only), `GET /browser/frame?tab=&after=`
   (the next JPEG, waiting up to five seconds, with `X-Frame-Seq` and `X-Frame-Size` in page pixels) and
   `POST /browser/input` (`tap`, `drag` with points, `scroll`, `text`, `key` for Enter, Backspace, Tab and
-  Escape, and `fit`/`unfit` for the phone layout). Points are fractions of the picture. Only a device with
-  its own key may use any of it, since the tab is signed in as the owner. A tab's view stops after a minute
+  Escape, and `fit`/`unfit` for the phone layout). Points are fractions of the picture. Only a device
+  allowed the computer may use any of it, since the tab is signed in as the owner (its own key alone was enough
+  until 0.75.41). A tab's view stops after a minute
   nobody asks for a picture.
-- App: `BotBrowserView`, in Hermit Dev only, from Settings → Integrations → Bot browser, or
+- App: `BotBrowserView`, from Settings → Integrations → Bot browser, or
   `HERMES_SCREEN=browser`. Tap clicks; dragging scrolls, or drags in Drag mode, for sliders; the bar types
   into the page; another bar opens an address.
 
@@ -215,12 +235,12 @@ take-over on the captcha stand-in; each entry went in at the card's own site and
 that wasn't the card's: 17 of 17. The first run found that with two tabs on one site the entry went to the
 newer one, which is why the card names its tab.
 
-A real bot, on the iPhone, 22 November 2026: DevOps, on the bot browser, was asked to sign in to the fake
+A real bot, on the iPhone, 22 November 2026: a bot on the bot browser was asked to sign in to the fake
 site. Hermes's browser guard refused `localhost` (private addresses are blocked, as they should be), so the
-page was opened for it; real sign-in pages are public. DevOps typed the email, called `hermit_browser_help`,
+page was opened for it; real sign-in pages are public. The bot typed the email, called `hermit_browser_help`,
 and Hermit read the page and posted "Your password for localhost". The owner entered it in Hermit Dev, the
-site took it, DevOps read the next page and posted "The code for localhost", and the code signed it in.
-Neither value was in DevOps's transcript or the bridge's log. On the phone, a field on the card itself jumped
+site took it, the bot read the next page and posted "The code for localhost", and the code signed it in.
+Neither value was in the bot's transcript or the bridge's log. On the phone, a field on the card itself jumped
 when the keyboard moved the chat and wouldn't hold still for paste, so the card now opens a small sheet with
 the field focused there.
 
@@ -229,5 +249,78 @@ Known gaps:
 - Chromium says it's a desktop browser, so a site that picks its layout by browser (Google's home page,
   Wikipedia without `m.`) sends its desktop page into the phone-sized view. Changing the browser's identity
   while signed in could worry Google, so it's left alone for now.
-- No handover or approvals yet. Only some bots use this browser (DevOps, December 2026); the others keep a
-  Chrome of their own, which Hermit can't show.
+- No handover or approvals yet.
+- A bot uses this browser only once it's connected (`scripts/connect-bot-browser.py`). One left on a Chrome of
+  its own can't be shown or typed into from Hermit.
+- Nothing steers a bot toward the browser over its search and page-reading tools. Being connected only decides
+  which browser its browser tool drives.
+
+## Picture in picture
+
+The live view shrinks to a small picture of the page that floats over the app, and over the phone's other apps.
+It's for watching: a tap opens the live view, which is where a page is used.
+
+- **Two ways it shows.** The live view's shrink button (beside the title), and by itself beside a chat while
+  that chat's bot is on a page: a `browser_` step in an open chat brings it up, and it goes four seconds after
+  the bot's turn ends. Closed by hand, it stays down until that turn is over. Settings → Integrations has
+  **Show a bot's page as it browses** and **Keep the picture up outside Hermit**, both on unless turned off,
+  and both read where the work happens (`BrowserPiP.botBrowsing`, `BrowserVideo.wanted`).
+- **Only bots on the bot browser.** `/browser/tabs` also returns `bots`: the profiles whose `browser.cdp_url`
+  is the bot browser's port (bridge 0.75.33). A bot with a Chrome of its own never brings the picture up, since
+  its page isn't in these tabs. An older bridge sends no list, so nothing shows by itself; shrinking still works.
+- **Which tab.** The bot's own browser session says (see "Which bot is on which tab" below), and the picture
+  goes where it goes. Before a bot's first word, or with a bridge older than 0.75.34, `BrowserTile.pick` reads
+  the step: the tab on the address it named, else a tab that's new since the step began, else one whose
+  address moved, looked for over three seconds, else the first tab. It also follows a tab opened from the one
+  shown, and closes when the tab does.
+- **It doesn't resize the page.** The live view lays a page out at the phone's size; the small picture never
+  does, so a bot keeps the size it's working at and the picture shows what the bot sees.
+- **A window of its own.** The picture is UIKit in a second window over the app's (`BrowserTileWindow`), so it
+  stays up over sheets and full-screen covers, and lets every touch that isn't on it through. The picture is a
+  plain view moved by a pan: SwiftUI in a pass-through window can't tell a touch on its content from one beside
+  it. Let go, it settles in the corner a flick would carry it to (`BrowserTile.corner`), kept for next time,
+  and it moves up for the keyboard. The live view it opens is presented from that window, which takes the
+  keyboard while it's up and gives it back after. The window copies the app's Appearance setting, and hides
+  while the app is locked or covered for the app switcher (`BrowserPiP.covered`, set in `HermitApp`).
+- **Outside the app** it's the system's picture in picture, made from the same frames: each JPEG is drawn into
+  a pixel buffer and queued on an `AVSampleBufferDisplayLayer` under the picture (`BrowserVideo`). Leaving
+  Hermit carries it out by itself, and the picture's own button does it by hand. With the app lock on only the
+  button does, since a locked app shows nothing of a page until it's opened. The system gives it no touches.
+  Its ✕ closes the small picture too; its button to return brings the small picture back.
+- **Sound.** iOS floats a picture only for an app set to play, so while the picture is up the audio session is
+  `.playback` mixed with others (music elsewhere carries on), left alone when a call or a recap already has
+  the sound, and put back when the picture closes.
+- **Traps.** A `CAGradientLayer` from clear to black under the caption drew as white on iOS 26 (red drew
+  right), so the site sits on a dark pill. In the Mac app `isPictureInPicturePossible` never turns true for a
+  picture made of frames, so the Mac has the small picture only. The iPhone simulator has no picture in
+  picture at all; the iPad simulator does.
+
+## Which bot is on which tab
+
+A bot's browser session stays on one tab between steps, and that tab needn't be the one in front. Asked to
+"look at the page", a bot once worked in a tab the owner couldn't see, while the owner watched another. Two
+things fix it, and neither asks the owner to describe a tab.
+
+- **The bot is told which page you have up.** A message sent while the small picture is up by your own hand
+  carries a hidden line with that page's address and tab, and says to work in that tab
+  (`BrowserTile.pageNote`, added in `ChatView`'s send). The chat shows a small "On example.com" above the
+  message. Only the address and the tab id go: a page's title is the page's own words, and would be a way to
+  put text in front of a bot. Not sent for a picture that came up by itself (that's the bot's tab already),
+  to a bot that isn't on the bot browser, or with **Tell a bot which page you have up** off.
+- **The bridge knows the tab a bot is on.** Hermes's browser tool runs a bot's steps through a session that
+  can say its current tab. After each `browser_exec` on the bot browser, the plugin's `post_tool_call` asks
+  it, with one line of the tool's own code on the route the step just took, and sends the bridge
+  `browser_tab` with the bot and the tab. It runs on a thread of its own, so a turn never waits, and a failure
+  says nothing. The bridge keeps one tab per session (`browser_owners`) and forgets a tab when it closes.
+- **`/browser/tabs` says so.** Each tab has `bot` when a session has named it, and `held` when the tool's own
+  mark is on it (Hermes puts a horse at the start of a held tab's title; the bridge takes it off the title).
+  The app's tab menu names the bot beside each site, or "a bot" when only the mark is known.
+- **The picture follows the bot.** While it's up for a bot, by itself or after a message that named its page,
+  the tabs are read every 1.5 seconds and the picture moves to the tab that bot's session names, with the
+  bot's face beside the site. A picture put up by hand follows only until that bot's turn ends.
+- **Watching still brings the tab forward.** Chrome draws only the front tab, so a picture of a tab left
+  behind would stand still. Following the bot's tab is what stops the picture and the bot wanting different
+  tabs in front.
+- **With the keyboard up** the picture waits in the top corner of its side: at the bottom it sat on the
+  composer, whose height changes as you type.
+

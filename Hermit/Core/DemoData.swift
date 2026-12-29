@@ -173,16 +173,28 @@ enum DemoData {
 
     /// What needs you in each chat, read from the chat itself so Home, the tray and Waiting on You agree.
     static var inbox: [String: InboxState] {
-        func state(_ profile: String, unread: Int = 0, working: Bool = false, need: InboxState.Need? = nil) -> (String, InboxState) {
+        func state(_ profile: String, unread: Int = 0, working: Bool = false, need: InboxState.Need? = nil,
+                   upcoming: [InboxState.Need] = []) -> (String, InboxState) {
             let session = "demo-\(profile)"
-            return (session, InboxState(session: session, unread: unread, working: working, needs: need.map { [$0] } ?? []))
+            return (session, InboxState(session: session, unread: unread, working: working, needs: need.map { [$0] } ?? [],
+                                        upcoming: upcoming))
         }
+        func day(_ days: Double) -> String { CardDay.string(Date(timeIntervalSinceNow: days * 86_400)) }
         return Dictionary(uniqueKeysWithValues: [
-            state("default", unread: 1, need: .init(kind: "draft", title: "Re: Contoso renewal terms", card: "106")),
+            state("default", unread: 1, need: .init(kind: "draft", title: "Re: Contoso renewal terms", card: "106", due: day(0)),
+                  upcoming: [.init(kind: "draft", title: "Check in with Fabrikam", card: "190", full: RichCard(
+                      app: "Mail", title: "Check in with Fabrikam",
+                      fields: [.init(label: "From", value: "alex@example.com"), .init(label: "To", value: "sam@example.com")],
+                      body: "Hi Sam,\n\nYou asked me to check back once your new budget was set. Is this a good week to pick it up again?\n\nBest,\nAlex",
+                      actions: [.init(label: "Discard", style: "secondary", message: "Discard the draft."),
+                                .init(label: "Send", style: "primary", message: "Send the draft.")]), due: day(12))]),
             state("family", unread: 2, need: .init(kind: "question", title: "Book the airport transfer for Friday?", card: "206")),
             state("research", working: true),
             state("devops", need: .init(kind: "approval", title: "Roll back checkout")),
-            state("product"),
+            state("product", upcoming: [.init(kind: "question", title: "Which features go in the spring release?", card: "590", full: RichCard(
+                app: "Question", title: "Which features go in the spring release?",
+                actions: [.init(label: "Search first", style: "option", message: "Search first."),
+                          .init(label: "Exports first", style: "option", message: "Exports first.")]), due: day(20))]),
             state("marketing"),
         ])
     }

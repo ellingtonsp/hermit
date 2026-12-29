@@ -10,7 +10,7 @@ struct SettingsView: View {
     @State private var enabledTools: Int?
     @State private var confirmDisconnect = false
     @State private var showPairing = false
-    @State private var showQuickStart = false
+    @State private var showGetMore = false
     @AppStorage("typingHaptics") private var typingHaptics = true
     @AppStorage("haptics") private var haptics = true
     @AppStorage("returnSends") private var returnSends = Device.isMac
@@ -143,12 +143,12 @@ struct SettingsView: View {
 
                     sectionTitle("Help")
                     SettingsCard {
-                        Button { showQuickStart = true } label: {
-                            SettingsRow(title: "Quick start", subtitle: "What your agent can do, and how Hermes is set up")
+                        Button { showGetMore = true } label: {
+                            SettingsRow(title: "Get more from Hermit", subtitle: "What it can do for you, and what's set up")
                         }
                         CardDivider()
-                        NavigationLink { ReportProblemView() } label: {
-                            SettingsRow(title: "Report a Problem", subtitle: "Tell us what went wrong, with diagnostics if you like")
+                        NavigationLink { FeedbackView() } label: {
+                            SettingsRow(title: "Send Feedback", subtitle: "A problem, an idea or a question")
                         }
                     }
 
@@ -175,9 +175,11 @@ struct SettingsView: View {
                     store.disconnect()
                     dismiss()
                 }
+            } message: {
+                Text("Saved chats, pinned cards and what the widgets show are removed too.")
             }
             .sheet(isPresented: $showPairing) { PairView().environment(store) }
-            .sheet(isPresented: $showQuickStart) { QuickStartView() }
+            .sheet(isPresented: $showGetMore) { GetMoreView().environment(store) }
         }
         .presentationCornerRadius(40)
         .task { await loadSummary() }
@@ -242,6 +244,8 @@ struct ToggleRow: View {
     let title: String
     let subtitle: String?
     @Binding var isOn: Bool
+    /// The Mac's name for a switch it holds, so the row can say when the Mac refused it or hasn't got it.
+    var held: String?
 
     var body: some View {
         Toggle(isOn: $isOn) {
@@ -250,11 +254,24 @@ struct ToggleRow: View {
                 if let subtitle {
                     Text(subtitle).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
                 }
+                if let held { SwitchNote(name: held) }
             }
         }
         .tint(.green)
         .padding(.horizontal, 18)
         .padding(.vertical, 11)
+    }
+}
+
+/// Under a switch the Mac holds, when the Mac refused the change or hasn't got it yet.
+struct SwitchNote: View {
+    let name: String
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        if let note = store.switchNote(name) {
+            Text(note).font(.system(size: scaled(14))).foregroundStyle(Theme.danger)
+        }
     }
 }
 
@@ -433,6 +450,11 @@ struct IntegrationsView: View {
     @AppStorage(Integrations.notes) private var notes = false
     @AppStorage(Integrations.terminal) private var terminal = false
     @AppStorage(Integrations.botBrowser) private var botBrowser = false
+    @AppStorage(Integrations.macScreen) private var macScreen = false
+    @AppStorage(Integrations.browserLogins) private var browserLogins = true
+    @AppStorage(BrowserPiP.autoKey) private var browserTile = true
+    @AppStorage(BrowserPiP.outsideKey) private var browserOutside = true
+    @AppStorage(BrowserPiP.shareKey) private var browserShare = true
     @AppStorage(TerminalStore.faceIDKey) private var terminalFaceID = false
     @AppStorage(Integrations.files) private var files = true
     @AppStorage(Integrations.invites) private var invites = true
@@ -460,6 +482,8 @@ struct IntegrationsView: View {
         .onChange(of: notes) { store.syncIntegrations(changed: ["notes"]) }
         .onChange(of: terminal) { store.syncIntegrations(changed: ["terminal"]) }
         .onChange(of: botBrowser) { store.syncIntegrations(changed: ["botBrowser"]) }
+        .onChange(of: macScreen) { store.syncIntegrations(changed: ["macScreen"]) }
+        .onChange(of: browserLogins) { store.syncIntegrations(changed: ["browserLogins"]) }
         .onChange(of: files) { AutoLinks.refresh() }
     }
 
@@ -534,14 +558,14 @@ struct IntegrationsView: View {
         // Messages and Notes are Apple's, so a Linux server has neither to offer.
         if Host.isMac {
             CardDivider()
-            ToggleRow(title: "Read messages", subtitle: "Bots can read and send your texts on the \(Host.name)", isOn: $messagesRead)
+            ToggleRow(title: "Read messages", subtitle: "Bots can read and send your texts on the \(Host.name)", isOn: $messagesRead, held: "messagesRead")
             CardDivider()
-            ToggleRow(title: "Notes", subtitle: "Bots can read and write your notes on the \(Host.name)", isOn: $notes)
+            ToggleRow(title: "Notes", subtitle: "Bots can read and write your notes on the \(Host.name)", isOn: $notes, held: "notes")
         }
         if store.hasDeviceKey {
             CardDivider()
             ToggleRow(title: "Terminal", subtitle: "Open a shell, or connect to servers over SSH and Mosh, through your \(Host.name)",
-                      isOn: $terminal)
+                      isOn: $terminal, held: "terminal")
             if terminal {
                 CardDivider()
                 ToggleRow(title: "Ask for Face ID", subtitle: "Before the terminal opens, each time Hermit comes back to the front",
@@ -553,16 +577,49 @@ struct IntegrationsView: View {
             SettingsRow(title: "Remote desktop", subtitle: "Adds a computer button to the app")
         }
         .buttonStyle(.plain)
-        if AppIdentity.isDev {
+        if Host.isMac {
+            CardDivider()
+            ToggleRow(title: "Computer screen", subtitle: "Preview: watch and use the \(Host.name)'s own screen from here",
+                      isOn: $macScreen, held: "macScreen")
+            if macScreen {
+                CardDivider()
+                NavigationLink { MacScreenSettingsView() } label: {
+                    SettingsRow(title: "Screen permissions", subtitle: "What the \(Host.name) still has to allow, and when the picture shows")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        do {
             CardDivider()
             ToggleRow(title: "Bot browser", subtitle: "Preview: one browser your bots share, in the \(Host.name)'s sandbox, that you can step into",
-                      isOn: $botBrowser)
+                      isOn: $botBrowser, held: "botBrowser")
             if botBrowser {
                 CardDivider()
                 NavigationLink { BotBrowserView() } label: {
                     SettingsRow(title: "Open the bot browser", subtitle: "Watch and use its tabs")
                 }
                 .buttonStyle(.plain)
+                CardDivider()
+                ToggleRow(title: "Show a bot's page as it browses", subtitle: "A small live picture in a corner of the chat",
+                          isOn: $browserTile)
+                CardDivider()
+                ToggleRow(title: "Tell a bot which page you have up", subtitle: "A message sent with the small picture up names its page",
+                          isOn: $browserShare)
+                CardDivider()
+                ToggleRow(title: "Saved logins", subtitle: "Sign in there from the password manager Hermes uses, picked by name",
+                          isOn: $browserLogins, held: "browserLogins")
+                if browserLogins {
+                    CardDivider()
+                    NavigationLink { VaultStatusView() } label: {
+                        SettingsRow(title: "Password manager", subtitle: "Which bots have one, and what each can see")
+                    }
+                    .buttonStyle(.plain)
+                }
+                if BrowserVideo.supported {
+                    CardDivider()
+                    ToggleRow(title: "Keep the picture up outside Hermit", subtitle: "Picture in picture, over your other apps",
+                              isOn: $browserOutside)
+                }
             }
         }
     }

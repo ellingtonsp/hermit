@@ -101,6 +101,7 @@ struct CardDesignsView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { previewing = nil } } }
             }
+            .environment(AppStore.shared)
         }
         .sheet(isPresented: $showNew) { NewCardDesignView().environment(store) }
         .alert("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
@@ -136,7 +137,7 @@ struct CardDesignsView: View {
 }
 
 /// Picks a bot and an idea, then opens that bot's chat with the request written out, for the user to send.
-private struct NewCardDesignView: View {
+struct NewCardDesignView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var bot: String?
@@ -201,8 +202,8 @@ private struct NewCardDesignView: View {
                         guard let bot else { return }
                         let typed = idea.trimmingCharacters(in: .whitespacesAndNewlines)
                         let what = typed.prefix(1).lowercased() + typed.dropFirst()
-                        store.pendingDraft = "Make me a card design for \(what.isEmpty ? "something I check often" : what). "
-                            + "Read the card-designs skill first, show me a preview with my real data, and tell me how to ask for it."
+                        store.pendingDraft = PendingAsk(profile: bot, text: "Make me a card design for \(what.isEmpty ? "something I check often" : what). "
+                            + "Read the card-designs skill first, show me a preview with my real data, and tell me how to ask for it.")
                         store.pendingProfile = bot
                         dismiss()
                     }

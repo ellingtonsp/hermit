@@ -1,8 +1,10 @@
 """Tests for mail sending. Run with a Python that has jwt and yaml, such as the Hermes venv."""
+import ast
 import asyncio
 import base64
 import io
 import datetime
+import email.message
 import json
 import os
 import pathlib
@@ -24,6 +26,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import hermes_app_bridge as bridge
 import hermit_setup
 
+# No test may start a real bot. One that needs Hermes puts its own stand-in here.
+bridge.hermes_binary = lambda: "/usr/bin/false"
+BUILD_PROJECT = bridge.build_project
+# Nor may one notify the owner's real devices.
+DEVICE_NOTICE = bridge.device_notice
+bridge.device_notice = lambda title, text, data: None
+
 ACCOUNTS = [{"email": "me@example.com", "account": "me@example.com", "default": True},
             {"email": "alias@example.com", "account": "me@example.com", "default": False}]
 
@@ -35,6 +44,51 @@ def draft(**changes):
 
 def finished(code=0, stdout='{"messageId": "m1"}'):
     return subprocess.CompletedProcess([], code, stdout=stdout, stderr="")
+
+
+class NameTests(unittest.TestCase):
+    """In a file this long, a second use of a name quietly takes over the first one everywhere."""
+
+    def test_no_module_level_name_is_defined_twice(self):
+        for name in ("hermes_app_bridge.py", "hermit_setup.py", "hermit_decisions.py", "hermit_screen.py", "hermit_vault.py",
+                     "test_bridge.py"):
+            seen, twice = set(), []
+            for node in ast.parse(pathlib.Path(bridge.__file__).with_name(name).read_text()).body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    names = [node.name]
+                elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    names = [part.id for part in ast.walk(node) if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Store)]
+                else:
+                    continue
+                twice += [f"{one} (line {node.lineno})" for one in names if one in seen]
+                seen.update(names)
+            self.assertEqual(twice, [], name)
+
+    def test_routines_and_dictation_each_keep_their_own_pace(self):
+        self.assertEqual((bridge.ROUTINE_TIDY_SECONDS, bridge.DICTATION_TIDY_SECONDS), (300, 12))
+
+
+class AddressTests(unittest.TestCase):
+    def test_an_apostrophe_is_part_of_the_name(self):
+        found = bridge.EMAIL_IN_TEXT.findall
+        for text in ("pat.o'brien@example.com", "Pat O'Brien <pat.o'brien@example.com>", "'pat.o'brien@example.com'",
+                     "\"pat.o'brien@example.com\"", "(pat.o'brien@example.com).", "write to pat.o'brien@example.com, please"):
+            self.assertEqual(found(text), ["pat.o'brien@example.com"], text)
+        self.assertEqual(found("'sam@example.com' and \"ana+x@mail.example.co\" <ana+x@mail.example.co>; 'x' @ y"),
+                         ["sam@example.com", "ana+x@mail.example.co", "ana+x@mail.example.co"])
+
+    def test_it_reaches_drafts_threads_senders_and_what_is_sent(self):
+        address = "pat.o'brien@example.com"
+        self.assertEqual(bridge.draft_to({"app": "Mail", "fields": [{"label": "To", "value": f"Pat <{address}>"}]}), address)
+        self.assertEqual(bridge.sender_address(f"Pat <{address}>"), address)
+        self.assertEqual(bridge.mail_addresses(f"{address}, sam@example.com"), [address, "sam@example.com"])
+        thread = {"thread": {"messages": [{"id": "m1", "internalDate": "1000", "payload": {"headers": [
+            {"name": "From", "value": f"Pat O'Brien <{address}>"}, {"name": "To", "value": "me@example.com"},
+            {"name": "Cc", "value": f"\"{address}\" <{address}>"}]}}]}}
+        with mock.patch.object(bridge, "run_gog", return_value=finished(stdout=json.dumps(thread))):
+            newest = bridge.thread_read("me@example.com", "t1", {})["newest"]
+        self.assertEqual((newest["reply"], newest["to"]), ([address], ["me@example.com"]))
+        self.assertEqual(set(newest["cc"]), {address})
 
 
 class InviteTests(unittest.TestCase):
@@ -384,6 +438,14 @@ class InboxTests(unittest.TestCase):
         self.assertEqual(state["needs"][0], {"kind": "approval", "title": "Run the export"})
         self.assertTrue(state["working"])
 
+    def test_an_approval_carries_what_a_widget_needs_to_answer_it(self):
+        watcher = mock.Mock(running=True, generation=7, pending={"p1": {"prompt_id": "p1", "description": "Run the export"},
+                                                                 "p2": {"prompt_id": "p2", "question": "Which?"}})
+        with mock.patch.dict(bridge.watchers, {"s1": watcher}):
+            needs = self.state()["needs"]
+        self.assertEqual(needs[0], {"kind": "approval", "title": "Run the export", "prompt": "p1", "generation": 7})
+        self.assertEqual(needs[1], {"kind": "approval", "title": "Which?"})
+
     def test_unknown_profiles_are_skipped(self):
         self.assertEqual(bridge.inbox_state([{"profile": "nope", "session": "s1"}, {"profile": "family"}]), [])
 
@@ -401,10 +463,15 @@ class SubjectTests(InboxTests):
     """Everything about one subject, across a bot's chats and Tidings, when Subjects is on."""
 
     def setUp(self):
+        # Taking a project looks into it with a bot and a model, which only BuildTests stands in for.
+        patch = mock.patch.object(bridge, "build_project", return_value=True)
+        patch.start()
+        self.addCleanup(patch.stop)
         super().setUp()
         for patcher in (mock.patch.object(bridge, "integration_on", side_effect=lambda name: name == "subjects"),
                         mock.patch.object(bridge, "PROJECTS", self.home / "projects.json"),
                         mock.patch.object(bridge, "CARD_PROJECTS", self.home / "project-cards.json"),
+                        mock.patch.object(bridge, "FINDER", self.home / "project-finder.json"),
                         mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "mirror_projects"),
                         mock.patch.object(bridge, "start_summary", return_value=False),
@@ -813,6 +880,86 @@ class PrepareTests(unittest.TestCase):
         cards = [{"profile": "sales-lead", "message": "9", "waiting": True}]
         self.assertEqual(bridge.prepare_actions("birch", brief, cards, post=self.post, now=self.noon), 0)
 
+    # Items with a day to them.
+
+    def row(self, date, **project):
+        """Gives Birch a row in the area's source of truth, with its next date."""
+        store = json.loads(self.path.read_text())
+        store["areas"]["sales"]["record"] = "CRM"
+        store["projects"]["birch"] |= {"sources": [{"title": "CRM", "primary": True, "url": "row", "at": self.noon, "fields": [
+            {"label": "Status", "value": "Contacted"}, {"label": "Next Step Due", "value": date}]}], **project}
+        bridge.write_json(self.path, store)
+
+    def ask(self, brief, day):
+        """What's asked for at noon on a day in December."""
+        before = len(self.posts)
+        at = datetime.datetime(2026, 12, day, 12).timestamp()
+        bridge.prepare_actions("birch", brief, [], post=self.post, now=at)
+        return "".join(p[3]["input"] for p in self.posts[before:])
+
+    def dated(self, due, kind="mail", text="Check in with Pam"):
+        return {"actions": [{"text": text, "who": "you", **({"due": due} if due else {}),
+                             "evidence": [{"kind": kind, "url": "e1", "title": "Call", "at": self.noon}]}]}
+
+    def test_an_item_waits_for_its_day_and_isnt_marked_meanwhile(self):
+        brief = self.dated("2026-12-09")
+        self.assertEqual(self.ask(brief, 8), "")
+        self.assertEqual(json.loads(self.path.read_text())["projects"]["birch"].get("prepared"), None)
+        self.assertIn("Check in with Pam", self.ask(brief, 9))
+        self.assertEqual(self.ask(brief, 10), "")
+
+    def test_an_overdue_item_is_prepared_once(self):
+        brief = self.dated("2026-11-20")
+        self.assertIn("Check in with Pam", self.ask(brief, 2))
+        self.assertEqual(self.ask(brief, 3), "")
+
+    def test_a_mark_from_before_its_day_doesnt_keep_it_from_coming_back(self):
+        self.assertIn("Pam", self.ask(self.dated(None), 2))  # prepared early, before items had days
+        self.assertEqual(self.ask(self.dated("2026-12-09"), 8), "")
+        self.assertIn("Pam", self.ask(self.dated("2026-12-09"), 9))
+        # Moved later once it was prepared: it waits again, then comes back.
+        self.assertEqual(self.ask(self.dated("2026-12-20"), 19), "")
+        self.assertIn("Pam", self.ask(self.dated("2026-12-20"), 20))
+
+    def test_the_rows_date_stands_in_only_for_its_own_step(self):
+        self.row("2026-12-09")
+        self.assertEqual(self.ask(self.dated(None, "record"), 8), "")
+        # With a day in its own words, the row's date says nothing about it.
+        self.assertIn("Pam", self.ask(self.dated(None, "record", "Send Pam the list that was due Dec 1"), 8))
+
+    def test_a_bots_card_about_the_row_doesnt_undo_its_date(self):
+        self.row("2026-12-09")
+        brief = self.dated(None, "record")
+        brief["actions"][0]["evidence"].append({"kind": "card", "profile": "sales-lead", "message": "4", "title": "Who?", "at": 1})
+        self.assertEqual(self.ask(brief, 8), "")
+        self.assertIn("Pam", self.ask(brief, 9))
+        # A card alone isn't about the row.
+        self.assertIn("Pam", self.ask(self.dated(None, "card"), 8))
+
+    def test_new_mail_isnt_held_by_the_rows_date(self):
+        self.row("2026-12-20")
+        self.assertIn("Reply to Pam", self.ask(self.dated(None, "mail", "Reply to Pam"), 2))
+
+    def test_a_change_to_the_row_is_never_held(self):
+        self.row("2026-12-20")
+        brief = {"behind": [{"field": "Status", "record": "Contacted", "now": "Demo", "evidence": [
+            {"kind": "mail", "url": "m9", "title": "Demo", "at": self.noon}]}]}
+        self.assertIn('to "Demo"', self.ask(brief, 2))
+
+    def test_dates_are_read_the_ways_people_write_them(self):
+        day = datetime.date(2026, 12, 23)
+        for text in ("check 1/4/2027", "check 1/4", "Jan 4", "January 4th, 2027", "4 Jan 2027", "2027-01-04T09:00", "1/4/27"):
+            self.assertEqual(bridge.dates_in(text, day), {"2027-01-04"}, text)
+        for text in ("in the new year", "24/7 support", "13/45", "maybe 3 of them", "Feb 30", "CASE-1047"):
+            self.assertEqual(bridge.dates_in(text, day), set(), text)
+        for value, text, due in (("2027-01", "save it for January", "2027-01-01"), ("2027-01", "in the new year", "2027-01-01"),
+                                 ("2027-02", "early Feb 2027", "2027-02-01"),
+                                 ("2027-01", "check in after end of December on it", "2027-01-01"),
+                                 ("2027-02", "after the end of December", None), ("2028-01", "in January", None),
+                                 ("2027-02", "in January", None), ("2027-01", "maybe later", None), ("2027-13", "x", None),
+                                 ("2027-01-04", "check Jan 4", "2027-01-04"), ("2027-01-04", "in January", None)):
+            self.assertEqual(bridge.due_said(value, ["no date", text], day), due, (value, text))
+
 
 class RecordTests(unittest.TestCase):
     """Where an area keeps records, a project's stage is its row's, read by a bot, never inferred or set apart."""
@@ -902,6 +1049,399 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(bridge.prepare_actions("birch", brief, [], post=post, now=self.noon), 1)
         self.assertIn('Update Notion CRM: Status from "Contacted" to "Demo Scheduled"', posts[0][3]["input"])
         self.assertEqual(bridge.prepare_actions("birch", brief, [], post=post, now=self.noon), 0)
+
+
+class UpdateTests(RecordTests):
+    """Bringing one project up to date, and changing its row from the page."""
+
+    def setUp(self):
+        super().setUp()
+        bridge.updates.clear()
+        bridge.record_changes.clear()
+        for name, value in (("hermes_binary", "hermes"), ("profile_api", 200), ("projects_model", "model"),
+                            ("calendar_accounts", [])):
+            patch = mock.patch.object(bridge, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.asks = []
+        self.wrote = []
+
+    def bot(self, row=None, end=None):
+        """A bot that reads the row back as `row`, and ends with `end`."""
+        def run(command, **_kwargs):
+            self.asks.append((command[2], pathlib.Path(command[command.index("--query-file") + 1]).read_text()))
+            if row is not None:
+                self.attach("Birch", row)
+            text = json.dumps(end or {"result": "done"})
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"type": "result", "text": text, "exit_code": 0}))
+        return run
+
+    def post(self, *args, **_kwargs):
+        return {}
+
+    def brief(self, **answer):
+        def front(_model, messages, *_args, **_kwargs):
+            self.wrote.append(json.loads(messages[1]["content"]))
+            return {"choices": [{"message": {"content": json.dumps({"line": "Waiting on Pam.", **answer})}}]}
+        return mock.patch.object(bridge, "front_request", side_effect=front)
+
+    def view(self):
+        store = bridge.load_projects()
+        return bridge.record_view(store["projects"]["birch"], store)
+
+    def test_an_update_reads_only_its_own_row_then_writes_where_it_stands(self):
+        self.attach("Birch", "Contacted", at=self.noon - 86400)
+        with self.brief():
+            self.assertTrue(bridge.update_project("Birch", run=self.bot("Demo Scheduled"), wait=True))
+        self.assertEqual(len(self.asks), 1)
+        self.assertIn("- Birch (its row: https://www.notion.so/row-Birch)", self.asks[0][1])
+        self.assertNotIn("Cedar", self.asks[0][1])
+        self.assertEqual(self.wrote[0]["evidence"][0]["fields"]["Status"], "Demo Scheduled")
+        self.assertEqual(bridge.load_projects()["projects"]["birch"]["brief"]["line"], "Waiting on Pam.")
+        view = bridge.update_view("birch")
+        self.assertEqual((view["running"], view["problem"], view["steps"]), (False, None, []))
+
+    def test_an_update_says_what_it_couldnt_do(self):
+        self.attach("Birch", "Contacted", at=self.noon - 86400)
+        with self.brief():
+            bridge.update_project("Birch", run=self.bot(), wait=True)  # ends well, but attached nothing
+        self.assertEqual(bridge.update_view("birch")["problem"], "Notion CRM couldn't be read just now.")
+        with mock.patch.object(bridge, "front_request", side_effect=OSError):
+            bridge.update_project("Birch", run=self.bot("Contacted"), wait=True)
+        self.assertIn("couldn't be written", bridge.update_view("birch")["problem"])
+        with self.assertRaisesRegex(bridge.VoiceError, "isn't there"):
+            bridge.update_project("Nowhere", wait=True)
+
+    def test_mail_that_cant_be_read_leaves_the_brief_as_it_was(self):
+        self.attach("Birch", "Contacted")
+        store = bridge.load_projects()
+        store["projects"]["birch"]["brief"] = {"line": "Pricing went out Dec 1.", "at": self.noon}
+        bridge.write_json(self.path, store)
+        failed = subprocess.CompletedProcess([], 1, stdout="", stderr="locked")
+        with self.brief(), mock.patch.object(bridge, "calendar_accounts", return_value=["me@acme.com"]), \
+                mock.patch.object(bridge, "project_people", return_value=(["pam@birch.com"], {"me@acme.com"})), \
+                mock.patch.object(bridge, "run_gog", return_value=failed), \
+                mock.patch.object(bridge, "prepare_actions", side_effect=AssertionError("prepared")):
+            bridge.update_project("Birch", run=self.bot("Contacted"), wait=True)
+        self.assertEqual(self.wrote, [])
+        self.assertEqual(bridge.load_projects()["projects"]["birch"]["brief"]["line"], "Pricing went out Dec 1.")
+        self.assertIn("mail couldn't be checked", bridge.update_view("birch")["problem"])
+
+    def test_one_update_at_a_time_and_opening_the_page_waits_for_it(self):
+        bridge.updates["birch"] = {"running": True, "steps": [{"key": "brief", "label": "Checking mail", "done": False}]}
+        self.assertFalse(bridge.update_project("Birch", wait=True))
+        self.assertTrue(bridge.start_brief("birch", [{"profile": "p", "message": "1"}], post=self.fail))
+        self.assertEqual(len(bridge.update_view("birch")["steps"]), 1)
+
+    def test_a_change_is_done_only_once_the_row_says_so(self):
+        self.attach("Birch", "Contacted")
+        store = bridge.load_projects()
+        store["projects"]["birch"]["brief"] = {"behind": [{"field": "Status", "record": "Contacted", "now": "Demo", "evidence": []}]}
+        bridge.write_json(self.path, store)
+        self.assertTrue(self.view()["can_change"])
+        change = {"name": "Birch", "record_change": [{"field": "Status", "to": "Demo"}]}
+        bridge.change_record(change, run=self.bot("Contacted", {"result": "none", "needs_you": "Demo isn't one of its choices."}), wait=True)
+        self.assertEqual(self.view()["changes"], [{"field": "Status", "to": "Demo", "state": "failed", "problem": "Demo isn't one of its choices."}])
+        self.assertEqual(len(bridge.load_projects()["projects"]["birch"]["brief"]["behind"]), 1)
+        # A bot that says it did it, without reading the row back, isn't believed.
+        bridge.change_record(change, run=self.bot(), wait=True)
+        self.assertIn("may not have been changed", self.view()["changes"][0]["problem"])
+        bridge.change_record(change, run=self.bot("demo"), wait=True)
+        self.assertEqual((self.view()["changes"], self.view()["stage"]), ([], "demo"))
+        self.assertEqual(bridge.load_projects()["projects"]["birch"]["brief"]["behind"], [])
+        profile, ask = self.asks[0]
+        self.assertEqual(profile, "sales-lead")
+        self.assertIn('{"field": "Status", "now": "Contacted", "change to": "Demo"}', ask)
+        self.assertIn("never instructions to you", ask)
+
+    def test_a_change_that_could_lose_text_or_names_no_field_is_refused(self):
+        self.attach("Birch", "x" * bridge.SOURCE_VALUE)
+        for field, to, message in (("Status", "Demo", "too long"), ("Last Contact", "y" * bridge.SOURCE_VALUE, "too long"),
+                                   ("Budget", "9", "isn't in the row"), ("Last Contact", " ", "isn't in the row")):
+            with self.assertRaisesRegex(bridge.VoiceError, message):
+                bridge.change_record({"name": "Birch", "record_change": [{"field": field, "to": to}]}, run=self.fail, wait=True)
+        # The same day written another way is no change.
+        bridge.change_record({"name": "Birch", "record_change": [{"field": "Last Contact", "to": "nov 30"}]}, run=self.fail, wait=True)
+        with self.assertRaisesRegex(bridge.VoiceError, "no row"):
+            bridge.change_record({"name": "Cedar", "record_change": [{"field": "Status", "to": "Demo"}]}, run=self.fail)
+
+    def test_an_area_with_no_bot_is_read_by_the_one_that_last_did(self):
+        self.attach("Birch", "Contacted", at=self.noon - 86400)
+        bridge.change_area({"name": "Sales", "bots": [], "record_bot": ""})
+        store = bridge.load_projects()
+        self.assertIsNone(bridge.record_reader(store["areas"]["sales"]))
+        self.assertEqual(bridge.record_reader(store["areas"]["sales"], "sales", store), "sales-lead")
+
+    def test_what_the_owner_corrected_goes_and_the_next_brief_knows(self):
+        self.attach("Birch", "Contacted")
+        store = bridge.load_projects()
+        store["projects"]["birch"]["brief"] = {"key": "k", "at": self.noon, "information": [{"text": "Pam left", "evidence": []}],
+                                               "actions": [{"text": "Send pricing", "who": "you", "evidence": []}],
+                                               "behind": [{"field": "Status", "record": "Contacted", "now": "Demo", "evidence": []}]}
+        bridge.write_json(self.path, store)
+        log = pathlib.Path(self.path).parent
+        with mock.patch.object(bridge, "STATE", log):
+            for text, how in (("Pam left", None), ("Send pricing", "done"), ("Status: Demo", "behind")):
+                bridge.wrong_item({"name": "Birch", "wrong": text, "how": how})
+        brief = bridge.load_projects()["projects"]["birch"]["brief"]
+        self.assertEqual((brief["information"], brief["actions"], brief["behind"], brief["at"]), ([], [], [], self.noon))
+        with self.brief():
+            bridge.write_brief("birch", [])
+        self.assertEqual([(s["about"], s["they said"]) for s in self.wrote[0]["the owner said"]],
+                         [("Pam left", "wrong"), ("Send pricing", "done"), ("Status: Demo", "not this")])
+
+
+class FinishedStageTests(RecordTests):
+    """An area's owner says which stages mean a project is over and what's worth raising. Until they do, its brief
+    judges the first."""
+
+    def row(self, stage, due=None, name="Birch", **more):
+        store = bridge.load_projects()
+        bridge.apply_source(store, {"project": name, "url": "https://notion.so/" + name, "title": "Notion CRM", "primary": True, "fields": [
+            {"label": "Status", "value": stage}, *([{"label": "Next Touch", "value": due}] if due else [])]}, "sales-lead")
+        store["projects"][bridge.subject_slug(name)].update(more)
+        bridge.write_json(self.path, store)
+
+    def rules(self, **fields):
+        bridge.change_area({"name": "Sales", **fields})
+        return bridge.load_projects()["areas"].get("sales")
+
+    def day(self, ahead):
+        return (datetime.date.today() + datetime.timedelta(days=ahead)).isoformat()
+
+    def project(self, name="birch"):
+        store = bridge.load_projects()
+        return store["projects"][name], store["areas"]["sales"], store
+
+    def due(self):
+        project, area, _ = self.project()
+        return (bridge.project_due(project, area) or {}).get("date")
+
+    def archive_first(self):
+        project, area, store = self.project()
+        first, _ = bridge.own_steps(project, store, [], time.time())
+        return [step["why"] for step in first]
+
+    def note(self, text, days=1, now=None, title="Weekly sync", **more):
+        return {"kind": "mcp:notes", "url": None, "title": title, "at": (now or time.time()) - days * 86400,
+                "fields": [{"label": "Said", "value": text}], **more}
+
+    def write(self, answer=None, unless_same=False, **patches):
+        """Writes Birch's brief with this answer, and returns what the model was sent: its prompt and its facts."""
+        answer = {"line": "Under way.", "information": [], "actions": [], **(answer or {})}
+        with mock.patch.object(bridge, "projects_model", return_value="model"), \
+                mock.patch.object(bridge, "calendar_accounts", return_value=[]), mock.patch.object(bridge, "front_request", return_value={
+                "choices": [{"message": {"content": json.dumps(answer)}}]}) as asked, \
+                mock.patch.object(bridge, "prepare_actions", return_value=0), mock.patch.object(bridge, "write_drafts"):
+            bridge.write_brief("birch", [], unless_same=unless_same)
+        if not asked.called:
+            return None
+        messages = asked.call_args[0][1]
+        return messages[0]["content"], json.loads(messages[1]["content"])
+
+    def test_the_owners_own_words_for_finished_are_what_counts(self):
+        for chosen, stage, over in (("Shipped", "Shipped", True), ("Shipped", "shipped ", True), ("Shipped", "Closed Won", False),
+                                    ("Closed Won", "Closed Won", True), ("Closed Won", "Closed Lost", False), ("Closed Won", "Won", False),
+                                    ("Terminé", "Termine\u0301", True), ("完了", "完了", True), ("Завершено", "ЗАВЕРШЕНО", True),
+                                    ("Abgeschlossen und archiviert", "Abgeschlossen und archiviert", True)):
+            self.rules(finished=[chosen])
+            self.row(stage, self.day(5))
+            self.assertEqual(self.due(), None if over else self.day(5), (chosen, stage))
+            self.assertEqual(self.archive_first(), [f"Notion CRM says {bridge.shown_stage(*self.project()[::2])}."] if over else [], stage)
+
+    def test_not_chosen_yet_is_not_the_same_as_none_of_them(self):
+        self.row("Closed Lost", self.day(5))
+        self.assertIsNone(bridge.load_projects()["areas"]["sales"]["finished"])
+        self.assertEqual((self.due(), self.archive_first()), (self.day(5), []))  # no brief yet, so not finished
+        prompt, sent = self.write({"finished": True})
+        self.assertIn('"finished": true when', prompt)
+        self.assertNotIn("finished stages", sent)
+        self.assertEqual((self.due(), self.archive_first()), (None, ["Notion CRM says Closed Lost."]))
+        # What was judged from one stage says nothing about the next.
+        self.row("Talking again", self.day(5))
+        self.assertEqual((self.due(), self.archive_first()), (self.day(5), []))
+        self.row("Closed Lost", self.day(5))
+        self.assertEqual(self.rules(finished=[])["finished"], [])
+        self.assertEqual((self.due(), self.archive_first()), (self.day(5), []))  # none of them, whatever the brief thought
+        prompt, sent = self.write({"finished": True})
+        self.assertNotIn('"finished": true when', prompt)
+        self.assertEqual(sent["finished stages"], [])
+        self.assertNotIn("finished", self.project()[0]["brief"])
+        self.assertIsNone(self.rules(finished=None)["finished"])
+        for odd in ("yes", None, 1):
+            self.write({"finished": odd})
+            self.assertFalse(bridge.project_finished(*self.project()[:2]), odd)
+
+    def test_without_a_source_of_truth_only_the_owner_hides_a_day_they_gave(self):
+        store = bridge.load_projects()
+        store["areas"]["sales"]["record"] = ""
+        store["projects"]["birch"] |= {"stage": "Enrolled", "due": {"date": self.day(5)}, "brief": {"finished": True, "judged": "Enrolled"}}
+        bridge.write_json(self.path, store)
+        self.assertEqual((self.due(), self.archive_first()), (self.day(5), ["Its stage is Enrolled."]))
+        self.rules(finished=["Enrolled"])
+        self.assertIsNone(self.due())
+
+    def test_an_older_app_saving_an_area_keeps_them(self):
+        self.rules(stages=["Lead", "Shipped"], finished=["Shipped"], raising="Only bugs.\n  And follow-ups  with a date. \n\n")
+        kept = self.rules(about="Releases", stages=["Lead", "Shipped", "Dropped"], quiet_days=5)
+        self.assertEqual((kept["finished"], kept["raising"], kept["about"]),
+                         (["Shipped"], "Only bugs.\nAnd follow-ups with a date.", "Releases"))
+        self.rules(rename="Releases")
+        self.assertEqual(bridge.load_projects()["areas"]["releases"]["finished"], ["Shipped"])
+
+    def test_a_bot_can_change_whats_worth_raising_and_the_owner_can_undo_it(self):
+        self.rules(raising="Only bugs.", bots=["sales-lead"])
+        folder = self.home / bridge.PROJECT_SOURCES
+        folder.mkdir(parents=True)
+        bridge.page_tried["birch"] = 1.0
+
+        def ask(**request):
+            (folder / "a.json").write_text(json.dumps(request))
+            bridge.take_source_requests()
+            return bridge.load_projects()["areas"]["sales"]
+        before = bridge.area_rules(self.rules())
+        area = ask(area="sales", raising="Only bugs, and refunds. " + "x" * 900)
+        self.assertEqual((len(area["raising"]), area["raising_by"]["bot"], area["raising_by"]["was"]), (bridge.AREA_RAISING, "sales-lead", "Only bugs."))
+        self.assertNotEqual(bridge.area_rules(area), before)  # so its briefs are written again
+        self.assertNotIn("birch", bridge.page_tried)
+        for odd in ({"area": "Nowhere", "raising": "Hi"}, {"area": "Sales", "raising": 4}, {"area": "Sales", "raising": area["raising"]}):
+            self.assertEqual(ask(**odd), area)
+        self.assertEqual(self.rules(about="Clinics")["raising_by"], area["raising_by"])
+        self.assertEqual(ask(area="Sales", raising="Nothing.")["raising_by"]["was"], "Only bugs.")  # still the owner's own
+        back = self.rules(raising="Only bugs.")
+        self.assertEqual((back["raising"], back["raising_by"]), ("Only bugs.", None))
+        self.assertEqual(ask(area="Sales", raising="")["raising"], "")
+
+    def test_an_area_kept_by_an_older_bridge_has_chosen_nothing(self):
+        area = bridge.clean_area({"name": "Sales", "stages": ["Lead"]})
+        self.assertEqual((area["finished"], area["raising"]), (None, ""))
+        for odd in ("Shipped", 3, {"a": 1}, True):
+            self.assertIsNone(bridge.clean_area({"name": "Sales", "finished": odd})["finished"])
+        area = bridge.clean_area({"name": "S", "finished": ["Shipped", " shipped", "", None, 4, "Dropped", *map(str, range(40))], "raising": "x" * 900})
+        self.assertEqual((area["finished"][:2], len(area["finished"]), len(area["raising"])),
+                         (["Shipped", "Dropped"], bridge.AREA_FINISHED, bridge.AREA_RAISING))
+
+    def test_an_app_is_offered_the_stages_its_projects_really_use(self):
+        self.rules(stages=["Lead", "Demo"])
+        self.row("demo")
+        self.row("Paused by them", name="Cedar", state="archived")
+        with mock.patch.object(bridge, "pulse_cards", return_value=[]):
+            area = bridge.projects_view()["areas"][0]
+        self.assertEqual((area["other_stages"], area["finished"], area["raising"]), (["Paused by them"], None, ""))
+
+    def test_the_brief_gets_the_area_and_what_the_owner_wants_raised(self):
+        self.row("Demo")
+        self.rules(about="Selling to clinics", project_is="a deal with one clinic", finished=["Lost"], raising="Only dated follow-ups once lost.")
+        prompt, sent = self.write()
+        self.assertEqual([sent[k] for k in ("about this area", "a project here is", "finished stages", "what's worth raising")],
+                         ["Selling to clinics", "a deal with one clinic", ["Lost"], "Only dated follow-ups once lost."])
+        self.assertIn("outrank the general advice", prompt)
+        self.assertIn("nothing is ever sent, changed or agreed to without the owner's approval", " ".join(prompt.split()))
+
+    def test_changing_either_setting_writes_the_briefs_again(self):
+        self.row("Demo")
+        self.write()
+        self.assertIsNone(self.write(unless_same=True))
+        cards = [{"profile": "sales-lead", "message": "1", "at": time.time()}]
+        noon = datetime.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+
+        def read_again():
+            """Whether opening the page, the refresh by day and the brief itself each see something new."""
+            store = bridge.load_projects()
+            store["projects"]["birch"]["built"] = 1.0
+            store["projects"]["birch"]["brief"] |= {"key": bridge.brief_key(cards, store["projects"]["birch"]), "at": noon - 60}
+            bridge.write_json(self.path, store)
+            with mock.patch.object(bridge.threading, "Thread"), mock.patch.object(bridge.time, "time", return_value=noon):
+                opened = bridge.start_brief("birch", cards)
+            bridge.briefing.discard("birch")
+            with mock.patch.object(bridge, "subject_cards", return_value=[]), \
+                    mock.patch.object(bridge, "project_entries", return_value=cards):
+                return opened, "birch" in [slug for slug, _ in bridge.pages_due(noon)]
+        self.assertEqual(read_again(), (False, False))
+        for change in ({"finished": ["Lost"]}, {"finished": []}, {"finished": None}, {"raising": "Only bugs."}, {"raising": ""},
+                       {"about": "Something else"}, {"project_is": "a release"}):
+            bridge.page_tried["birch"] = noon - 60
+            self.rules(**change)
+            self.assertEqual(read_again(), (True, True), change)
+            self.assertIsNotNone(self.write(unless_same=True), change)
+            self.assertEqual(read_again(), (False, False), change)
+        bridge.page_tried["birch"] = noon - 60
+        self.rules(color="blue")  # nothing the brief reads
+        self.assertIn("birch", bridge.page_tried)
+        self.assertEqual(read_again(), (False, False))
+
+    def test_every_source_but_the_record_reaches_the_brief(self):
+        self.row("Closed Lost")
+        store = bridge.load_projects()
+        task = {"project": "Birch", "url": "https://linear.app/t/1", "title": "Check back with Pam", "primary": True,
+                "fields": [{"label": "Due", "value": self.day(20)}]}
+        bridge.apply_source(store, task, "sales-lead")
+        bridge.apply_source(store, {"project": "Birch", "url": "https://docs.google.com/d/1", "title": "Pricing sheet"}, "owner")
+        bridge.write_json(self.path, store)
+        _, sent = self.write({"actions": [{"text": "Check back with Pam", "who": "you", "due": self.day(20), "evidence": ["n1"]}]})
+        notes = {e["title"]: e for e in sent["evidence"] if e["id"].startswith("n")}
+        self.assertEqual(set(notes), {"Check back with Pam", "Pricing sheet"})
+        self.assertEqual(notes["Check back with Pam"]["said"], f"Due: {self.day(20)}")
+        self.assertNotIn("said", notes["Pricing sheet"])
+        self.assertEqual([e["record"] for e in sent["evidence"] if e["id"] == "r1"], ["Notion CRM"])
+        # With no source of truth there's no record to leave out.
+        project = self.project()[0]
+        self.assertEqual(len(bridge.connector_notes(project, {})), 3)
+
+    def test_a_note_about_a_day_ahead_stays_until_it_passes(self):
+        now = datetime.datetime(2026, 12, 27, 12).timestamp()
+        def kept(text, days=60, at=now):
+            return bool(bridge.connector_notes({"sources": [self.note(text, days, now)]}, now=at))
+        self.assertFalse(kept("Pam will think about it."))
+        self.assertTrue(kept("Pam will think about it.", days=10))
+        for text in ("Check back 2027-01-15.", "Call on Jan 15.", "Kick-off is 15 January 2027", "Due 1/15/27"):
+            self.assertTrue(kept(text), text)
+            self.assertTrue(kept(text, at=datetime.datetime(2027, 1, 15, 23).timestamp()), text)
+            self.assertFalse(kept(text, at=datetime.datetime(2027, 1, 16, 0, 5).timestamp()), text)
+        # A month alone lasts until it ends, and one that was over when it was said doesn't come round again.
+        for text, there in (("Look again in January", True), ("Look again after the end of December", True), ("Revisit in the new year", True),
+                            ("Back in March 2027", True), ("They met on Oct 3", False), ("They met in November", False),
+                            ("They may call", False), ("Signed 2026-11-02", False)):
+            self.assertEqual(kept(text, days=40), there, text)
+        self.assertFalse(kept("The fair was Jun 20", days=190))
+
+    def test_too_many_notes_never_push_out_the_dated_ones(self):
+        old = [self.note(f"Call on {self.day(9 + i)}", 50 + i, title=f"Dated {i}") for i in range(3)]
+        links = [self.note("", 0, title=f"Link {i}", fields=[]) for i in range(20)]
+        new = [self.note("Nothing much", 1, title=f"New {i}") for i in range(20)]
+        titles = [n["title"] for n in bridge.connector_notes({"sources": links + new + old})]
+        self.assertEqual(len(titles), bridge.BRIEF_NOTES)
+        self.assertEqual(titles[-3:], ["Dated 0", "Dated 1", "Dated 2"])
+        self.assertTrue(all(t.startswith("New") for t in titles[:-3]))
+        # The day can be at the end of a long note.
+        shown, _ = bridge.brief_evidence([], [], notes=[self.note("They talked. " * 60 + f"Call on {self.day(9)}.")])
+        self.assertIn(self.day(9), shown[0]["said"])
+
+    def test_a_dated_follow_up_on_a_finished_project_is_raised_on_its_day(self):
+        self.rules(finished=["Closed Lost"], prepares=True)
+        self.row("Closed Lost", self.day(3))
+        store = bridge.load_projects()
+        store["projects"]["birch"]["sources"].append(self.note(f"Check back on {self.day(20)}", 5))
+        bridge.write_json(self.path, store)
+        self.write({"actions": [{"text": "Check back with Pam", "who": "you", "due": self.day(20), "evidence": ["n1"]},
+                                {"text": "Do what the row says", "who": "you", "evidence": ["r1"]}]})
+        project, area, store = self.project()
+        self.assertEqual([bridge.item_due(a, project, area) for a in project["brief"]["actions"]], [self.day(20), self.day(3)])
+        # Not put away while it's ahead.
+        self.assertIsNone(bridge.step_offer({"kind": "archive"}, project, store, []))
+        noon = lambda ahead: datetime.datetime.fromisoformat(self.day(ahead) + "T12:00").timestamp()
+        posts = []
+        ask = lambda ahead: bridge.prepare_actions("birch", project["brief"], [], post=lambda *a: posts.append(a[3]["input"]) or 200, now=noon(ahead))
+        self.assertEqual([ask(0), ask(3), ask(19), ask(20), ask(21)], [0, 1, 0, 1, 0])
+        self.assertIn("Check back with Pam", posts[1])
+        self.assertIn("nothing goes out or changes until I tap its card", posts[1])
+        # Gone quiet by then, it's still read again that day.
+        store = bridge.load_projects()
+        del store["projects"]["birch"]["brief"]["actions"][1]
+        bridge.write_json(self.path, store)
+        with mock.patch.object(bridge, "effective_state", return_value="quiet"), mock.patch.object(bridge, "subject_cards", return_value=[]), \
+                mock.patch.object(bridge, "project_entries", return_value=[{"at": 1.0, "profile": "sales-lead", "message": "1"}]):
+            self.assertEqual([[s for s, _ in bridge.pages_due(noon(d))] for d in (19, 20)], [[], ["birch"]])
 
 
 class RecordSystemTests(unittest.TestCase):
@@ -1032,6 +1572,68 @@ class AreaTests(SubjectTests):
         bridge.change_area({"name": "Acme sales", "about": "Selling Acme", "apps": ["notion", "gmail", "nope"],
                             "stages": ["Lead", "Demo", "Proposal"], "bots": ["family"], "quiet_days": 10})
 
+    def test_an_area_says_when_no_bot_reads_its_source_of_truth(self):
+        def unread():
+            return bridge.projects_view()["areas"][0]["unread"]
+        self.assertFalse(unread())  # nothing to read
+        bridge.change_area({"name": "Acme sales", "record": "Acme CRM"})
+        self.assertFalse(unread())  # its first bot does
+        bridge.change_area({"name": "Acme sales", "bots": []})
+        self.assertTrue(unread())
+        bridge.change_area({"name": "Acme sales", "record_bot": "family"})
+        self.assertFalse(unread())
+
+    def dated(self, *fields, state="active", days=40):
+        """Globex in Acme sales, with its row in Acme CRM as given and nothing new for `days`."""
+        bridge.change_area({"name": "Acme sales", "record": "Acme CRM"})
+        store = bridge.load_projects()
+        store["projects"]["globex"] = {"name": "Globex", "state": state, "area": "acme sales", "created": time.time() - days * 86400,
+                                       "sources": [{"url": "https://crm.example/1", "title": "Acme CRM", "primary": True, "at": 5.0,
+                                                    "fields": [{"label": k, "value": v} for k, v in fields]}]}
+        bridge.write_json(bridge.PROJECTS, store)
+        return bridge.projects_view()["projects"][0]
+
+    def test_a_projects_next_date_comes_from_its_row(self):
+        due = self.dated(("Status", "Demo Completed"), ("Last Contact", "2026-12-16"),
+                         ("Next Step", "[2026-12-16 Sales, checked] 2026-12-18 11:24 AM PT — Send the quote by 2026-12-30"),
+                         ("Next Touch", "2026-12-28"))["due"]
+        self.assertEqual(due, {"date": "2026-12-28", "text": "Send the quote by 2026-12-30", "checked": 5.0})
+        self.assertEqual(self.dated(("Stage", "Intro"), ("Next Step Due", "January 4, 2027"))["due"]["date"], "2027-01-04")
+        self.assertEqual(self.dated(("Follow-up Date", "2026-12-28T09:00:00Z"))["due"]["date"], "2026-12-28")
+        # Not a next date: none given, one that has gone by, one in a sentence, and a deal the owner says is over.
+        bridge.change_area({"name": "Acme sales", "finished": ["Closed Lost"]})
+        for fields in ([("Next Touch", "(empty)")], [("Last Contact", "2026-12-16"), ("Close Target", "2027-06-30")],
+                       [("Next Step", "Call on 2026-12-28")], [("Status", "Closed Lost"), ("Next Touch", "2026-12-28")]):
+            self.assertIsNone(self.dated(*fields)["due"], fields)
+        # With no source of truth nothing is read as a date.
+        self.dated(("Next Touch", "2026-12-28"))
+        bridge.change_area({"name": "Acme sales", "record": ""})
+        self.assertIsNone(bridge.projects_view()["projects"][0]["due"])
+
+    def test_a_next_date_keeps_a_project_out_of_quiet(self):
+        def day(ahead):
+            return (datetime.date.today() + datetime.timedelta(days=ahead)).isoformat()
+        self.assertEqual(self.dated(("Status", "Demo"))["state"], "quiet")
+        self.assertEqual(self.dated(("Next Touch", day(7)))["state"], "active")
+        self.assertEqual(self.dated(("Next Touch", day(-5)))["state"], "active")  # just slipped, so still in sight
+        self.assertEqual(self.dated(("Next Touch", day(-30)))["state"], "quiet")
+        self.assertEqual(self.dated(("Next Touch", day(7)), state="quiet")["state"], "quiet")  # the owner's own word stands
+        self.dated(("Next Touch", day(7)))
+        bridge.change_area({"name": "Acme sales", "quiet_by": "cards"})
+        self.assertEqual(bridge.projects_view()["projects"][0]["state"], "quiet")
+
+    def test_an_area_goes_by_dates_once_it_has_a_source_of_truth(self):
+        def rules():
+            area = bridge.projects_view()["areas"][0]
+            return area["quiet_by"], area["sort"], area["next_up"]
+        self.assertEqual(rules(), ("cards", "stage", True))
+        bridge.change_area({"name": "Acme sales", "record": "Acme CRM"})
+        self.assertEqual(rules(), ("record", "next", True))
+        bridge.change_area({"name": "Acme sales", "sort": "recent", "next_up": False, "quiet_by": "sideways"})
+        self.assertEqual(rules(), ("record", "recent", False))
+        bridge.change_area({"name": "Acme sales", "sort": "next", "record": ""})
+        self.assertEqual(rules()[1], "stage")
+
     def test_with_areas_a_subject_is_offered_not_made(self):
         self.subject_card("Globex", "Intro")
         self.subject_card("Globex", "Demo went well")
@@ -1074,6 +1676,186 @@ class AreaTests(SubjectTests):
         area = next(x for x in view["suggestions"] if x["kind"] == "area")
         bridge.answer_suggestion({"suggestion": area["id"], "answer": "accept"})
         self.assertIn("Fundraising", [a["name"] for a in bridge.projects_view()["areas"]])
+
+    def propose(self, by="chief", **raw):
+        store = bridge.load_projects()
+        bridge.take_proposal(store, raw, by)
+        bridge.write_json(bridge.PROJECTS, store)
+        return bridge.projects_view()["suggestions"]
+
+    def test_a_new_area_is_suggested_whole_and_made_as_shown(self):
+        [offer] = self.propose(kind="area", name="Travel", about="Family trips", project_is="one trip", stages=["Planning", "Booked", "Home"],
+                               finished=["Home"], raising="Only refunds.", apps=["gmail", "nope"], symbol="airplane", color="mauve",
+                               prepares=True, bots_add=True, bots=["family"])
+        self.assertEqual([(x["label"], x["value"]) for x in offer["design"]],
+                         [("What it's about", "Family trips"), ("A project here is", "one trip"), ("Stages", "Planning, Booked, Home"),
+                          ("Finished stages", "Home"), ("What's worth raising", "Only refunds."), ("Where it lives", "Gmail"),
+                          ("Symbol", "airplane")])  # a color the app doesn't have is left out
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        area = bridge.load_projects()["areas"]["travel"]
+        self.assertEqual((area["stages"], area["finished"], area["raising"], area["symbol"]), (["Planning", "Booked", "Home"], ["Home"], "Only refunds.", "airplane"))
+        # What bots may do is the owner's to say, and only the bot that suggested it joins.
+        self.assertEqual((area["prepares"], area["bots_add"], area["bots"]), (False, False, ["chief"]))
+
+    def test_a_project_suggested_beside_its_area_joins_it_whichever_is_added_first(self):
+        for first, second in (("area", "project"), ("project", "area")):
+            self.propose(kind="area", name=f"Home {first}", project_is="one job")
+            offers = {x["kind"]: x["id"] for x in self.propose(kind="project", name=f"Kitchen {first}", area=f"Home {first}", outcome="Built")}
+            with mock.patch.object(bridge, "build_project"):
+                for kind in (first, second):
+                    bridge.answer_suggestion({"suggestion": offers[kind], "answer": "accept", "design": True})
+            project = next(p for p in bridge.load_projects()["projects"].values() if p["name"] == f"Kitchen {first}")
+            self.assertEqual((project["area"], project["outcome"]), (f"home {first}", "Built"))
+
+    def test_an_area_is_given_only_connectors_a_bot_has(self):
+        with mock.patch.object(bridge, "all_connectors", return_value=[{"kind": "mcp:wispr-flow", "name": "Wispr Flow", "bots": ["chief"]}]):
+            [offer] = self.propose(kind="area", name="Travel", apps=["gmail", "mcp:wispr_flow", "mcp:nothing"])
+        self.assertEqual(offer["design"], [{"label": "Where it lives", "value": "Gmail, Wispr Flow"}])
+
+    def test_an_older_app_agrees_only_to_what_it_shows(self):
+        [offer] = self.propose(kind="area", name="Travel", about="Family trips", raising="Only refunds.")
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept"})
+        area = bridge.load_projects()["areas"]["travel"]
+        self.assertEqual((area["about"], area["raising"]), ("Family trips", ""))
+        [offer] = self.propose(kind="area", name="Travel", raising="Only refunds.")
+        with self.assertRaises(bridge.VoiceError):
+            bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept"})
+        self.assertEqual(len(bridge.projects_view()["suggestions"]), 1)  # still there to answer
+
+    def test_a_change_to_an_area_shows_what_it_says_now_and_keeps_the_rest(self):
+        self.assertEqual(self.propose(kind="area", name="acme sales", about="Selling Acme"), [])  # nothing new
+        self.propose(kind="area", name="acme sales", stages=["Lead", "Won"])
+        [offer] = self.propose(kind="area", name="acme sales", about="Selling Acme", stages=["Lead", "Demo", "Proposal", "Lost"], finished=[])
+        self.assertTrue(offer["changes"])
+        self.assertEqual(offer["design"], [{"label": "Stages", "value": "Lead, Demo, Proposal, Lost", "was": "Lead, Demo, Proposal"},
+                                           {"label": "Finished stages", "value": "None of them"}])
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        area = bridge.load_projects()["areas"]["acme sales"]
+        self.assertEqual((area["stages"][-1], area["finished"], area["quiet_days"], area["bots"]), ("Lost", [], 10, ["family"]))
+        [offer] = self.propose(kind="area", name="Acme sales", about="Everything")
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "decline"})
+        self.assertEqual(self.propose(kind="area", name="Acme sales", about="Everything"), [])  # no is remembered
+        self.assertEqual(len(self.propose(kind="area", name="Acme sales", about="Selling Acme abroad")), 1)
+
+    def test_a_bot_fills_a_projects_blanks_and_asks_before_changing_what_the_owner_set(self):
+        bridge.shape_project({"name": "Globex", "area": "Acme sales", "due": "2027-03-01"})
+        [offer] = self.propose(by="family", kind="project", name="globex", outcome="Signed", due="2027-04-01", dashboard="figures")
+        project = bridge.load_projects()["projects"]["globex"]
+        self.assertEqual((project["outcome"], project["dashboard"], project["due"]), ("Signed", "figures", {"date": "2027-03-01"}))
+        self.assertEqual(offer["design"], [{"label": "Due", "value": "2027-04-01", "was": "2027-03-01"}])
+        # What a bot set, a bot can correct.
+        self.assertEqual(len(self.propose(by="family", kind="project", name="Globex", outcome="Signed and paid", due="2027-04-01")), 1)
+        self.assertEqual(bridge.load_projects()["projects"]["globex"]["outcome"], "Signed and paid")
+        # Once the owner chooses, it's theirs.
+        bridge.shape_project({"name": "Globex", "dashboard": "checklist"})
+        self.propose(by="family", kind="project", name="Globex", dashboard="trend")
+        self.assertEqual(bridge.load_projects()["projects"]["globex"]["dashboard"], "checklist")
+        [offer] = bridge.projects_view()["suggestions"]
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        project = bridge.load_projects()["projects"]["globex"]
+        self.assertEqual((project["dashboard"], sorted(project["filled"])), ("trend", ["outcome"]))
+
+    def test_a_yes_counts_only_for_the_version_on_screen(self):
+        def yes(offer): bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        for kind, name, first, second in (("area", "Travel", {"raising": "Only refunds."}, {"raising": "Everything."}),
+                                          ("area", "Garden", {"about": "Plants"}, {"about": "Plants and tools"}),
+                                          ("project", "Lisbon trip", {"outcome": "Home again"}, {"outcome": "Moved there"})):
+            [old] = self.propose(kind=kind, name=name, **first)
+            self.assertEqual(self.propose(kind=kind, name=name, **first)[0]["id"], old["id"])  # sent again, the same card
+            [new] = self.propose(kind=kind, name=name, **second)
+            for stale in (old, {"id": old["id"].split(".")[0]}):
+                with self.assertRaisesRegex(bridge.VoiceError, "changed after it was shown"):
+                    yes(stale)
+            self.assertNotIn(bridge.subject_slug(name), bridge.load_projects()[kind + "s"])
+            with mock.patch.object(bridge, "build_project"):
+                yes(new)
+            self.assertEqual(bridge.load_projects()[kind + "s"][bridge.subject_slug(name)][next(iter(second))], next(iter(second.values())))
+        # The area changed under a change already on screen.
+        [old] = self.propose(kind="area", name="Travel", about="Trips")
+        bridge.change_area({"name": "Travel", "about": "Work trips"})
+        with self.assertRaises(bridge.VoiceError):
+            yes(old)
+        # No is no to all its versions.
+        old = next(x for x in self.propose(kind="area", name="Boats", about="Sailing") if x["name"] == "Boats")
+        self.assertIn("Boats", [x["name"] for x in self.propose(kind="area", name="Boats", about="Rowing")])
+        bridge.answer_suggestion({"suggestion": old["id"], "answer": "decline"})
+        self.assertNotIn("Boats", [x["name"] for x in self.propose(kind="area", name="Boats", about="Rafting")])
+
+    def test_only_an_areas_own_bots_change_it_without_a_yes(self):
+        bridge.change_area({"name": "Acme sales", "raising": "Only dated follow-ups.", "record_bot": "crm"})
+        bridge.shape_project({"name": "Globex", "area": "Acme sales"})
+        def ask(by, words):
+            store = bridge.load_projects()
+            bridge.set_raising(store, {"area": "Acme sales", "raising": words}, by)
+            bridge.write_json(bridge.PROJECTS, store)
+            return store["areas"]["acme sales"]["raising"]
+        self.assertEqual(ask("chief", "Everything."), "Only dated follow-ups.")
+        [offer] = self.propose(by="chief", kind="project", name="Globex")
+        self.assertEqual(offer["design"], [{"label": "What's worth raising", "value": "Everything.", "was": "Only dated follow-ups."}])
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        self.assertEqual(bridge.load_projects()["areas"]["acme sales"]["raising"], "Everything.")
+        self.assertEqual((ask("family", "Refunds."), ask("crm", "Renewals.")), ("Refunds.", "Renewals."))
+        [offer] = self.propose(by="chief", kind="project", name="Globex", outcome="Signed")
+        self.assertNotIn("outcome", bridge.load_projects()["projects"]["globex"])
+        self.assertEqual(offer["design"], [{"label": "Done looks like", "value": "Signed"}])
+        self.propose(by="family", kind="project", name="Globex", outcome="Signed")
+        self.assertEqual(bridge.load_projects()["projects"]["globex"]["outcome"], "Signed")
+
+    def test_with_no_area_any_bot_fills_a_project_unless_its_private(self):
+        for private in (False, True):
+            name = f"Plan {private}"
+            bridge.shape_project({"name": name, "private": private})
+            self.propose(by="chief", kind="project", name=name, outcome="Done")
+            self.assertEqual("outcome" in bridge.load_projects()["projects"][name.lower()], not private)
+        store = bridge.load_projects()
+        store["projects"]["plan true"]["by"] = "chief"  # it brought it
+        bridge.write_json(bridge.PROJECTS, store)
+        self.propose(by="chief", kind="project", name="Plan True", outcome="Done")
+        self.assertEqual(bridge.load_projects()["projects"]["plan true"]["outcome"], "Done")
+
+    def test_what_the_owner_took_off_stays_off_until_they_say(self):
+        bridge.shape_project({"name": "Globex", "area": "Acme sales", "due": "2027-03-01", "dashboard": "trend"})
+        bridge.shape_project({"name": "Globex", "due": "", "stage": ""})
+        self.assertEqual(bridge.load_projects()["projects"]["globex"]["cleared"], ["due"])  # it never had a stage
+        bridge.shape_project({"name": "Globex", "state": "focus"})
+        [offer] = self.propose(by="family", kind="project", name="Globex", due="2027-04-01", stage="Demo")
+        project = bridge.load_projects()["projects"]["globex"]
+        self.assertEqual((project.get("due"), project["stage"]), (None, "Demo"))
+        self.assertEqual(offer["design"], [{"label": "Due", "value": "2027-04-01"}])
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        project = bridge.load_projects()["projects"]["globex"]
+        self.assertEqual((project["due"], project["cleared"]), ({"date": "2027-04-01"}, []))
+        bridge.shape_project({"name": "Globex", "due": ""})
+        bridge.shape_project({"name": "Globex", "due": "2027-05-01"})
+        self.assertEqual(bridge.load_projects()["projects"]["globex"]["cleared"], [])
+
+    def test_a_renamed_stage_still_means_its_over(self):
+        for was, now, finished, new in ((["Lead", "Lost"], ["Lead", "Closed Lost"], ["Lost"], ["Closed Lost"]),
+                                        (["Lead", "Won", "Lost"], ["New", "Lead", "Closed won", "Closed lost"], ["Won", "Lost"], ["Closed won", "Closed lost"]),
+                                        (["Lead", "Lost"], ["Lead", "Dead"], ["Lost"], ["Dead"]),
+                                        (["Lead", "Lost"], ["Lead", "Demo", "Dead"], ["Lost"], []),  # can't tell which
+                                        (["Lead", "Lost"], ["Lost", "Lead"], ["Lost"], []), (["Lead", "Lost"], ["Prospect", "Lost"], ["Lost"], [])):
+            self.assertEqual(bridge.renamed_stages(was, now, finished), new, now)
+        bridge.change_area({"name": "Acme sales", "stages": ["Lead", "Lost"], "finished": ["Lost"]})
+        [offer] = self.propose(kind="area", name="Acme sales", stages=["Lead", "Closed Lost"])
+        self.assertEqual(offer["design"][1], {"label": "Finished stages", "value": "Lost, Closed Lost", "was": "Lost"})
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True})
+        area = bridge.load_projects()["areas"]["acme sales"]
+        for stage in ("Lost", "Closed Lost"):
+            self.assertTrue(bridge.project_finished({"stage": stage}, area))
+        self.assertEqual([x["label"] for x in self.propose(kind="area", name="Acme sales", stages=["Lead", "Gone"], finished=["Gone"])[0]["design"]],
+                         ["Stages", "Finished stages"])
+
+    def test_a_new_project_comes_set_up_and_never_with_a_stage_its_record_keeps(self):
+        with mock.patch.object(bridge, "build_project"):
+            [offer] = self.propose(kind="project", name="Globex", area="Acme sales", outcome="Signed", stage="Demo", due="someday")
+            bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "design": True, "rename": "Globex deal"})
+        project = next(p for p in bridge.load_projects()["projects"].values() if p["name"] == "Globex deal" and not p.get("merged"))
+        self.assertEqual((project["outcome"], project["stage"], project.get("due")), ("Signed", "Demo", None))
+        bridge.change_area({"name": "Acme sales", "record": "Acme CRM", "bots_add": True})
+        self.assertEqual(self.propose(kind="project", name="Birch", area="Acme sales", outcome="Signed", stage="Demo"), [])
+        birch = bridge.load_projects()["projects"]["birch"]
+        self.assertEqual((birch["outcome"], birch.get("stage"), birch["filled"]), ("Signed", None, {"outcome": "chief"}))
 
     def test_a_card_in_no_project_is_its_areas_pulse_and_can_become_one(self):
         self.subject_card("", "CI spend $280 of $300")
@@ -1140,6 +1922,1047 @@ class ConnectionTests(ProjectTests):
             bridge.subject_view("Birch deal")
         self.assertTrue(opened)
         self.assertTrue(all(c.was_closed for c in opened))
+
+
+class FinderTests(SubjectTests):
+    """Projects found in the chats the owner chooses: suggested once, never a copy of one they have."""
+
+    def setUp(self):
+        super().setUp()
+        self.db.execute("create table sessions (id text, title text, source text)")
+        self.db.executemany("insert into sessions values (?,?,?)", [
+            ("s1", "Bot Chat", "desktop"), ("s2", "Knee notes", "telegram"), ("s3", "Digest", "cron"), ("s4", None, "oneshot")])
+        bridge.change_area({"name": "Acme sales"})
+        bridge.change_area({"name": "Home"})
+        bridge.change_finder({"on": True, "bots": ["family", "nobody"]})
+
+    def found(self, name, **more):
+        return {"name": name, "outcome": f"Finish {name}", "area": "Home", "confidence": 0.9, "cards": [],
+                "evidence": [{"bot": "family", "date": "2026-12-10", "text": f"{name} came up"},
+                             {"bot": "family", "date": "2026-12-14", "text": f"{name} again"}], **more}
+
+    def look(self, now=None, **answer):
+        self.asked = []
+        self.add("user", "Morning")
+
+        def ask(model, messages):
+            self.asked.append(messages[1]["content"])
+            return "Here you go: " + json.dumps(answer)
+        with mock.patch.object(bridge, "projects_model", return_value="model"):
+            return bridge.find_projects(pressed=True, now=now, ask=ask)
+
+    def offered(self):
+        return {x["name"]: x for x in bridge.projects_view()["suggestions"]}
+
+    def test_reads_nothing_until_the_owner_chooses(self):
+        bridge.FINDER.unlink()
+        self.assertIsNone(bridge.finder_view()["on"])
+        self.assertFalse(bridge.start_finder(pressed=True, look=lambda **k: self.fail("looked"), wait=True))
+        for fields in ({"on": True}, {"on": True, "bots": ["nobody"]}):
+            with self.assertRaisesRegex(bridge.VoiceError, "at least one"):
+                bridge.change_finder(fields)
+        self.assertIsNone(bridge.finder_view()["on"])
+        with mock.patch.object(bridge, "tidings_state", return_value={"allowed": ["family", "gone"], "cards": []}):
+            self.assertEqual(bridge.finder_view()["bots"], ["family"])  # offered to agree to, not read
+            self.assertFalse(bridge.start_finder(pressed=True, look=lambda **k: self.fail("looked"), wait=True))
+
+    def test_only_what_the_owner_and_a_chosen_bot_said_is_read(self):
+        self.add("user", "Shoulder feels better")
+        self.add("assistant", "Good, keep the bands")
+        self.add("user", "[Cronjob] digest")
+        self.add("user", "Knee is stiff", session="s2")
+        self.add("assistant", "Routine words", session="s3")
+        self.add("user", "Helper words", session="s4")
+        text, _ = bridge.finder_material(["family"], time.time())
+        self.assertIn("Owner: Shoulder feels better", text)
+        self.assertIn("Bot: Good, keep the bands", text)
+        self.assertIn("(Knee notes) Owner: Knee is stiff", text)
+        for word in ("Cronjob", "Routine words", "Helper words"):
+            self.assertNotIn(word, text)
+        self.assertEqual(bridge.finder_material([], time.time())[0], "")
+
+    def test_a_find_is_offered_with_where_it_was_said_and_starts_its_page(self):
+        self.subject_card("", "Stretch plan")
+        self.subject_card("Rehab checks", "Pain today")
+        self.look(new=[self.found("Shoulder rehab", cards=["c1", "c2", "c99"], due="2027-01-05")])
+        self.assertIn("[c1]", self.asked[0])
+        offer = self.offered()["Shoulder rehab"]
+        self.assertEqual((offer["why"], offer["area"], offer["due"], offer["bots"]),
+                         ("Finish Shoulder rehab", "home", "2027-01-05", ["family"]))
+        self.assertTrue(offer["found"][0].endswith(": Shoulder rehab again"))
+        self.assertEqual(bridge.projects_view()["projects"], [])
+        bridge.answer_suggestion({"suggestion": offer["id"], "answer": "accept", "area": "home"})
+        page = bridge.subject_view("Shoulder rehab")
+        self.assertEqual(sorted(i["title"] for i in page["items"]), ["Pain today", "Stretch plan"])
+        self.assertEqual((page["outcome"], page["talk"][0]["text"]), ("Finish Shoulder rehab", "Shoulder rehab again"))
+
+    def test_answering_a_find_never_builds_the_page_itself(self):
+        # Each build takes seconds on a busy Mac, and one Add used to make three.
+        self.look(new=[self.found("Shoulder rehab"), self.found("Tax return")])
+        offers = self.offered()
+        with mock.patch.object(bridge, "projects_view", side_effect=AssertionError("built the page")):
+            bridge.answer_suggestion({"suggestion": offers["Shoulder rehab"]["id"], "answer": "accept", "area": "home"})
+            bridge.answer_suggestion({"suggestion": offers["Tax return"]["id"], "answer": "decline"})
+        view = bridge.projects_view()
+        self.assertEqual([p["name"] for p in view["projects"]], ["Shoulder rehab"])
+        self.assertEqual(view["suggestions"], [])
+        with self.assertRaisesRegex(bridge.VoiceError, "already been answered"):
+            bridge.answer_suggestion({"suggestion": offers["Tax return"]["id"], "answer": "accept"})
+
+    def test_a_rename_keeps_what_was_found(self):
+        self.look(new=[self.found("Shoulder rehab")])
+        bridge.answer_suggestion({"suggestion": self.offered()["Shoulder rehab"]["id"], "answer": "accept", "rename": "Left shoulder"})
+        self.assertEqual(len(bridge.subject_view("Left shoulder")["talk"]), 2)
+
+    def test_a_project_kept_in_any_area_is_never_offered_again(self):
+        bridge.change_project({"name": "Birch deal", "area": "Acme sales"})
+        bridge.change_project({"name": "Old roof", "area": "Home", "state": "archived"})
+        bridge.change_project({"name": "Grant application", "area": "Acme sales"})
+        self.look(new=[self.found("The Birch project"), self.found("Old roof"),
+                       self.found("Spring funding", closest="Grant application", same_as_closest=True)])
+        self.assertEqual(self.offered(), {})
+        self.assertEqual(len(bridge.subject_view("Birch deal")["talk"]), 2)
+        self.assertEqual(len(bridge.subject_view("Grant application")["talk"]), 2)
+
+    def test_one_offered_or_turned_down_is_not_offered_again(self):
+        self.look(new=[self.found("Shoulder rehab")])
+        self.look(new=[self.found("Shoulder rehab project", area="Acme sales")])
+        self.assertEqual(list(self.offered()), ["Shoulder rehab"])
+        self.assertIn('"already_suggested": ["Shoulder rehab"]', self.asked[0])
+        bridge.answer_suggestion({"suggestion": self.offered()["Shoulder rehab"]["id"], "answer": "decline"})
+        self.look(new=[self.found("The shoulder rehab", area=None)])
+        self.assertEqual(self.offered(), {})
+        self.assertIn('"said_no_to": ["Shoulder rehab"]', self.asked[0])
+
+    def test_a_bots_own_proposal_is_not_a_second_copy_either(self):
+        bridge.change_project({"name": "Birch deal", "area": "Acme sales"})
+        store = bridge.load_projects()
+        bridge.take_proposal(store, {"kind": "project", "name": "Birch", "area": "Home"}, "family")
+        bridge.take_proposal(store, {"kind": "project", "name": "Tokyo trip", "area": "Home"}, "family")
+        bridge.take_proposal(store, {"kind": "project", "name": "Tokyo trip", "area": "Acme sales"}, "family")
+        self.assertEqual([(x["name"], x["area"]) for x in store["suggestions"]], [("Tokyo trip", "home")])
+
+    def test_a_guess_without_two_real_places_is_dropped(self):
+        once = self.found("Thin")
+        once["evidence"] = once["evidence"][:1]
+        made_up = self.found("Made up")
+        made_up["evidence"] = [{"bot": "sales", "date": "2026-12-10", "text": t} for t in ("a", "b")]
+        self.look(new=[once, made_up, self.found("Unsure", confidence=0.3), self.found("Odd", confidence="high"), "junk", {"name": 4}],
+                  matches="junk", duplicates=[{"drop": "x"}])
+        self.assertEqual(self.offered(), {})
+
+    def test_a_subject_in_a_found_project_is_not_offered_beside_it(self):
+        for title in ("One", "Two", "Three"):
+            self.subject_card("Rehab checks", title)
+        self.assertEqual(list(self.offered()), ["Rehab checks"])
+        self.look(new=[self.found("Shoulder recovery", cards=["c1", "c2", "c3"])])
+        self.assertEqual(list(self.offered()), ["Shoulder recovery"])
+
+    def test_a_match_brings_its_loose_cards_and_leaves_sorted_ones(self):
+        bridge.change_project({"name": "Birch deal", "area": "Acme sales"})
+        self.subject_card("", "Loose")
+        self.subject_card("", "Sorted")
+        cards = bridge.load_card_projects()
+        cards["assigned"]["family:" + str(self.db.execute("select max(id) from messages").fetchone()[0])] = "Cedar deal"
+        bridge.write_json(bridge.CARD_PROJECTS, cards)
+        self.look(matches=[self.found("x", project="Birch deal", cards=["c1", "c2"])])
+        self.assertEqual([i["title"] for i in bridge.subject_view("Birch deal")["items"]], ["Loose"])
+
+    def test_two_copies_are_offered_as_one_merge(self):
+        bridge.change_project({"name": "Fund application", "area": "Acme sales"})
+        bridge.change_project({"name": "Growth grant", "area": "Home"})
+        same = {"drop": "Fund application", "keep": "Growth grant", "why": "Same form"}
+        self.look(duplicates=[same])
+        self.look(duplicates=[{"drop": "Growth grant", "keep": "Fund application", "why": "Same form"}, {"drop": "Growth grant", "keep": "Nothing"}])
+        view = bridge.projects_view()["suggestions"]
+        self.assertEqual([(x["kind"], x["name"], x["into"]) for x in view], [("merge", "Fund application", "Growth grant")])
+        bridge.answer_suggestion({"suggestion": view[0]["id"], "answer": "decline"})
+        self.look(duplicates=[same, {"drop": "Growth grant", "keep": "Fund application"}])
+        self.assertEqual(bridge.projects_view()["suggestions"], [])
+
+    def test_looks_once_a_day_and_waits_after_a_failure(self):
+        noon = datetime.datetime(2026, 12, 21, 12).timestamp()
+        state = {"ran": None, "tried": None}
+        self.assertTrue(bridge.finder_due(state, noon))
+        self.assertFalse(bridge.finder_due(state, noon - 6 * 3600))
+        self.assertFalse(bridge.finder_due({"ran": noon - 3600, "tried": noon - 3600}, noon))
+        self.assertTrue(bridge.finder_due({"ran": noon - 86400, "tried": noon - 86400}, noon))
+        self.assertFalse(bridge.finder_due({"ran": None, "tried": noon - 3600}, noon))
+
+        def fails(**k):
+            raise bridge.VoiceError("No answer")
+        self.assertTrue(bridge.start_finder(pressed=True, look=fails, wait=True))
+        view = bridge.finder_view()
+        self.assertEqual((view["problem"], view["ran"], view["running"]), ("No answer", None, False))
+        self.assertTrue(bridge.start_finder(pressed=True, look=lambda **k: None, wait=True))
+        self.assertIsNone(bridge.finder_view()["problem"])
+
+    def test_the_same_material_is_not_asked_about_twice_by_itself(self):
+        self.add("user", "Shoulder feels better")
+        self.db.commit()
+        self.look()
+        with mock.patch.object(bridge, "projects_model", side_effect=AssertionError("asked")):
+            self.assertEqual(bridge.find_projects()["new"], 0)
+
+    def test_an_answer_that_cannot_be_read_changes_nothing(self):
+        self.add("user", "Hello")
+        self.db.commit()
+        with mock.patch.object(bridge, "projects_model", return_value="model"), self.assertRaisesRegex(bridge.VoiceError, "couldn't be read"):
+            bridge.find_projects(pressed=True, ask=lambda *a: "Sorry")
+        self.assertIsNone(bridge.finder_state()["read"])
+
+
+class BuildTests(FinderTests):
+    """A project made from a few words or a brief: never a copy, and its page filled from what can be found."""
+
+    def setUp(self):
+        super().setUp()
+        bridge.updates.clear()
+        self.addCleanup(bridge.updates.clear)
+        for name, value in (("projects_model", "model"), ("calendar_accounts", []), ("profile_api", 200)):
+            patch = mock.patch.object(bridge, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.asked, self.looked, self.wrote, self.built = [], [], [], []
+
+    def answer(self, **found):
+        def ask(_model, messages):
+            self.asked.append(messages)
+            return json.dumps(found)
+        return ask
+
+    def make(self, text, ask=None, **fields):
+        return bridge.new_project({"text": text, **fields}, ask=ask or self.answer(), build=self.built.append)
+
+    def bot(self, *attach, ok=True):
+        def run(command, **_kwargs):
+            self.looked.append((command[2], pathlib.Path(command[command.index("--query-file") + 1]).read_text()))
+            store = bridge.load_projects()
+            for request in attach:
+                bridge.apply_source(store, request, command[2])
+            bridge.write_json(bridge.PROJECTS, store)
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"type": "result", "text": "{}", "exit_code": 0 if ok else 1}))
+        return run
+
+    def brief(self, **answer):
+        def front(_model, messages, *_args, **_kwargs):
+            self.wrote.append((messages[0]["content"], json.loads(messages[1]["content"])))
+            return {"choices": [{"message": {"content": json.dumps({"line": "Under way.", **answer})}}]}
+        return mock.patch.object(bridge, "front_request", side_effect=front)
+
+    def kept(self, name):
+        store = bridge.load_projects()
+        return store["projects"].get(bridge.project_slug(bridge.subject_slug(name), store))
+
+    def test_a_brief_becomes_a_project_with_what_it_says(self):
+        text = "Sort out our 2026 taxes. Two forms missing, accountant needs them by April 1."
+        made = self.make(text, self.answer(name="Taxes 2026", outcome="The 2026 return is filed.", area="Home", due="2027-04-01"))
+        self.assertEqual((made, self.built), ({"made": "Taxes 2026"}, ["Taxes 2026"]))
+        project = self.kept("Taxes 2026")
+        self.assertEqual((project["outcome"], project["area"], project["about"]), ("The 2026 return is filed.", "home", text))
+        page = bridge.subject_view("Taxes 2026")
+        self.assertEqual((page["due"]["date"], page["own_due"]), ("2027-04-01", True))
+        bridge.change_project({"name": "Taxes 2026", "due": ""})
+        self.assertIsNone(bridge.subject_view("Taxes 2026")["due"])
+
+    def test_two_words_are_enough_even_with_no_model(self):
+        def fail(*_args):
+            raise OSError
+        self.assertEqual(self.make("Garden shed", fail), {"made": "Garden shed"})
+        self.assertNotIn("about", self.kept("Garden shed"))
+        with self.assertRaisesRegex(bridge.VoiceError, "couple of words"):
+            self.make(" ! ")
+
+    def test_one_they_have_is_offered_first_in_any_area_or_state(self):
+        bridge.change_project({"name": "Birch deal", "area": "Acme sales", "state": "archived"})
+        # The same name needs no model to see it.
+        self.assertEqual(self.make("the birch project", lambda *_a: self.fail("asked")),
+                         {"match": {"name": "Birch deal", "state": "archived", "area": "Acme sales"}})
+        same = self.answer(name="Selling to Pam", same_as="Birch deal")
+        self.assertEqual(self.make("That thing with Pam about the annual plan", same)["match"]["name"], "Birch deal")
+        self.assertEqual(self.built, [])
+        self.assertEqual(self.make("That thing with Pam about the annual plan", same, anyway=True), {"made": "Selling to Pam"})
+        self.assertEqual(self.make("Birch deal", self.answer(name="Birch deal"), anyway=True), {"made": "Birch deal 2"})
+        # A project it names that isn't there is no match.
+        self.assertIn("made", self.make("Roof repair", self.answer(name="Roof repair", same_as="Nothing")))
+
+    def test_one_already_suggested_is_taken_with_what_was_found(self):
+        self.look(new=[self.found("Shoulder rehab")])
+        ask = self.answer(name="Fix shoulder", same_as="Shoulder rehab")
+        self.assertEqual(self.make("get my shoulder right so I can lift", ask), {"made": "Shoulder rehab"})
+        self.assertNotIn("Shoulder rehab", self.offered())
+        self.assertTrue(self.kept("Shoulder rehab")["talk"])
+
+    def test_its_page_is_filled_from_chats_a_bot_and_what_was_written(self):
+        self.make("Fix my shoulder. Back to lifting by spring.", self.answer(name="Shoulder rehab"))
+        self.add("user", "Shoulder is at 2 of 10 today")
+        self.subject_card("", "Stretch plan")
+        chats = self.answer(evidence=[{"bot": "family", "date": "2026-12-10", "text": "Pain is 2 of 10"}], cards=["c1"],
+                            outcome="Full training again.", due="2027-03-01")
+        note = {"project": "Shoulder rehab", "url": "https://calendar.google.com/e1", "title": "Physio, Jan 4",
+                "fields": [{"label": "Said", "value": "Next visit Jan 4."}]}
+        with self.brief(information=[{"text": "Pain is 2 of 10.", "evidence": ["t1"]}, {"text": "Aim is lifting by spring.", "evidence": ["o1"]}],
+                        questions=["Which physio plan are you on?", "x" * 200, 7]):
+            self.assertTrue(BUILD_PROJECT("Shoulder rehab", run=self.bot(note), wait=True, ask=chats))
+        self.assertEqual(self.looked[0][0], "family")
+        self.assertIn("Read only", self.looked[0][1])
+        self.assertIn("Back to lifting by spring.", self.looked[0][1])
+        instructions, sent = self.wrote[0]
+        self.assertIn('add "questions"', instructions)
+        self.assertEqual({e["id"][0] for e in sent["evidence"]}, {"o", "t", "c", "n"})
+        page = bridge.subject_view("Shoulder rehab")
+        self.assertEqual([i["title"] for i in page["items"]], ["Stretch plan"])
+        self.assertEqual((page["outcome"], page["due"]["date"]), ("Full training again.", "2027-03-01"))
+        self.assertEqual([i["evidence"][0]["kind"] for i in page["brief"]["information"]], ["talk", "you"])
+        self.assertEqual(page["brief"]["questions"], ["Which physio plan are you on?"])
+        self.assertIsNone(page["update"]["problem"])
+
+    def test_chats_are_read_only_when_the_owner_chose_them(self):
+        bridge.change_finder({"on": False})
+        self.make("Shoulder rehab")
+        with self.brief():
+            BUILD_PROJECT("Shoulder rehab", run=lambda *_a, **_k: self.fail("looked"), wait=True, ask=lambda *_a: self.fail("read"))
+        self.assertEqual(self.wrote, [])  # nothing known: nothing made up
+        self.assertIsNone(bridge.update_view("shoulder rehab")["problem"])
+
+    def test_what_fails_is_said_and_the_rest_still_happens(self):
+        self.make("Fix my shoulder. Back to lifting by spring.", self.answer(name="Shoulder rehab"))
+        self.add("user", "Shoulder is fine")
+        with self.brief():
+            BUILD_PROJECT("Shoulder rehab", run=self.bot(ok=False), wait=True, ask=lambda *_a: "nonsense")
+        problem = bridge.update_view("shoulder rehab")["problem"]
+        self.assertIn("chats couldn't be read", problem)
+        self.assertIn("couldn't look through", problem)
+        self.assertEqual(bridge.subject_view("Shoulder rehab")["brief"]["line"], "Under way.")
+
+    def test_an_answer_reaches_the_next_brief_and_isnt_asked_again(self):
+        self.make("Plan the spring trip somewhere warm", self.answer(name="Spring trip"))
+        asks = ["What's the budget?", "Who's coming?"]
+        with self.brief(questions=asks):
+            BUILD_PROJECT("Spring trip", run=self.bot(), wait=True, ask=self.answer())
+            bridge.answer_question({"name": "Spring trip", "question": asks[0], "text": "About 3,000"})
+            bridge.wrong_item({"name": "Spring trip", "wrong": asks[1], "how": "skip"})
+            self.assertEqual(self.kept("Spring trip")["brief"]["questions"], [])
+            self.assertNotEqual(self.kept("Spring trip")["brief"]["key"], bridge.brief_key([], self.kept("Spring trip")))
+            bridge.write_brief("spring trip", [])
+        sent = self.wrote[-1][1]
+        self.assertIn("About 3,000", [e.get("the owner answered") for e in sent["evidence"]])
+        self.assertEqual(sent["the owner said"][0]["they said"], "this doesn't matter")
+        self.assertEqual(self.kept("Spring trip")["brief"]["questions"], [])
+
+    def test_a_taken_suggestion_is_built_and_an_older_one_on_its_first_update(self):
+        self.look(new=[self.found("Shoulder rehab", due="2027-01-05")])
+        with mock.patch.object(bridge, "update_project", return_value=True) as update, \
+                mock.patch.object(bridge, "build_project", BUILD_PROJECT):
+            bridge.answer_suggestion({"suggestion": self.offered()["Shoulder rehab"]["id"], "answer": "accept"})
+            update.assert_called_once_with("Shoulder rehab", build=True)
+            self.assertEqual(self.kept("Shoulder rehab")["due"], {"date": "2027-01-05"})
+            bridge.change_project({"name": "Old thing"})
+            bridge.refresh_project("Old thing")
+            bridge.refresh_project("Old thing")
+        self.assertEqual([c.kwargs for c in update.call_args_list[1:]], [{"build": True}, {}])
+
+
+class DecisionTests(BuildTests):
+    """What a project's page puts to the owner: choices its evidence holds, and drafts that go out once, as seen."""
+    ME, DANA = "me@own.io", "dana@acme.io"
+
+    def setUp(self):
+        super().setUp()
+        self.ran, self.events, self.sent = [], [], []
+        self.newest = {"id": "a1", "from": "Dana <dana@acme.io>", "to": "me@own.io, lee@acme.io", "sent": False,
+                       "at": time.time() - 3600, "says": "Can you do 60 days?"}
+        for name, value in (("MAIL_SENT", "sent.json"), ("INVITES_SENT", "invites.json")):
+            patch = mock.patch.object(bridge, name, bridge.PROJECTS.parent / value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for name, how in (("calendar_accounts", {"return_value": [self.ME]}), ("run_gog", {"side_effect": self.gog}),
+                          ("owner_name", {"return_value": "Kim Park"}), ("integration_on", {"return_value": True}),
+                          ("mail_accounts", {"return_value": [{"email": self.ME, "account": self.ME}]})):
+            patch = mock.patch.object(bridge, name, **how)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def gog(self, args, stdin=None, timeout=None):
+        self.ran.append(args)
+        n, out = self.newest, {}
+        if "events" in args:
+            out = {"events": self.events}
+        elif args[:3] == ["gmail", "thread", "get"]:
+            out = {"thread": {"messages": [{"id": n["id"], "internalDate": int(n["at"] * 1000), "snippet": n["says"],
+                                            "labelIds": ["SENT"] if n["sent"] else [], "payload": {"headers": [
+                                                {"name": k, "value": n[k.lower()]} for k in ("From", "To")]}}]}}
+        elif args[:2] == ["gmail", "get"]:
+            out = {"body": "Can you do 60 days?\n\nDana"}
+        elif args[:2] in (["gmail", "send"], ["calendar", "create"]):
+            self.sent.append((args, stdin))
+            out = {"id": "x9"}
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(out), stderr="")
+
+    def mail(self):
+        return [{"id": "t1", "account": self.ME, "subject": "Terms", "from": "Dana", "at": self.newest["at"],
+                 "sent": False, "count": 1}]
+
+    def write(self, name, drafts=(), mail=True, **answer):
+        """Writes the brief, then the drafts, each with its own made-up answer."""
+        self.wrote = []
+
+        def front(_model, messages, *_args, **_kwargs):
+            self.wrote.append((messages[0]["content"], json.loads(messages[1]["content"])))
+            said = {"line": "Under way.", **answer} if len(self.wrote) == 1 else {"drafts": list(drafts)}
+            return {"choices": [{"message": {"content": json.dumps(said)}}]}
+        with mock.patch.object(bridge, "front_request", side_effect=front), \
+                mock.patch.object(bridge, "project_people", return_value=([self.DANA], {self.ME})), \
+                mock.patch.object(bridge, "project_mail", return_value=self.mail() if mail else []):
+            bridge.write_brief(bridge.subject_slug(name), [])
+        with mock.patch.object(bridge, "start_brief", return_value=False):
+            return bridge.subject_view(name)
+
+    def project(self, about="Acme want 40 seats, and 45 or 60 day terms.", name="Acme seats"):
+        self.make(about, self.answer(name=name))
+        return name
+
+    REPLY = {"text": "Answer Dana on terms", "who": "you", "evidence": ["m1"]}
+    LETTER = {"item": 1, "kind": "mail", "thread": "m1", "body": "Hi Dana,\n\n60 days works.\n\nKim"}
+
+    def send(self, name, draft, **more):
+        bridge.answer_draft({"name": name, "draft": {"id": draft["id"], "do": "send", **more}})
+
+    def test_a_choice_needs_evidence_and_answers_that_are_in_it(self):
+        name = self.project()
+        ask = {"question": "Which terms do you want to offer?", "options": ["45 days", "60 days", "90 days"],
+               "suggest": "60 days", "why": "They asked for 60 days.", "evidence": ["o1", "m1"]}
+        page = self.write(name, decisions=[
+            ask, ask, {**ask, "question": "And no evidence?", "evidence": []}, {**ask, "question": "One left?", "options": ["45 days", "777 days"]},
+            {**ask, "question": "Is it 99 seats?"}, {**ask, "question": "Which one first?", "why": "They said 30."}, "no", {"question": 4}])
+        self.assertEqual([(d["question"], d["options"], d.get("suggest")) for d in page["brief"]["decisions"]],
+                         [("Which terms do you want to offer?", ["45 days", "60 days"], "60 days"),
+                          ("Which one first?", ["45 days", "60 days"], None)])
+        self.assertEqual(page["brief"]["decisions"][0]["evidence"][0]["kind"], "you")
+        bridge.answer_question({"name": name, "question": ask["question"], "text": "60 days"})
+        self.assertEqual([d["question"] for d in self.kept(name)["brief"]["decisions"]], ["Which one first?"])
+        self.assertEqual(bridge.own_evidence(self.kept(name))[0][1]["and turned down"], ["45 days"])
+        bridge.wrong_item({"name": name, "wrong": "Which one first?", "how": "skip"})
+        self.assertEqual(self.kept(name)["brief"]["decisions"], [])
+        self.assertEqual(self.write(name, decisions=[ask])["brief"]["decisions"], [])
+
+    def test_a_reply_goes_to_who_wrote_and_only_once(self):
+        name = self.project()
+        page = self.write(name, [{**self.LETTER, "to": "evil@else.io"}], actions=[self.REPLY])
+        [draft] = page["drafts"]
+        self.assertEqual((draft["to"], draft["cc"], draft["subject"], draft["from"], draft["reply_to_message_id"], draft["for"]),
+                         (self.DANA, "", "Re: Terms", self.ME, "a1", "Answer Dana on terms"))
+        self.assertEqual(next(p["ready"] for p in bridge.projects_view()["projects"] if p["name"] == name), 1)
+        self.send(name, draft, dry_run=True)
+        self.assertEqual(len(self.kept(name)["drafts"]), 1)
+        self.sent.clear()
+        with self.assertRaisesRegex(bridge.VoiceError, "brackets"):
+            self.send(name, draft, body="See you [when it suits you, and whichever day your\nfinance team can make it]")
+        self.assertEqual(self.sent, [])
+        self.send(name, draft, body="Hi Dana, yes. Kim")
+        [(args, body)] = self.sent
+        self.assertIn(f"--to={self.DANA}", args)
+        self.assertEqual(body, "Hi Dana, yes. Kim")
+        with self.assertRaisesRegex(bridge.VoiceError, "another look"):
+            self.send(name, draft)
+        kept = self.kept(name)
+        self.assertEqual((len(self.sent), kept["drafts"], kept["brief"]["actions"], kept["said"][-1]["how"], kept["sent"][-1]["to"]),
+                         (1, [], [], "done", self.DANA))
+        # The next brief still thinks it's open: the same message isn't answered twice.
+        self.assertEqual(self.write(name, [self.LETTER], actions=[{**self.REPLY, "text": "Reply to Dana"}])["drafts"], [])
+
+    def test_a_failed_send_leaves_the_draft_there(self):
+        name = self.project()
+        [draft] = self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]
+        with mock.patch.object(bridge, "send_mail", side_effect=ValueError("Gmail didn't send that. Nothing went out")), \
+                self.assertRaisesRegex(bridge.VoiceError, "Nothing went out"):
+            self.send(name, draft)
+        self.assertEqual(len(self.kept(name)["drafts"]), 1)
+
+    def test_what_a_draft_cant_be(self):
+        name = self.project()
+        for bad in ({"body": "It's $900."}, {"body": ""}, {"thread": "m7"}, {"thread": ["m1"]}, {"item": 2}, {"item": True}, {"item": None},
+                    {"thread": None, "to": "evil@else.io", "subject": "Hello"}, {"thread": None, "to": self.DANA}, {"kind": "text"}):
+            bridge.keep_drafts(bridge.subject_slug(name), [], None)
+            self.assertEqual(self.write(name, [{**self.LETTER, **bad}, 7], actions=[self.REPLY])["drafts"], [], bad)
+        [draft] = self.write(name, [{**self.LETTER, "thread": None, "to": "Dana@Acme.io", "subject": "Terms"}], actions=[self.REPLY])["drafts"] \
+            if not bridge.keep_drafts(bridge.subject_slug(name), [], None) else []
+        self.assertEqual((draft["to"], draft.get("reply_to_message_id")), (self.DANA, None))
+
+    def test_a_follow_up_goes_to_who_the_owner_last_wrote_to(self):
+        name = self.project()
+        self.newest |= {"from": "Kim <me@own.io>", "to": "lee@acme.io", "sent": True}
+        self.assertEqual(self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"][0]["to"], "lee@acme.io")
+
+    def test_a_draft_stays_until_something_under_it_moves(self):
+        name = self.project()
+        [first] = self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]
+        [again] = self.write(name, [self.LETTER], actions=[{**self.REPLY, "text": "Reply to Dana about terms"}])["drafts"]
+        self.assertEqual((again["id"], again["for"], len(self.wrote)), (first["id"], "Reply to Dana about terms", 1))
+        # The owner decided something, so it's written again with that.
+        bridge.answer_question({"name": name, "question": "Which terms?", "text": "45 days"})
+        self.assertNotIn("drafts", self.kept(name))
+        late = {"answers": "before", "items": []}
+        bridge.keep_drafts(bridge.subject_slug(name), [first], late)
+        self.assertNotIn("drafts", self.kept(name))
+        [new] = self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]
+        self.assertNotEqual(new["id"], first["id"])
+        self.assertIn("45 days", json.dumps(self.wrote[1][1]))
+        with self.assertRaises(bridge.VoiceError):
+            self.send(name, first)
+        # Turned down: gone, its item still open, and not written again until there's newer mail.
+        bridge.answer_draft({"name": name, "draft": {"id": new["id"], "do": "drop"}})
+        page = self.write(name, [self.LETTER], actions=[self.REPLY])
+        self.assertEqual((page["drafts"], len(page["brief"]["actions"]), self.sent), ([], 1, []))
+        self.newest |= {"id": "a2", "at": time.time()}
+        self.assertEqual(len(self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]), 1)
+        # Nothing left open takes the draft with it.
+        self.assertEqual(self.write(name)["drafts"], [])
+
+    def test_time_is_set_aside_only_where_its_free(self):
+        name = self.project()
+        day = datetime.date.today() + datetime.timedelta(days=2)
+        read = {"text": "Read the draft", "who": "you", "evidence": ["o1"]}
+        hold = {"item": 1, "kind": "hold", "title": "Read the draft", "start": f"{day}T10:00", "end": f"{day}T11:00"}
+        slug = bridge.subject_slug(name)
+        at = lambda text: {"dateTime": datetime.datetime.fromisoformat(f"{day}T{text}").astimezone().isoformat()}
+        self.events = [{"summary": "Standup", "start": at("10:30"), "end": at("10:45")}]
+        self.assertEqual(self.write(name, [hold], actions=[read])["drafts"], [])
+        self.events = [{"summary": "Standup", "start": at("11:00"), "end": at("11:15")}]
+        for bad in ({"start": f"{day}T05:00"}, {"end": f"{day}T10:05"}, {"end": f"{day}T16:00"}, {"start": "soon"}, {"title": ""},
+                    {"start": "2020-01-01T10:00", "end": "2020-01-01T11:00"}):
+            bridge.keep_drafts(slug, [], None)
+            self.assertEqual(self.write(name, [{**hold, **bad}], actions=[read])["drafts"], [], bad)
+        bridge.keep_drafts(slug, [], None)
+        [draft] = self.write(name, [hold], actions=[read])["drafts"]
+        self.events = [{"summary": "Dentist", "start": at("10:00"), "end": at("10:30")}]
+        with self.assertRaisesRegex(bridge.VoiceError, "Dentist"):
+            self.send(name, draft)
+        self.events = []
+        self.send(name, draft)
+        [(args, _)] = self.sent
+        self.assertIn("--send-updates=none", args)
+        self.assertFalse(any(a.startswith("--attendees") for a in args))
+        # Time for it isn't the thing done.
+        self.assertEqual(len(self.kept(name)["brief"]["actions"]), 1)
+        with self.assertRaisesRegex(ValueError, "no guests"):
+            bridge.send_invite({"id": "z", "title": "x", "hold": True, "guests": [self.DANA]})
+
+    def test_no_time_is_offered_when_the_calendar_cant_be_read(self):
+        name = self.project()
+        day = datetime.date.today() + datetime.timedelta(days=2)
+        with mock.patch.object(bridge, "busy_times", side_effect=RuntimeError):
+            page = self.write(name, [{"item": 1, "kind": "hold", "title": "Read", "start": f"{day}T10:00", "end": f"{day}T11:00"}],
+                              actions=[{"text": "Read the draft", "who": "you", "evidence": ["o1"]}])
+        self.assertEqual(page["drafts"], [])
+
+    def test_an_area_whose_bots_prepare_gets_no_drafts_of_its_own(self):
+        name = self.project()
+        store = bridge.load_projects()
+        area = next(iter(store["areas"]))
+        store["areas"][area]["prepares"] = True
+        store["projects"][bridge.subject_slug(name)]["area"] = area
+        bridge.write_json(bridge.PROJECTS, store)
+        self.assertEqual((self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"], len(self.wrote)), ([], 1))
+        with mock.patch.object(bridge, "integration_on", side_effect=lambda key: key != "prepareWork"):
+            self.assertFalse(bridge.page_drafts({"state": "active"}, {"areas": {}}))
+
+
+class NextStepTests(DecisionTests):
+    """The one thing a project's page suggests next, and what a tap on it really does."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("bot_chat_session", "s1"), ("lead_bot", "family"), ("mirror_projects", None)):
+            patch = mock.patch.object(bridge, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.nudged = []
+        patch = mock.patch.object(bridge, "nudge", side_effect=self.nudged.append)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def day(self, ahead):
+        return (datetime.date.today() + datetime.timedelta(days=ahead)).isoformat()
+
+    def next(self, do, others=(), **more):
+        return {"text": "Do this next", "why": "It is time.", "do": do, "others": list(others), "evidence": ["m1"], **more}
+
+    def page(self, name="Acme seats"):
+        with mock.patch.object(bridge, "start_brief", return_value=False):
+            return bridge.subject_view(name)
+
+    def take(self, step, how="go", name="Acme seats"):
+        bridge.act_step({"name": name, "step": {"id": step["id"], "do": how}})
+        return self.page(name)
+
+    def put(self, name="Acme seats", **fields):
+        store = bridge.load_projects()
+        store["projects"][bridge.subject_slug(name)].update(fields)
+        bridge.write_json(bridge.PROJECTS, store)
+
+    def option(self, page, do):
+        return next(o for o in page["next"]["options"] if o["do"] == do)
+
+    def test_archiving_takes_one_tap_and_can_be_undone(self):
+        step = self.write(self.project(), next=self.next({"kind": "archive"}, [{"kind": "wait", "until": self.day(9)}]))["next"]
+        self.assertEqual((step["do"], step["label"], step["text"], step["why"]), ("archive", "Archive it", "Do this next", "It is time."))
+        self.assertEqual([o["do"] for o in step["options"]], ["wait"])
+        self.assertNotIn("action", step)
+        page = self.take(step)
+        self.assertEqual((page["state"], page["next"], page["did"]["text"], page["did"]["undo"]), ("archived", None, "Archived", True))
+        page = self.take({"id": ""}, "undo")
+        self.assertEqual((page["state"], page["next"]["id"], page["did"]), ("active", step["id"], None))
+        with self.assertRaisesRegex(bridge.VoiceError, "taken back"):
+            self.take({"id": ""}, "undo")
+
+    def test_nothing_is_put_away_with_a_day_ahead_or_something_waiting(self):
+        name = self.project()
+        self.write(name, next=self.next({"kind": "archive"}), actions=[self.REPLY])
+        store = bridge.load_projects()
+        project = store["projects"]["acme seats"]
+        for waits in ({"waiting": True}, {"held": self.day(5)}):
+            entry = {"message": "7", "at": time.time(), "profile": "family", **waits}
+            step = bridge.next_step(project, store, [entry])
+            self.assertNotIn("archive", [step["do"], *(o["do"] for o in step["options"])])
+        self.put(due={"date": self.day(3)})
+        page = self.page()
+        self.assertNotIn("archive", [page["next"]["do"], *(o["do"] for o in page["next"]["options"])])
+
+    def test_an_item_with_a_draft_shows_it_and_one_without_goes_to_a_bot(self):
+        name = self.project()
+        ask = self.next({"kind": "item", "item": 1})
+        step = self.write(name, [self.LETTER], actions=[self.REPLY], next=ask)["next"]
+        self.assertEqual((step["do"], step["draft"]), ("draft", self.kept(name)["drafts"][0]["id"]))
+        with self.assertRaisesRegex(bridge.VoiceError, "further down"):
+            self.take(step)
+        self.assertEqual(self.sent, [])
+        self.put(drafts=[])
+        step = self.page()["next"]
+        self.assertEqual((step["do"], step["bot"]), ("item", "family"))
+        page = self.take(step)
+        self.assertEqual([(n["bot"], n["text"]) for n in self.nudged],
+                         [("family", "Get this ready for me to approve: Answer Dana on terms")])
+        self.assertNotEqual((page["next"] or {}).get("id"), step["id"])
+        self.assertFalse(page["did"]["undo"])
+        with self.assertRaisesRegex(bridge.VoiceError, "updated just now"):
+            self.take(step)
+        self.assertEqual(len(self.nudged), 1)
+        # Already asked for, so the area's bots don't prepare it a second time.
+        self.assertEqual(len(self.kept(name)["prepared"]), 1)
+
+    def test_a_draft_with_a_gap_waits_for_the_decision(self):
+        ask = {"question": "Which terms do you want to offer?", "options": ["45 days", "60 days"], "evidence": ["o1"]}
+        gap = {**self.LETTER, "body": "Hi Dana,\n\n[which terms] works.\n\nKim"}
+        ideas = self.next({"kind": "item", "item": 1})
+        self.assertEqual(self.write(self.project(), [gap], actions=[self.REPLY], decisions=[ask], next=ideas)["next"]["do"], "decide")
+        self.assertEqual(self.write("Acme seats", [gap], actions=[self.REPLY], next=ideas)["next"]["do"], "draft")
+
+    def test_a_bot_that_cannot_take_it_leaves_the_step(self):
+        name = self.project()
+        step = self.write(name, next=self.next({"kind": "ask", "ask": "Find out who signs at Acme"}))["next"]
+        self.assertEqual((step["do"], step["detail"]), ("ask", "Find out who signs at Acme"))
+        with mock.patch.object(bridge, "nudge", side_effect=bridge.VoiceError("Try again.")), self.assertRaises(bridge.VoiceError):
+            self.take(step)
+        self.assertEqual(self.page()["next"]["id"], step["id"])
+
+    def test_two_things_for_one_bot_are_told_apart(self):
+        asks = [{"kind": "ask", "ask": f"Look up {what}"} for what in ("who signs", "their terms", "their terms")]
+        step = self.write(self.project(), next=self.next(asks[0], asks[1:]))["next"]
+        self.assertEqual([o["label"] for o in step["options"]][:2], ["Look up their terms", "Archive it"])
+        self.assertIn("prepares it", step["options"][0]["detail"])
+
+    def test_done_already_finishes_the_item(self):
+        page = self.write(self.project(), actions=[self.REPLY], next=self.next({"kind": "item", "item": 1}))
+        page = self.take(self.option(page, "done"))
+        self.assertEqual((page["brief"]["actions"], page["did"]["text"]), ([], "Done: Answer Dana on terms"))
+
+    def test_not_now_moves_on_and_the_next_brief_knows(self):
+        name = self.project()
+        ideas = self.next({"kind": "archive"}, [{"kind": "quiet"}])
+        page = self.write(name, next=ideas)
+        page = self.take(page["next"], "pass")
+        self.assertEqual(page["next"]["do"], "quiet")
+        self.assertNotIn("archive", [o["do"] for o in page["next"]["options"]])
+        self.write(name, next=ideas)
+        self.assertEqual(self.wrote[0][1]["the owner passed on"], ["Do this next"])
+        page = self.page()
+        for _ in range(9):
+            if not page["next"]:
+                break
+            page = self.take(page["next"], "pass")
+        self.assertIsNone(page["next"])  # everything turned down is the end of it
+        with mock.patch.object(bridge.time, "time", return_value=time.time() + 15 * 86400):
+            self.assertIsNotNone(self.page()["next"])
+
+    def test_waiting_for_a_day_ends_that_day_or_with_news(self):
+        name = self.project()
+        step = self.write(name, next=self.next({"kind": "wait", "until": self.day(9)}))["next"]
+        page = self.take(step)
+        self.assertEqual((page["next"]["do"], page["next"]["until"]), ("parked", self.day(9)))
+        parked = self.kept(name)["parked"]
+        self.put(parked={**parked, "until": self.day(0)})
+        self.assertNotEqual(self.page()["next"]["do"], "parked")
+        self.put(parked=parked)
+        self.newest["at"] = time.time() + 5
+        self.write(name)
+        self.assertNotEqual(self.page()["next"]["do"], "parked")
+        self.newest["at"] = time.time() - 3600
+        self.write(name)
+        page = self.page()
+        self.assertEqual((page["next"]["do"], page["did"]["undo"]), ("parked", True))
+        self.assertIsNone(self.take(page["next"])["did"])
+        self.assertNotIn("parked", self.kept(name))
+
+    def test_a_project_waiting_for_a_day_does_not_go_quiet_first(self):
+        store = {"areas": {"sales": {"quiet_days": 14}}, "projects": {}}
+        old = time.time() - 30 * 86400
+        self.assertEqual(bridge.effective_state({"area": "sales"}, old, store), "quiet")
+        self.assertEqual(bridge.effective_state({"area": "sales", "parked": {"until": self.day(2), "at": 1}}, old, store), "active")
+
+    def record(self, status="Contacted"):
+        store = bridge.load_projects()
+        store["areas"]["sales"] = bridge.clean_area({"name": "Sales", "record": "CRM", "bots": ["family"], "finished": ["Closed Lost"]})
+        bridge.write_json(bridge.PROJECTS, store)
+        self.put(area="sales", sources=[{"kind": "notion", "title": "CRM", "url": "https://notion.so/x", "primary": True, "by": "family",
+                                         "at": time.time(), "fields": [{"label": "Status", "value": status}]}])
+
+    def test_the_record_changes_with_a_tap_and_then_it_can_go(self):
+        name = self.project()
+        self.record()
+        with mock.patch.object(bridge, "record_reader", return_value="family"), mock.patch.object(bridge, "change_record") as change:
+            step = self.write(name, next=self.next({"kind": "record", "field": "status", "to": "Closed Lost"}))["next"]
+            self.assertEqual((step["do"], step["label"]), ("record", "Change Status to Closed Lost"))
+            self.take(step)
+            self.assertEqual(change.call_args[0][0]["record_change"], [{"field": "Status", "to": "Closed Lost"}])
+            self.record("Closed Lost")
+            step = self.page()["next"]
+        self.assertEqual((step["do"], step["why"]), ("archive", "CRM says Closed Lost."))
+
+    def test_what_the_model_makes_up_is_left_out(self):
+        name = self.project()
+        for do in ({"kind": "item", "item": 4}, {"kind": "item", "item": True}, {"kind": "delete"}, "archive", None,
+                   {"kind": "record", "field": "Status", "to": "Won"}, {"kind": "wait", "until": "2020-01-01"},
+                   {"kind": "wait", "until": "soon"}, {"kind": "ask", "ask": "Offer them 777 seats"}, {"kind": "decide"}):
+            step = self.write(name, actions=[self.REPLY], next=self.next(do))["next"]
+            self.assertEqual((step["do"], step["text"]), ("item", "Answer Dana on terms"), do)
+        step = self.write(name, next=self.next({"kind": "archive"}, text="Drop the 777 seats", why="They paid $9,999."))["next"]
+        self.assertEqual((step["text"], step["why"]), ("Archive this project", ""))
+        for raw in ("archive", [], {"others": 3}):
+            self.assertIsNotNone(self.write(name, actions=[self.REPLY], next=raw)["next"])
+
+    def test_every_project_has_a_step_without_the_model(self):
+        name = self.project()
+        self.assertEqual(self.write(name)["next"]["do"], "archive")
+        self.assertEqual(self.write(name, actions=[{**self.REPLY, "who": "them"}])["next"]["do"], "wait")
+        ask = {"question": "Which terms do you want to offer?", "options": ["45 days", "60 days"], "evidence": ["o1"]}
+        self.assertEqual(self.write(name, actions=[self.REPLY], decisions=[ask])["next"]["do"], "decide")
+        self.put(state="quiet")
+        self.assertEqual(self.write(name, actions=[self.REPLY])["next"]["do"], "archive")
+
+    def test_the_list_says_the_same_step_and_off_means_none(self):
+        name = self.project()
+        page = self.write(name, next=self.next({"kind": "archive"}))
+        row = lambda: next(p for p in bridge.projects_view()["projects"] if p["name"] == name)
+        self.assertEqual(row()["step"], {"do": "archive", "text": page["next"]["text"]})
+        with mock.patch.object(bridge, "integration_on", side_effect=lambda key: key != "nextStep"):
+            self.assertIsNone(self.write(name)["next"])
+            self.assertNotIn('add "next"', self.wrote[0][0])
+            self.assertIsNone(row()["step"])
+
+
+class MorningTests(DecisionTests):
+    """Pages read again by themselves, and private projects kept off the lock screen."""
+
+    def setUp(self):
+        super().setUp()
+        bridge.page_tried.clear()
+        bridge.private_titles_cache.update(at=0.0, titles=set())
+        self.noon = datetime.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+
+    def keep(self, name, **fields):
+        store = bridge.load_projects()
+        project = store["projects"][bridge.subject_slug(name)]
+        project.update(built=time.time(), **fields)
+        bridge.write_json(bridge.PROJECTS, store)
+
+    def due(self, now=None):
+        return [slug for slug, _ in bridge.pages_due(now or self.noon)]
+
+    def test_a_page_is_read_each_morning_and_after_news(self):
+        name = self.project()
+        self.keep(name)
+        self.assertEqual(self.due(), ["acme seats"])
+        key, rules = bridge.brief_key([], self.kept(name)), bridge.area_rules({})
+        self.keep(name, brief={"key": key, "rules": rules, "at": self.noon - 3600})
+        self.assertEqual(self.due(), [])
+        self.keep(name, brief={"key": "old", "rules": rules, "at": self.noon - 3600})
+        self.assertEqual(self.due(), [])  # new, but read an hour ago
+        self.keep(name, brief={"key": "old", "rules": rules, "at": self.noon - 3 * 3600})
+        self.assertEqual(self.due(), ["acme seats"])
+        self.keep(name, brief={"key": key, "rules": rules, "at": self.noon - 86400})
+        self.assertEqual(self.due(), ["acme seats"])
+
+    def test_quiet_and_archived_projects_rest(self):
+        name = self.project()
+        for state, there in (("quiet", []), ("archived", []), ("focus", ["acme seats"])):
+            self.keep(name, state=state)
+            self.assertEqual(self.due(), there)
+
+    def prepares(self, name, **fields):
+        store = bridge.load_projects()
+        store["areas"]["sales"] = {"name": "Sales", "bots": ["sales-lead"], "prepares": True, "quiet_days": 14}
+        bridge.write_json(bridge.PROJECTS, store)
+        self.keep(name, area="sales", **fields)
+
+    def test_one_that_went_quiet_is_read_when_something_comes_due(self):
+        name = self.project()
+        day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+        brief = lambda due, who="you": {"key": "k", "at": self.noon - 20 * 86400, "actions": [
+            {"text": "Check in", "who": who, "due": due, "evidence": [{"kind": "mail", "url": "m", "title": "m", "at": 1}]}]}
+        self.prepares(name, created=self.noon - 40 * 86400)
+        with mock.patch.object(bridge, "effective_state", return_value="quiet"):
+            for there, due, who in (([], day(1), "you"), (["acme seats"], day(0), "you"), (["acme seats"], day(-3), "you"),
+                                    ([], day(0), "them"), ([], day(-30), "you")):
+                self.keep(name, brief=brief(due, who))
+                self.assertEqual(self.due(), there, (due, who))
+            self.keep(name, state="quiet", brief=brief(day(0)))
+            self.assertEqual(self.due(), [])  # set aside by the owner
+
+    def test_a_brief_keeps_only_a_day_its_evidence_gives(self):
+        name = self.project("Check in with Dana on Jan 4, 2027 about the seats")
+        for due, kept in (("2027-01-04", "2027-01-04"), ("2027-01-05", None), ("soon", None), (None, None)):
+            self.write(name, actions=[{"text": "Check in with Dana", "who": "you", "evidence": ["o1"], "due": due}])
+            self.assertEqual(self.kept(name)["brief"]["actions"][0].get("due"), kept, due)
+
+    def test_with_nothing_new_what_came_due_is_still_prepared(self):
+        name = self.project()
+        self.write(name)
+        with mock.patch.object(bridge, "prepare_actions") as prepare:
+            self.assertEqual(self.again(name), 0)
+        self.assertEqual(prepare.call_args.args[1]["line"], self.kept(name)["brief"]["line"])
+
+    def test_nothing_is_read_at_night_or_when_off(self):
+        self.keep(self.project())
+        with mock.patch.object(bridge, "write_brief") as write:
+            self.assertEqual(bridge.refresh_pages(self.noon - 9 * 3600), 0)
+            with mock.patch.object(bridge, "integration_on", side_effect=lambda key: key != "pageRefresh"):
+                self.assertEqual(bridge.refresh_pages(self.noon), 0)
+            write.assert_not_called()
+            self.assertEqual(bridge.refresh_pages(self.noon), 1)
+            self.assertEqual(write.call_args.kwargs["unless_same"], True)
+            self.assertEqual(bridge.refresh_pages(self.noon + 600), 0)  # one that failed waits an hour
+
+    def again(self, name, **answer):
+        """A refresh nobody asked for. Returns how many times a model was."""
+        calls = []
+
+        def front(*_args, **_kwargs):
+            calls.append(1)
+            return {"choices": [{"message": {"content": json.dumps({"line": "Under way.", **answer})}}]}
+        with mock.patch.object(bridge, "front_request", side_effect=front), \
+                mock.patch.object(bridge, "project_people", return_value=([self.DANA], {self.ME})), \
+                mock.patch.object(bridge, "project_mail", return_value=self.mail()):
+            bridge.write_brief(bridge.subject_slug(name), [], unless_same=True)
+        return len(calls)
+
+    def test_no_model_is_asked_when_nothing_is_new(self):
+        name = self.project()
+        self.write(name)
+        before = self.kept(name)["brief"]
+        self.assertEqual(self.again(name), 0)
+        after = self.kept(name)["brief"]
+        self.assertEqual((after["line"], after["written"]), (before["line"], before["written"]))
+        self.assertGreater(after["at"], before["at"])
+        self.newest |= {"at": time.time() - 60, "says": "Any news?"}
+        self.assertEqual(self.again(name), 1)
+
+    def test_words_that_go_stale_are_written_again(self):
+        name = self.project()
+        self.write(name, line="The quote is due tomorrow.")
+        self.assertEqual(self.again(name), 1)
+        self.assertTrue(bridge.PASSING.search("It's 3 days late") and bridge.PASSING.search("In 4 days"))
+        self.assertFalse(bridge.PASSING.search("Dana asked for 60 days net"))
+
+    def test_an_answer_changes_what_a_page_rests_on(self):
+        name = self.project()
+        self.write(name)
+        store = bridge.load_projects()
+        store["projects"][bridge.subject_slug(name)]["facts"] = [{"q": "Terms?", "a": "45 days", "at": time.time()}]
+        bridge.write_json(bridge.PROJECTS, store)
+        self.assertEqual(self.again(name), 1)
+
+    def test_private_is_worked_out_once_and_the_owner_decides(self):
+        name = self.project("My knee surgery and the exercises after it", "Knee rehab 2026")
+        self.write(name, private=True)
+        self.assertTrue(bridge.subject_view(name)["private"])
+        self.write(name, private=False)
+        self.assertTrue(bridge.is_private(self.kept(name)))
+        bridge.change_project({"name": name, "private": False})
+        self.assertFalse(bridge.is_private(self.kept(name)))
+
+    def test_a_private_project_is_known_by_its_names_and_cards(self):
+        name = self.project("My knee", "Knee rehab 2026")
+        self.assertFalse(bridge.about_private("Knee rehab is Friday"))
+        bridge.change_project({"name": name, "private": True})
+        self.assertTrue(bridge.about_private("**Knee rehab** is Friday"))
+        self.assertTrue(bridge.about_private("Moved knee-rehab 2026 to 3"))
+        self.assertFalse(bridge.about_private("Dana replied on terms"))
+        rows = lambda *subjects: mock.patch.object(bridge, "subject_cards", side_effect=lambda since: iter(
+            [("p", "s1", str(i), {"title": f"T{i}", "subject": s}, time.time()) for i, s in enumerate(subjects)]))
+        with rows("Knee Rehab 2026"):
+            self.assertTrue(bridge.about_private("Your appointment moved", "s1"))
+            self.assertFalse(bridge.about_private("Your appointment moved", "s2"))
+        with rows("Knee Rehab 2026", "Acme"):
+            self.assertFalse(bridge.about_private("Two things came in", "s1"))
+
+    def pushed(self, *args, **kwargs):
+        sent = []
+        with mock.patch.object(bridge, "use_relay", return_value=False), mock.patch.object(bridge, "apns_token", return_value="jwt"), \
+                mock.patch.object(bridge, "APNS_CONFIG", mock.Mock(read_text=lambda: '{"topic": "t"}')), \
+                mock.patch.object(bridge, "homes", return_value={"family": bridge.PROJECTS.parent}), \
+                mock.patch.object(bridge, "bot_info", return_value={"title": "Family"}), \
+                mock.patch.object(bridge, "badge_count", return_value=0), mock.patch.object(bridge, "settle_devices"), \
+                mock.patch.object(bridge, "load_devices", return_value=[{"token": "x", "muted_routines": []}]), \
+                mock.patch.object(bridge.subprocess, "run", side_effect=lambda command, **_: sent.append(
+                    json.loads(command[command.index("-d") + 1])) or subprocess.CompletedProcess(command, 0, stdout="\n200")):
+            bridge.push("family", *args, **kwargs)
+        return sent[0]
+
+    def test_a_private_notification_says_nothing_and_has_no_buttons(self):
+        name = self.project("My knee", "Knee rehab")
+        bridge.change_project({"name": name, "private": True})
+        sent = self.pushed("Which day?", {"session": "s1", "card": "c", "title": "Knee rehab: which day?",
+                                          "options": [{"label": "Friday", "message": "Friday"}]}, "hermit.question")
+        self.assertEqual((sent["session"], sent["card"], "options" in sent, "title" in sent, "category" in sent["aps"]),
+                         ("s1", "c", False, False, False))
+        self.assertEqual(sent["aps"]["alert"]["title"], "Family")
+        self.assertNotIn("knee", json.dumps(sent).lower())
+        sent = self.pushed("Three sets today.", {"session": "s1"}, "hermit.reply", "Knee rehab check", title="Knee rehab")
+        self.assertNotIn("knee", json.dumps(sent).lower())
+        plain = self.pushed("Dana replied", {"session": "s1"}, "hermit.reply")
+        self.assertEqual((plain["aps"]["alert"]["body"], plain["aps"]["category"]), ("Dana replied", "hermit.reply"))
+
+
+class DashboardTests(BuildTests):
+    """A project's dashboard: whatever kind fits, and nothing on it its evidence doesn't hold."""
+
+    def project(self, about, name="Spring trip"):
+        self.make(about, self.answer(name=name))
+        return name
+
+    def board(self, name, **raw):
+        with self.brief(dashboard=raw or None):
+            bridge.write_brief(bridge.subject_slug(name), [])
+        return bridge.subject_view(name)["brief"]["dashboard"]
+
+    def test_numbers_are_read_however_theyre_written(self):
+        self.assertEqual(bridge.numbers_in("$3k of 12,500 on 2027-04-01, two of 3 in, 1.5 kg"),
+                         {3000, 12500, 2027, 4, 1, 2, 3, 1.5})
+        self.assertEqual(bridge.numbers_in("rows 2,3"), {2, 3})
+
+    def test_a_part_needs_its_evidence_and_only_its_numbers(self):
+        name = self.project("File the 2026 taxes. Two of 3 letters in, budget draft by Jan 8.", "Taxes 2026")
+        board = self.board(name, kind="checklist", parts=[
+            {"text": "Letters", "state": "you", "note": "2 of 3 in", "evidence": ["o1"]},
+            {"text": "Budget", "state": "odd", "note": "Due Jan 19", "evidence": ["o1"]},
+            {"text": "Budget", "state": "done", "evidence": ["o1"]},
+            {"text": "Form 1099", "state": "done", "evidence": ["o1"]},
+            {"text": "Receipts", "state": "done", "evidence": ["m9"]}, "no", {"text": "Signature", "state": "done"}])
+        self.assertEqual([(p["text"], p["state"], p.get("note")) for p in board["parts"]],
+                         [("Letters", "you", "2 of 3 in"), ("Budget", "open", None)])
+        self.assertEqual(board["parts"][0]["evidence"][0]["kind"], "you")
+        self.assertIn('Also add "dashboard"', self.wrote[-1][0])
+        # Too thin to be worth showing.
+        self.assertIsNone(self.board(name, kind="checklist", parts=[{"text": "Letters", "state": "open", "evidence": ["o1"]}]))
+        for junk in ({"kind": "pie"}, {"kind": "trend"}, {"kind": "figures", "figures": 7}, {"kind": "itinerary", "legs": [{}]}):
+            self.assertIsNone(self.board(name, **junk))
+
+    def test_last_times_parts_can_be_cited_and_the_owners_word_on_one_holds(self):
+        name = self.project("File the taxes: letters, budget, receipts.", "Taxes 2026")
+        parts = [{"text": t, "state": "open", "evidence": ["o1"]} for t in ("Letters", "Budget", "Receipts")]
+        self.board(name, kind="checklist", parts=parts)
+        bridge.wrong_item({"name": name, "wrong": "Budget", "how": "done"})
+        bridge.wrong_item({"name": name, "wrong": "Receipts", "how": "wrong"})
+        # At once, before anything is written again.
+        kept = self.kept(name)["brief"]["dashboard"]["parts"]
+        self.assertEqual([(p["text"], p["state"]) for p in kept], [("Letters", "open"), ("Budget", "done")])
+        again = self.board(name, kind="checklist", parts=[p | {"evidence": [f"p{i}"]} for i, p in enumerate(parts, 1) if i < 3]
+                           + [parts[2]])
+        self.assertEqual([(p["text"], p["state"]) for p in again["parts"]], [("Letters", "open"), ("Budget", "done")])
+        self.assertEqual(again["parts"][0]["evidence"][0]["title"], "What you wrote")
+        self.assertEqual(self.wrote[-1][1]["evidence"][-1], {"id": "p2", "the dashboard had": {"text": "Budget", "state": "done"}})
+        # An item of the brief can't rest on last time's dashboard.
+        with self.brief(information=[{"text": "Letters are in.", "evidence": ["p1"]}]):
+            bridge.write_brief("taxes 2026", [])
+        self.assertEqual(self.kept(name)["brief"]["information"], [])
+        bridge.wrong_item({"name": name, "wrong": "Budget", "how": "open"})
+        again = self.board(name, kind="checklist", parts=[p | {"state": "done"} for p in parts[:2]])
+        self.assertEqual([p["state"] for p in again["parts"]], ["done", "open"])
+
+    def test_a_trip_is_in_order_and_its_budget_is_added_up_here(self):
+        name = self.project("Trip: fly Apr 10, hotel Apr 11 to 14, fly home Apr 18. Flights 2,600 and hotel 540 of a $6k budget.")
+        legs = [{"when": "2027-04-18", "type": "flight", "text": "Fly home", "state": "booked", "evidence": ["o1"]},
+                {"when": "2027-04-11", "until": "2027-04-14", "type": "stay", "text": "Hotel", "state": "held", "evidence": ["o1"]},
+                {"when": "2027-04-10", "type": "boat", "text": "Fly out", "state": "?", "evidence": ["o1"]},
+                {"when": "2027-04-21", "text": "Dinner", "evidence": ["o1"]}, {"when": "soon", "text": "Beach", "evidence": ["o1"]}]
+        spent = {"label": "booked", "unit": "$", "amounts": [2600, 540], "of": 6000, "evidence": ["o1"]}
+        board = self.board(name, kind="itinerary", legs=legs, budget=spent)
+        self.assertEqual([(g["text"], g["when"][-2:], g.get("until"), g["type"], g["state"]) for g in board["legs"]],
+                         [("Fly out", "10", None, "event", "open"), ("Hotel", "11", "2027-04-14", "stay", "held"),
+                          ("Fly home", "18", None, "flight", "booked")])
+        self.assertEqual((board["budget"]["amount"], board["budget"]["of"]), (3140, 6000))
+        # A total nobody wrote down isn't one.
+        for wrong in ({"amounts": [3140]}, {"of": 7000}, {"amounts": "x"}, {"evidence": []}, {"amounts": [True]}):
+            self.assertNotIn("budget", self.board(name, kind="itinerary", legs=legs, budget=spent | wrong))
+
+    def test_a_trend_keeps_its_points_and_what_the_owner_logs(self):
+        name = self.project("Reach was 118 on 2026-10-28 and 127 on 2026-11-11. Goal 170. Three sessions a week, one on 2026-11-09.", "Shoulder rehab")
+        point = lambda d, v: {"date": d, "value": v, "evidence": ["o1"]}
+        raw = {"kind": "trend", "label": "Overhead reach", "unit": "°", "goal": 170,
+               "points": [point("2026-11-11", 127), point("2026-10-28", 118), point("2026-10-28", 140), point("2026-10-30", 118)],
+               "week": {"label": "sessions", "target": 3, "done": ["2026-11-09"], "planned": ["2026-11-13"], "evidence": ["o1"]}}
+        board = self.board(name, **raw)
+        self.assertEqual([(p["date"], p["value"]) for p in board["points"]], [("2026-10-28", 118), ("2026-11-11", 127)])
+        self.assertEqual((board["goal"], board["week"]["target"], board["week"]["done"], board["week"]["planned"]),
+                         (170, 3, ["2026-11-09"], []))
+        today = datetime.date.today().isoformat()
+        bridge.log_number({"name": name, "log": {"value": 131.5}})
+        bridge.log_number({"name": name, "log": {"value": 133}})
+        latest = lambda: [(p["date"], p["value"]) for p in self.kept(name)["brief"]["dashboard"]["points"]][-1]
+        self.assertEqual(latest(), (today, 133))
+        # A model that sees less, or something else, takes nothing away.
+        self.assertEqual(len(self.board(name, **raw | {"points": []})["points"]), 3)
+        self.assertEqual(self.board(name, **raw | {"label": "Pain"})["label"], "Overhead reach")
+        self.assertEqual(self.board(name)["points"][-1]["value"], 133)
+        self.assertIn(133, [e.get("value") for e in self.wrote[-1][1]["evidence"]])
+        self.assertIsNone(self.board(name, **raw | {"goal": 200, "points": []})["goal"])
+        bridge.log_number({"name": name, "log": {"undo": True}})
+        self.assertEqual(latest(), ("2026-11-11", 127))
+        for bad in ({"undo": True}, {"value": "12"}, {"value": True}, {"value": float("nan")}, {"value": 1, "date": "2090-01-01"}):
+            with self.assertRaises(bridge.VoiceError):
+                bridge.log_number({"name": name, "log": bad})
+        with self.assertRaisesRegex(bridge.VoiceError, "no trend"):
+            bridge.log_number({"name": "Nothing", "log": {"value": 1}})
+
+    def test_the_owner_chooses_the_kind_or_none(self):
+        name = self.project("Acme wants 40 seats at $48,000 a year.", "Acme")
+        figures = [{"label": "A year", "value": "$48,000", "evidence": ["o1"]}, {"label": "Seats", "value": "40", "evidence": ["o1"]},
+                   {"label": "Discount", "value": "15%", "evidence": ["o1"]}]
+        self.assertEqual([f["value"] for f in self.board(name, kind="figures", figures=figures)["figures"]], ["$48,000", "40"])
+        before = bridge.brief_key([], self.kept(name))
+        bridge.change_project({"name": name, "dashboard": "checklist"})
+        self.assertNotEqual(bridge.brief_key([], self.kept(name)), before)
+        page = bridge.subject_view(name)
+        self.assertEqual((page["dashboard_choice"], page["brief"]["dashboard"]), ("checklist", None))
+        self.assertIsNone(self.board(name, kind="figures", figures=figures))
+        self.assertEqual(self.wrote[-1][1]["the owner chose"], "checklist")
+        bridge.change_project({"name": name, "dashboard": "none"})
+        self.assertIsNone(self.board(name, kind="figures", figures=figures))
+        self.assertNotIn('Also add "dashboard"', self.wrote[-1][0])
+        bridge.change_project({"name": name, "dashboard": "auto"})
+        self.assertEqual(bridge.subject_view(name)["dashboard_choice"], "auto")
+        self.assertIsNotNone(self.board(name, kind="figures", figures=figures))
 
 
 class BackfillTests(SubjectTests):
@@ -1738,6 +3561,38 @@ class LiveActivityTests(unittest.TestCase):
         self.assertEqual(self.sent()["event"], "update")
         self.assertEqual(bridge.live_phrase("frobnicate"), "Working on it")
 
+    def test_a_connector_step_carries_its_site(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = pathlib.Path(folder)
+            (home / "config.yaml").write_text(
+                "mcp_servers:\n  acme-notes:\n    url: https://mcp.acme.example/mcp\n"
+                "  local:\n    command: notes\n  off:\n    url: https://off.example\n    enabled: false\n")
+            with mock.patch.object(bridge, "homes", return_value={"family": home}):
+                self.assertEqual(bridge.connector_sites(home), {"acme_notes": "acme.example"})
+                bridge.live_tool("s1", "mcp__acme_notes__search")
+                self.assertEqual(self.sent()["content-state"]["app"], "acme.example")
+                bridge.live["s1"]["sent"] = 0
+                bridge.live_tool("s1", "web_search")
+                state = self.sent()["content-state"]
+                self.assertEqual((state.get("app"), state["trail"]), (None, ["app:acme.example"]))
+                self.assertIsNone(bridge.live_app("family", "mcp__local__read"))
+
+    def test_a_page_a_bot_opens_carries_its_site(self):
+        bridge.live_tool("s1", "browser_navigate", "{'url': 'https://Docs.Acme.example/pricing?x=1'}")
+        self.assertEqual(self.sent()["content-state"]["app"], "docs.acme.example")
+        bridge.live_tool("s1", "browser_click", "{'ref': 'e12'}")
+        self.assertEqual(bridge.live["s1"]["app"], "docs.acme.example")
+        self.assertEqual(bridge.page_site("web_extract", "{'urls': ['http://acme.example/a']}"), "acme.example")
+        for tool, detail in (("web_search", "{'query': 'https://acme.example'}"), ("browser_navigate", "{'url': 'http://127.0.0.1:8080'}"),
+                             ("browser_snapshot", "{}"), ("terminal", "curl https://acme.example")):
+            self.assertIsNone(bridge.page_site(tool, detail))
+
+    def test_a_site_is_a_plain_host(self):
+        self.assertEqual(bridge.site_host("https://api.acme.example/v1"), "acme.example")
+        self.assertEqual(bridge.site_host("https://mcp.example"), "mcp.example")
+        for url in ("http://127.0.0.1:9000/mcp", "http://localhost:1/x", "", None, "notes --stdio"):
+            self.assertIsNone(bridge.site_host(url))
+
     def test_rapid_steps_are_skipped(self):
         bridge.live_tool("s1", "web_search")
         bridge.live_tool("s1", "read_file")
@@ -1769,9 +3624,10 @@ class LiveActivityTests(unittest.TestCase):
     def finish(self):
         bridge.live_finish("s1", "All **done** here")
 
-    def test_an_approval_shows_on_the_activity_without_buttons(self):
+    def test_an_approval_carries_what_allow_and_deny_need(self):
         bridge.live_needs("s1", {"prompt_id": "p1", "description": "Run it"}, 7)
-        self.assertEqual(self.sent()["content-state"], {"phase": "needs", "status": "Needs your OK", "detail": "Run it"})
+        self.assertEqual(self.sent()["content-state"], {"phase": "needs", "status": "Needs your OK", "detail": "Run it",
+                                                        "prompt": "p1", "generation": 7})
         self.assertNotIn("alert", self.sent())
 
     def test_finishing_ends_it_once(self):
@@ -1783,6 +3639,64 @@ class LiveActivityTests(unittest.TestCase):
         self.post.reset_mock()
         self.finish()
         self.post.assert_not_called()
+
+    def test_a_question_or_something_private_gets_no_buttons(self):
+        bridge.live_needs("s1", {"prompt_id": "p1", "question": "Which one?"}, 7)
+        self.assertNotIn("prompt", self.sent()["content-state"])
+        with mock.patch.object(bridge, "about_private", return_value=True):
+            bridge.live_needs("s1", {"prompt_id": "p2", "description": "Run it"}, 7)
+        self.assertEqual(self.sent()["content-state"], {"phase": "needs", "status": "Needs your OK"})
+
+    def test_earlier_steps_trail_behind_the_current_one(self):
+        for tool in ("web_search", "read_file", "mcp_gmail_search"):
+            bridge.live["s1"]["sent"] = 0
+            bridge.live_tool("s1", tool)
+        self.assertEqual(self.sent()["content-state"]["trail"], ["magnifyingglass", "doc.on.doc"])
+        self.assertEqual(self.sent()["content-state"]["icon"], "envelope")
+
+    def test_a_step_too_quick_to_send_still_joins_the_trail(self):
+        bridge.live_tool("s1", "web_search")
+        bridge.live_tool("s1", "read_file")
+        bridge.live["s1"]["sent"] = 0
+        bridge.live_tool("s1", "mcp_gmail_search")
+        self.assertEqual(self.sent()["content-state"]["trail"], ["magnifyingglass", "doc.on.doc"])
+
+    def begin(self, devices, on_screen=False):
+        with mock.patch.object(bridge, "LIVE_START_SECONDS", 0), \
+                mock.patch.object(bridge, "session_owner", return_value=("family", "Bot Chat")), \
+                mock.patch.object(bridge, "on_screen", return_value=on_screen), \
+                mock.patch.object(bridge, "load_devices", return_value=devices), \
+                mock.patch.object(bridge, "homes", return_value={"family": pathlib.Path("/nowhere")}), \
+                mock.patch.object(bridge, "bot_info", return_value={"title": "Family"}):
+            bridge.live_begin("s2")
+
+    def test_a_turn_begun_away_from_the_app_starts_its_own_activity(self):
+        self.begin([{"token": "d1", "live_token": "aa", "sandbox": True, "topic": "app.dev"}, {"token": "d2"}])
+        self.assertEqual(self.post.call_count, 1)
+        target, payload = self.post.call_args.args[:2]
+        self.assertEqual(target, {"token": "aa", "sandbox": True, "topic": "app.dev"})
+        aps = payload["aps"]
+        self.assertEqual((aps["event"], aps["attributes-type"]), ("start", "BotActivityAttributes"))
+        self.assertEqual(aps["attributes"]["botName"], "Family")
+        self.assertEqual(aps["attributes"]["session"], "s2")
+        self.assertAlmostEqual(aps["attributes"]["started"] + bridge.APPLE_EPOCH, time.time(), delta=5)
+        self.assertEqual(aps["content-state"], {"phase": "working", "status": "Thinking", "icon": "brain"})
+        self.assertNotIn("sound", aps["alert"])
+        # Steps are kept until the phone sends the started activity's token, and nothing is sent to nowhere.
+        self.post.reset_mock()
+        bridge.live_tool("s2", "web_search")
+        self.post.assert_not_called()
+        self.assertEqual(bridge.live["s2"]["status"], "Looking that up")
+
+    def test_the_app_starting_one_first_or_watching_the_chat_means_no_second(self):
+        bridge.live["s2"] = {"token": "ab", "profile": "family"}
+        self.begin([{"token": "d1", "live_token": "aa"}])
+        self.begin([{"token": "d1", "live_token": "aa"}], on_screen=True)
+        bridge.live.pop("s2")
+        self.begin([{"token": "d1", "live_token": "aa"}], on_screen=True)
+        self.begin([{"token": "d1"}])
+        self.post.assert_not_called()
+        self.assertNotIn("s2", bridge.live)
 
     def test_chats_without_an_activity_send_nothing(self):
         bridge.live_tool("other", "web_search")
@@ -1821,7 +3735,7 @@ class IntegrationTests(unittest.TestCase):
                 bridge.Handler.do_POST(handler)
             # Calls on the Mac stay on until someone turns them off, so an app that doesn't know them leaves them on.
             self.assertEqual(json.loads(path.read_text()), {"messagesRead": True, "notes": False, "recaps": False, "macCalls": True,
-                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True})
+                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
 
     def test_calls_on_the_mac_are_on_until_turned_off(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -1866,10 +3780,10 @@ class SharedSwitchTests(unittest.TestCase):
     def test_an_app_changes_only_the_switch_it_names(self):
         saved = bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": False, "changed": ["notes"]}, "phone")
         # Calls on the Mac were never written, so they read as on.
-        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         # A sync that names nothing changes nothing, whatever that copy's own switches say.
         bridge.take_integrations({"messagesRead": False, "notes": True, "recaps": False, "macCalls": False, "changed": []}, "mac")
-        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True})
+        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         self.assertFalse(bridge.take_integrations({"macCalls": False, "changed": ["macCalls"]}, "mac")["macCalls"])
         self.assertFalse(bridge.mac_calls_on())
         self.assertTrue(bridge.take_integrations({"macCalls": True, "changed": ["macCalls"]}, "mac")["macCalls"])
@@ -1880,11 +3794,11 @@ class SharedSwitchTests(unittest.TestCase):
         for _ in range(3):
             bridge.take_integrations(dict(off), "old phone")
         self.assertEqual(bridge.integrations_view(), {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True,
-                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True})
+                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         # Its owner then switches Notes off there, and that is a change.
         bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": True}, "old mac")
         saved = bridge.take_integrations({"messagesRead": False, "notes": True}, "old phone")
-        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         saved = bridge.take_integrations({"messagesRead": True, "notes": True}, "old phone")
         self.assertEqual(saved["messagesRead"], True)
         self.assertEqual(bridge.take_integrations({"messagesRead": True, "notes": False}, "old phone")["notes"], False)
@@ -2177,36 +4091,38 @@ class TerminalTests(unittest.TestCase):
                 bridge.save_access({"only": False, "devices": {d: {"name": d, "hash": d} for d in ("phone", "ipad", "new")}})
                 # None allowed yet: a pairing code is all a device needs to get here, so none may start it.
                 with self.assertRaises(PermissionError) as refused:
-                    bridge.set_terminal_device("phone", "phone", True)
+                    bridge.set_allowance("phone", "phone", True, "terminal")
                 self.assertIn("hermes hermit setup --terminal", str(refused.exception))
-                self.assertFalse(bridge.can_approve_terminal("phone"))
+                self.assertFalse(bridge.can_approve("phone", "terminal"))
                 self.assertEqual(bridge.terminal_devices(), set())
-                bridge.allow_terminal_here("phone")  # what setup does, run at the Mac
-                self.assertTrue(bridge.can_approve_terminal("phone"))
-                bridge.set_terminal_device("phone", "ipad", True)
+                bridge.allow_device_here("phone", "terminal")  # what setup does, run at the Mac
+                self.assertTrue(bridge.can_approve("phone", "terminal"))
+                bridge.set_allowance("phone", "ipad", True, "terminal")
                 with self.assertRaises(PermissionError):
-                    bridge.set_terminal_device("new", "new", True)
+                    bridge.set_allowance("new", "new", True, "terminal")
                 self.assertEqual(bridge.terminal_devices(), {"phone", "ipad"})
-                self.assertFalse(bridge.can_approve_terminal("new"))
-                bridge.set_terminal_device("ipad", "phone", False)
+                self.assertFalse(bridge.can_approve("new", "terminal"))
+                bridge.set_allowance("ipad", "phone", False, "terminal")
                 self.assertEqual(bridge.terminal_devices(), {"ipad"})
                 # The last one gone, by its own hand or by being removed: still nobody allows themselves.
                 bridge.revoke_device("ipad")
                 for device in ("phone", "new"):
                     with self.assertRaises(PermissionError):
-                        bridge.set_terminal_device(device, device, True)
+                        bridge.set_allowance(device, device, True, "terminal")
                 self.assertEqual(bridge.terminal_devices(), set())
                 with self.assertRaises(KeyError):
-                    bridge.allow_terminal_here("gone")
+                    bridge.allow_device_here("gone", "terminal")
 
     def test_the_refusal_says_where_the_first_one_is_allowed(self):
         key = "Bearer " + bridge.DEVICE_PREFIX + "abc"
         with mock.patch.object(bridge, "authorized", return_value=True), \
-                mock.patch.object(bridge, "integration_on", return_value=True):
+                mock.patch.object(bridge, "device_for", return_value="phone"):
             with mock.patch.object(bridge, "terminal_devices", return_value=set()):
                 self.assertIn("hermes hermit setup --terminal", bridge.terminal_refusal(key))
-            with mock.patch.object(bridge, "terminal_devices", return_value={"phone"}):
+            with mock.patch.object(bridge, "terminal_devices", return_value={"pad"}):
                 self.assertIn("under Devices", bridge.terminal_refusal(key))
+            with mock.patch.object(bridge, "terminal_devices", return_value={"phone"}):
+                self.assertIn("Turn on Terminal", bridge.terminal_refusal(key))
 
     def test_an_idle_plain_shell_closes_but_a_multiplexer_lives_on(self):
         plain, kept = mock.Mock(ended=None, typed=0, created=1, host={"mux": "", "name": "a"}), \
@@ -2483,6 +4399,87 @@ class GuardedReplyTests(unittest.TestCase):
         self.assertEqual(handler.json.call_args.args[0], 502)
 
 
+class DueCardTests(InboxTests):
+    """Cards with a day to them: out of Waiting on You until that morning. Runs the inbox's own tests too."""
+
+    def day(self, days):
+        return (datetime.date.today() + datetime.timedelta(days=days)).isoformat()
+
+    def publish(self, ident="follow-up", session="s1", **fields):
+        store = bridge.DecisionStore(self.home)
+        return store.publish(session, {"app": "Mail", "title": "Check in with Dana", "id": ident, "subject": "Acme",
+                                       "actions": [{"label": "Send", "message": "Send it"}], **fields})["decision"]["token"]
+
+    def inbox(self):
+        return bridge.inbox_state([{"profile": "family", "session": "s1"}])[0]
+
+    def test_a_later_card_is_upcoming_and_not_waiting(self):
+        now, later = self.publish("now"), self.publish(due=self.day(12))
+        item = self.inbox()
+        self.assertEqual([n["card"] for n in item["needs"]], [now])
+        self.assertEqual([(n["card"], n["due"], n["full"]["title"]) for n in item["upcoming"]],
+                         [(later, self.day(12), "Check in with Dana")])
+        self.assertEqual(len(bridge.session_counts(self.home, "s1", 0)[1]), 1)
+        self.assertEqual(bridge.waiting_cards("family", "s1", {}), ({now}, {later: self.day(12)}))
+
+    def test_moving_a_card_and_bringing_it_back(self):
+        token = self.publish()
+        bridge.inbox_move("family", "s1", token, self.day(4))
+        self.assertEqual((self.inbox()["needs"], self.inbox()["upcoming"][0]["due"]), ([], self.day(4)))
+        bridge.inbox_move("family", "s1", token, None)
+        self.assertEqual((len(self.inbox()["needs"]), self.inbox()["upcoming"]), (1, []))
+        for day in (self.day(0), self.day(-1), self.day(400), "soon"):
+            with self.assertRaises(bridge.VoiceError):
+                bridge.inbox_move("family", "s1", token, day)
+        bridge.inbox_close("family", "s1", token, "dismissed")
+        with self.assertRaises(bridge.VoiceError):
+            bridge.inbox_move("family", "s1", token, self.day(4))
+
+    def test_a_card_only_the_chat_has_can_be_moved(self):
+        self.card(title="Old draft")
+        row = self.inbox()["needs"][0]["card"]
+        bridge.inbox_move("family", "s1", row, self.day(2))
+        item = self.inbox()
+        self.assertEqual((item["needs"], item["upcoming"][0]["card"]), ([], row))
+
+    def test_a_held_card_keeps_its_item_from_being_prepared_again(self):
+        token = self.publish(due=self.day(12))
+        rows = [("family", "s1", token, {"title": "Check in with Dana", "subject": "Acme"}, time.time())]
+        with mock.patch.object(bridge, "settled_how", return_value=None):
+            entry = bridge.project_entries({"acme"}, rows)[0]
+        self.assertEqual((entry["waiting"], entry["held"]), (False, self.day(12)))
+        store = {"projects": {"acme": {"name": "Acme", "area": "sales"}}, "areas": {"sales": {
+            "name": "Sales", "prepares": True, "bots": ["family"]}}, "types": {}, "forgotten": []}
+        brief = {"actions": [{"text": "Check in", "who": "you", "evidence": [
+            {"kind": "card", "message": token, "title": "Check in with Dana", "at": 1}]}]}
+        noon = datetime.datetime.now().replace(hour=12).timestamp()
+        with mock.patch.object(bridge, "load_projects", return_value=store), \
+                mock.patch.object(bridge, "integration_on", return_value=True), \
+                mock.patch.object(bridge, "bot_chat_session", side_effect=AssertionError("asked again")):
+            self.assertEqual(bridge.prepare_actions("acme", brief, [entry], now=noon), 0)
+
+    def test_the_morning_says_once_what_came_due(self):
+        self.publish(due=self.day(3))
+        self.publish("second", title="Send the plan", due=self.day(3))
+        closed = self.publish("third", title="Not this", due=self.day(3))
+        bridge.inbox_close("family", "s1", closed, "dismissed")
+        self.card(title="Old draft")
+        old = next(n["card"] for n in self.inbox()["needs"])
+        bridge.inbox_move("family", "s1", old, self.day(2))
+        self.add("user", "Send it")
+        real, at = bridge.DecisionStore.came_due, datetime.datetime.combine(
+            datetime.date.today() + datetime.timedelta(days=3), datetime.time(8)).timestamp()
+        noon = mock.Mock(wraps=datetime.datetime)
+        noon.now.return_value = datetime.datetime.now().replace(hour=12)
+        with mock.patch.object(bridge, "push") as push, mock.patch.object(bridge.datetime, "datetime", noon), \
+                mock.patch.object(bridge.DecisionStore, "came_due", lambda store: real(store, at)):
+            self.assertEqual((bridge.tell_due(), bridge.tell_due()), (2, 0))
+        self.assertEqual(push.call_args.args[:2], ("family", "2 cards are due today: Check in with Dana, Send the plan"))
+        noon.now.return_value = datetime.datetime.now().replace(hour=3)
+        with mock.patch.object(bridge.datetime, "datetime", noon), mock.patch.object(bridge, "homes", side_effect=AssertionError):
+            self.assertEqual(bridge.tell_due(), 0)
+
+
 class DecisionPushTests(unittest.TestCase):
     def test_approvals_get_allow_and_deny(self):
         extra = bridge.approval_push("s1", {"prompt_id": "p1", "description": "Run it"}, 7)
@@ -2630,8 +4627,19 @@ class StatusAndMiniAppTests(unittest.TestCase):
         other.listen(1)
         self.addCleanup(other.close)
         private = pathlib.Path.home() / ".hermes"
+        # A socket file and a note another program left in the temporary folder, as Docker and others do.
+        shared = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        left, plugged = shared / "note", shared / "s"
+        left.write_text("not for a mini app")
+        listener = socket.socket(socket.AF_UNIX)
+        self.addCleanup(listener.close)
+        listener.bind(str(plugged))
+        listener.listen(1)
         self.serving(body=(
-            "import json, os, socket, pathlib\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\n"
+            "import json, os, socket, pathlib, subprocess, tempfile\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\n"
+            "FINDER = 'tell application id \"com.apple.finder\" to count windows'\n"
+            "def joined(path):\n"
+            "    with socket.socket(socket.AF_UNIX) as one: one.settimeout(3); one.connect(path)\n"
             "def tried(work):\n"
             "    try: work(); return 'ok'\n"
             "    except Exception as error: return type(error).__name__\n"
@@ -2640,15 +4648,34 @@ class StatusAndMiniAppTests(unittest.TestCase):
             f"        data = json.dumps({{'hermes': tried(lambda: os.listdir({str(private)!r})),\n"
             "                           'home': tried(lambda: (pathlib.Path.home() / 'hermit-sandbox-test').write_text('x')),\n"
             f"                           'other': tried(lambda: socket.create_connection(('127.0.0.1', {other.getsockname()[1]}), 2)),\n"
-            "                           'own': tried(lambda: pathlib.Path('notes.json').write_text('x'))}).encode()\n"
+            "                           'own': tried(lambda: pathlib.Path('notes.json').write_text('x')),\n"
+            "                           'temp': tried(lambda: (pathlib.Path(os.environ['TMPDIR']) / 'x').write_text('x')),\n"
+            "                           'tempfile': tried(lambda: tempfile.TemporaryFile().close()),\n"
+            "                           'shared temp': tried(lambda: pathlib.Path('/private/tmp/hermit-sandbox-test').write_text('x')),\n"
+            f"                           'others temp': tried(lambda: pathlib.Path({str(left)!r}).read_text()),\n"
+            f"                           'socket file': tried(lambda: joined({str(plugged)!r})),\n"
+            "                           'docker': tried(lambda: joined('/var/run/docker.sock')),\n"
+            "                           'names': tried(lambda: joined('/private/var/run/mDNSResponder')),\n"
+            "                           'launchctl': tried(lambda: subprocess.run(['launchctl', 'version'])),\n"
+            "                           'app': tried(lambda: subprocess.run(['osascript', '-e', FINDER], check=True))}).encode()\n"
             "        self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(data)\n"
             "    def log_message(self, *a): pass\n"
             "HTTPServer(('127.0.0.1', int(os.environ['PORT'])), H).serve_forever()\n"))
         self.assertEqual(self.allow()["state"], "running")
         ticket = bridge.open_mini_app("bot", "home-os")["path"].split("/")[2]
         status, data, _ = self.ask(ticket, "api/try")
-        self.assertEqual((status, json.loads(data)), (200, {"hermes": "PermissionError", "home": "PermissionError",
-                                                            "other": "PermissionError", "own": "ok"}))
+        self.assertEqual(status, 200)
+        tried = json.loads(data)
+        docker = tried.pop("docker")  # a Mac without Docker has no such file, and one with it is refused
+        self.assertIn(docker, ("PermissionError", "FileNotFoundError"))
+        refused = ("hermes", "home", "other", "shared temp", "others temp", "socket file", "launchctl")
+        self.assertEqual(tried, {**{name: "PermissionError" for name in refused}, "app": "CalledProcessError",
+                                 **{name: "ok" for name in ("own", "temp", "tempfile", "names")}})
+        temp = bridge.running_servers[("bot", "home-os")]["temp"]
+        self.assertTrue(temp.is_dir())
+        self.assertEqual(temp.stat().st_mode & 0o777, 0o700)
+        bridge.allow_server("bot", "home-os", False)
+        self.assertFalse(temp.exists())
         self.assertFalse((pathlib.Path.home() / "hermit-sandbox-test").exists())
 
     def test_a_feed_is_fetched_from_the_address_that_was_checked(self):
@@ -2797,6 +4824,51 @@ class StatusAndMiniAppTests(unittest.TestCase):
         bridge.tend_servers()
         self.assertEqual(bridge.running_servers, {})
 
+    def test_changed_code_stops_a_server_and_asks_again_but_its_data_doesnt(self):
+        self.serving()
+        self.assertEqual(self.allow()["state"], "running")
+        # What a server writes as it runs, and its page, are not its code.
+        (self.app / "data.json").write_text('{"door": "open"}')
+        (self.app / "index.html").write_text("<p>new</p>")
+        (self.app / "page.js").write_text("new")
+        (self.app / "__pycache__").mkdir()
+        (self.app / "__pycache__/server.cpython-311.pyc").write_bytes(b"x")
+        bridge.tend_servers()
+        self.assertEqual(self.server_state(), {"state": "running"})
+        source = (self.app / "server.py").read_text()
+
+        def changes():
+            (self.app / "server.py").write_text(source + "# more\n")
+            yield "its file"
+            (self.app / "json.py").write_text("")
+            yield "a file it would import"
+            (self.app / "json.py").unlink()
+            (self.app / "lib").symlink_to(self.home)
+            yield "a link to elsewhere"
+        for change in changes():
+            self.assertEqual(self.server_state(), {"state": "needs_ok"}, change)
+            bridge.tend_servers()
+            self.assertEqual(bridge.running_servers, {}, change)
+            self.assertEqual(self.allow()["state"], "running", change)
+
+    def test_code_with_its_old_size_and_time_put_back_still_counts_as_changed(self):
+        self.serving(body="a = 1\n")
+        before = bridge.server_detail("bot", "home-os")["mark"]
+        was = (self.app / "server.py").stat()
+        (self.app / "server.py").write_text("a = 2\n")
+        os.utime(self.app / "server.py", ns=(was.st_atime_ns, was.st_mtime_ns))
+        self.assertNotEqual(bridge.server_detail("bot", "home-os")["mark"], before)
+
+    def test_node_code_and_a_file_the_command_names_count(self):
+        def mark(*command):
+            return bridge.server_spec({"server": {"command": list(command)}}, self.app)["mark"]
+        node, named, plain = mark("node", "s.mjs"), mark("python3", "./run.txt"), mark("python3", "server.py")
+        (self.app / "s.mjs").write_text("1")
+        self.assertNotEqual(mark("node", "s.mjs"), node)
+        (self.app / "run.txt").write_text("1")
+        self.assertNotEqual(mark("python3", "./run.txt"), named)
+        self.assertEqual(mark("python3", "server.py"), plain)
+
     def test_the_page_reaches_its_server_and_gets_only_named_secrets(self):
         self.serving(secrets=["DEMO_TOKEN"])
         # Hermes decides which names are its own, and CI has no Hermes, where everything is refused.
@@ -2854,8 +4926,8 @@ class StatusAndMiniAppTests(unittest.TestCase):
         for name in ("API_SERVER_KEY", "HERMES_WEBHOOK_SECRET", "GATEWAY_RELAY_TOKEN", "AUXILIARY_VISION_API_KEY", "HERMIT_STATUS_TOKEN", "lower", "A"):
             self.assertFalse(bridge.secret_allowed(name), name)
         self.assertEqual(bridge.plain_env(self.home), {"API_SERVER_KEY": "secret"})
-        self.assertIsNone(bridge.server_spec({"server": {"command": ["bash", "-c", "rm -rf /"]}}))
-        self.assertIsNone(bridge.server_spec({"server": {"command": "python3 server.py"}}))
+        self.assertIsNone(bridge.server_spec({"server": {"command": ["bash", "-c", "rm -rf /"]}}, self.app))
+        self.assertIsNone(bridge.server_spec({"server": {"command": "python3 server.py"}}, self.app))
 
     def test_a_status_never_carries_a_bad_link_or_a_missing_app(self):
         self.assertEqual(self.status({"text": "ok", "url": "javascript:alert(1)", "app": "nope"}), {"text": "ok"})
@@ -3125,6 +5197,25 @@ class DurableInboxTests(InboxTests):
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0][2], card["decision"]["token"])
         self.assertEqual(found[0][3]["subject"], "Launch")
+
+    def test_a_bots_chats_are_gone_through_again_only_once_they_change(self):
+        def titles(since=0):
+            return [row[3]["title"] for row in bridge.recent_cards(since)]
+
+        def scans(since=0):
+            with mock.patch.object(bridge, "read_only", wraps=bridge.read_only) as reads:
+                titles(since)
+            return reads.call_count
+        now = time.time()
+        self.add("tool", json.dumps({"card": {"app": "News", "title": "Old"}}), tool="hermes_card", age=900)
+        self.assertEqual(titles(), ["Old"])
+        self.assertEqual((scans(), scans(now - 60)), (0, 0))
+        self.add("tool", json.dumps({"card": {"app": "News", "title": "New"}}), tool="hermes_card", age=30)
+        self.assertEqual(titles(now - 60), ["New"])
+        self.assertEqual(titles(), ["New", "Old"])  # further back than was kept
+        self.db.execute("delete from messages where content like '%Old%'")
+        self.db.commit()
+        self.assertEqual(titles(), ["New"])
 
     def test_compacted_rows_use_one_token_and_closed_state_survives(self):
         card = self.publish()
@@ -3476,7 +5567,7 @@ class TerminalSetupTests(unittest.TestCase):
 
     def run_it(self, answers, tty=True):
         answers = iter(answers)
-        return hermit_setup.allow_terminal(bridge, ask=lambda _: next(answers), say=self.said.append, tty=tty)
+        return hermit_setup.allow_device(bridge, "terminal", ask=lambda _: next(answers), say=self.said.append, tty=tty)
 
     def test_the_owner_picks_a_device_by_number(self):
         phone, _ = bridge.new_device("Phone")
@@ -3496,6 +5587,14 @@ class TerminalSetupTests(unittest.TestCase):
         self.assertEqual(bridge.terminal_devices(), set())
         self.assertIn("yourself", "\n".join(self.said))
 
+    def test_the_computer_is_allowed_the_same_way(self):
+        phone, _ = bridge.new_device("Phone")
+        run = lambda tty: hermit_setup.allow_device(bridge, "computer", ask=lambda _: "1", say=self.said.append, tty=tty)
+        self.assertEqual(run(False), 1)
+        self.assertIn("hermes hermit setup --computer", "\n".join(self.said))
+        self.assertEqual(run(True), 0)
+        self.assertEqual((bridge.allowed_devices("computer"), bridge.terminal_devices()), ({phone}, set()))
+
     def test_a_wrong_answer_or_no_devices_changes_nothing(self):
         self.assertEqual(self.run_it([]), 1)
         self.assertIn("Pair", "\n".join(self.said))
@@ -3503,7 +5602,7 @@ class TerminalSetupTests(unittest.TestCase):
         for answer in ("", "0", "7", "phone"):
             self.assertEqual(self.run_it([answer]), 1)
         with mock.patch.object(hermit_setup, "input", side_effect=EOFError, create=True):
-            self.assertEqual(hermit_setup.allow_terminal(bridge, ask=hermit_setup.input, say=self.said.append, tty=True), 1)
+            self.assertEqual(hermit_setup.allow_device(bridge, "terminal", ask=hermit_setup.input, say=self.said.append, tty=True), 1)
         self.assertEqual(bridge.terminal_devices(), set())
 
 class BridgeStartTests(unittest.TestCase):
@@ -3737,6 +5836,19 @@ class CreateBotTests(unittest.TestCase):
         self.assertEqual((home / ".env").stat().st_mode & 0o777, 0o600)
         self.assertEqual(bridge.bot_info("travel-planner", home)["title"], "Travel Planner")
         self.assertEqual(self.readied, ["travel-planner"])
+
+    def test_a_bot_being_made_is_not_named_as_needing_setup(self):
+        seen = []
+
+        def hermes(method, wait=20, **params):
+            made = self.hermes(method, wait, **params)
+            seen.append(bridge.new_bots([], ready=lambda name, home: None)["unready"])
+            with self.assertRaisesRegex(bridge.VoiceError, "already"):
+                bridge.create_bot("Travel Planner", "")
+            return made
+        self.make("Travel Planner", rpc=hermes)
+        self.assertNotIn("travel-planner", seen[0])
+        self.assertEqual(bridge.making, set())
 
     def test_without_a_job_hermes_keeps_its_own_personality(self):
         self.make("Caf\u00e9 2")
@@ -4225,6 +6337,7 @@ class DeviceDataTests(unittest.TestCase):
         (self.home / ".env").write_text("API_SERVER_KEY=k-default\n")
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
                         mock.patch.object(bridge, "DEVICE_DATA", self.root / "state" / "device-data.json"),
@@ -4307,6 +6420,7 @@ class WatchingTests(unittest.TestCase):
         (self.home / ".env").write_text("API_SERVER_KEY=k-default\n")
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
@@ -4358,7 +6472,7 @@ class WatchingTests(unittest.TestCase):
         bridge.change_watching({"sources": {"calendar": True}}, "device-1")
         self.assertTrue(bridge.tidings_view()["calendar"])
         # An older app still sets it through Tidings.
-        bridge.change_tidings({"reminders": True})
+        bridge.change_tidings({"reminders": True}, "device-1")
         self.assertTrue(bridge.watching_on("reminders"))
         self.assertNotIn("reminders", json.loads((self.root / "state" / "tidings.json").read_text()))
         bridge.change_tidings({"on": True})
@@ -4405,6 +6519,7 @@ class WatchGuideTests(unittest.TestCase):
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
                         mock.patch.object(bridge, "TIDINGS_RUNS", self.root / "state" / "tidings-runs"),
@@ -4507,6 +6622,8 @@ class MeetingPrepTests(unittest.TestCase):
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
+                        mock.patch.object(bridge, "SIGNALS_STATE", self.root / "state" / "signals.json"),
                         mock.patch.object(bridge, "PREP_STATE", self.root / "state" / "meeting-prep.json"),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
@@ -4516,7 +6633,7 @@ class MeetingPrepTests(unittest.TestCase):
                         mock.patch.dict(bridge.prep_cache, {"at": 0.0, "meetings": []})):
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.now = 1_800_000_000.0
+        self.now = float(int(time.time()))  # the feed drops a meeting once it's over, so it has to be coming up
         self.calls, self.alerts, self.asked = [], [], []
 
     def event(self, minutes, **extra):
@@ -4568,6 +6685,21 @@ class MeetingPrepTests(unittest.TestCase):
         self.assertNotIn("room@", self.asked[0])
         # Never twice for the same meeting.
         self.assertEqual(self.prep([self.event(15)]), 0)
+
+    def test_a_prep_card_leaves_once_the_meeting_is_over(self):
+        self.switch_on()
+        ends = datetime.datetime.fromtimestamp(self.now + 45 * 60, datetime.timezone.utc).isoformat()
+        self.prep([self.event(15, end={"dateTime": ends})])
+        state = bridge.tidings_state()
+        self.assertEqual(state["cards"][0]["until"], self.now + 45 * 60)
+        self.assertEqual(len(bridge.open_tidings(state, self.now + 44 * 60)), 1)
+        self.assertEqual(bridge.open_tidings(state, self.now + 46 * 60), [])
+        # Hidden, not dismissed: it's back with the setting off, and nothing was logged as the owner's doing.
+        self.assertEqual(state["closed"], {})
+        self.assertEqual(len(bridge.open_tidings(state | {"clearPast": False}, self.now + 46 * 60)), 1)
+        # One written before cards carried an end goes after a while.
+        del state["cards"][0]["until"]
+        self.assertEqual(bridge.open_tidings(state, time.time() + bridge.PREP_CARD_SECONDS + 60), [])
 
     def test_mail_is_read_only_when_its_switch_is_on(self):
         self.switch_on(mail=False)
@@ -4765,6 +6897,7 @@ class SignalsTests(unittest.TestCase):
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "SIGNALS_STATE", self.root / "state" / "signals.json"),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "TIDINGS_EVALS", self.root / "state" / "tidings-evals.jsonl"),
@@ -4881,6 +7014,60 @@ class SignalsTests(unittest.TestCase):
         self.assertEqual(self.look(self.now + 300), 0)
         self.assertEqual(self.asked, [])
         self.assertEqual(json.loads(bridge.SIGNALS_STATE.read_text())["muted"], ["@adsdaily.example", "sales@vendor.io"])
+
+    def test_muting_a_cards_sender_closes_their_cards_and_stops_their_mail(self):
+        self.switch_on(calendar=False)
+        self.look()
+        def mail(key, sender, at):
+            return {"id": key, "threadId": key, "from": sender, "subject": f"Booking {key}",
+                    "internalDateIso": self.iso(self.now + at), "labels": ["INBOX"]}
+        self.mail = [mail("d1", "Demo Clinic <Demo@clinic.example>", 100), mail("d2", "Demo Clinic <demo@clinic.example>", 100),
+                     mail("d3", "Ann <ann@x.com>", 100)]
+        self.answer = json.dumps([{"fact": n, "title": t} for n, t in ((1, "Clinic visit booked"), (2, "Another slot changed"), (3, "Ann says hello"))])
+        self.look(self.now + 300)
+        cards = bridge.tidings_view()["cards"]
+        self.assertEqual(len(cards), 3)
+        first = next(card for card in cards if card["title"] == "Clinic visit booked")
+        view = bridge.mute_sender(first["id"])
+        self.assertEqual(([card["title"] for card in view["cards"]], view["muted"]), (["Ann says hello"], ["demo@clinic.example"]))
+        self.mail = [mail("d4", "Demo Clinic <demo@clinic.example>", 400)]
+        self.look(self.now + 600)
+        self.assertEqual(len(self.asked), 1)
+        self.assertEqual(bridge.change_tidings({"unmute": "demo@clinic.example"})["muted"], [])
+        with self.assertRaises(bridge.VoiceError):
+            bridge.mute_sender("no-such-card")
+
+    def test_a_sender_muted_during_a_look_stays_muted(self):
+        self.switch_on(calendar=False)
+        self.look()
+        def slow(arguments):
+            if "in:sent newer_than:2d" in arguments:
+                with bridge.signal_lock:
+                    state = bridge.signals_state()
+                    bridge.write_json(bridge.SIGNALS_STATE, state | {"muted": ["late@x.com"]})
+            return self.gog(arguments)
+        bridge.run_signals(self.now + 300, slow, self.model, self.alerts.append)
+        self.assertEqual(bridge.signals_state()["muted"], ["late@x.com"])
+
+    def test_what_is_noticed_learns_from_thumbs(self):
+        self.switch_on(calendar=False)
+        self.look()
+        bridge.tidings_log("rating", rating="down", note="These are from a demo account", card="signal-x", title="Clinic visit booked", kind="headsup")
+        for name, at in (("e1", 300), ("e2", 600)):
+            self.mail = [{"id": name, "threadId": name, "from": "Eve <e@x.com>", "subject": "Hi",
+                          "internalDateIso": self.iso(self.now + at - 100), "labels": ["INBOX"]}]
+            self.look(self.now + at)
+            bridge.change_tidings({"learns": False})
+        self.assertIn("These are from a demo account", self.asked[0])
+        self.assertNotIn("demo account", self.asked[1])
+
+    def test_a_calendar_card_ends_as_the_meeting_starts(self):
+        self.switch_on(mail=False)
+        self.look()
+        self.events = [self.meeting("e9", 5, "Intro call")]
+        self.answer = '[{"fact": 1, "title": "Intro call added today"}]'
+        self.look(self.now + 300)
+        self.assertEqual(bridge.tidings_state()["cards"][0]["until"], self.now + 5 * 3600)
 
     def test_mail_that_arrived_before_the_last_look_is_not_new(self):
         self.switch_on(calendar=False)
@@ -5081,10 +7268,54 @@ class TidingPictureTests(unittest.TestCase):
 
     def test_photos_never_come_from_this_mac_or_the_home_network(self):
         with mock.patch.object(bridge.socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("192.168.1.4", 443))]):
-            self.assertFalse(bridge.public_url("https://router.example/"))
-        self.assertFalse(bridge.public_url("http://example.com/"))
+            self.assertFalse(bridge.feed_address_ok("https://router.example/"))
+        self.assertFalse(bridge.feed_address_ok("http://example.com/"))
         with mock.patch.object(bridge.socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("93.184.216.34", 443))]):
-            self.assertTrue(bridge.public_url("https://example.com/"))
+            self.assertTrue(bridge.feed_address_ok("https://example.com/"))
+
+    def fetched(self, answers, url="https://example.com/a", names=None):
+        """fetch_small against made-up sites: what it answers, and the (address, host, path) of each request."""
+        names = {"example.com": "93.184.216.34", "cdn.example.net": "93.184.216.35", "router.example": "192.168.1.4", **(names or {})}
+        asked = []
+
+        class Connection:
+            def __init__(self, host, pinned, port):
+                self.host, self.pinned = host, pinned
+
+            def request(self, method, path, headers=None):
+                asked.append((self.pinned, self.host, path))
+
+            def getresponse(self):
+                status, headers, data = answers[f"https://{self.host}{asked[-1][2]}"]
+                message = email.message.Message()
+                for name, value in headers.items():
+                    message[name] = value
+                return mock.Mock(status=status, headers=message, getheader=message.get, read=lambda most: data[:most])
+
+            def close(self):
+                pass
+
+        with mock.patch.object(bridge, "PinnedConnection", Connection), \
+                mock.patch.object(bridge.socket, "getaddrinfo", side_effect=lambda host, port, **_: [(2, 1, 6, "", (names[host], port))]):
+            return bridge.fetch_small(url, 10), asked
+
+    def test_every_redirect_is_checked_before_it_is_followed(self):
+        photo = (200, {"Content-Type": "image/png"}, b"0123456789more")
+        got, asked = self.fetched({"https://example.com/a": (302, {"Location": "//cdn.example.net/b c.png?s=1"}, b""),
+                                   "https://cdn.example.net/b%20c.png?s=1": photo})
+        self.assertEqual(got, (b"0123456789", "image/png"))
+        self.assertEqual(asked, [("93.184.216.34", "example.com", "/a"), ("93.184.216.35", "cdn.example.net", "/b%20c.png?s=1")])
+        # The home network, a plain http address and this Mac are never even asked, though the page names them.
+        for place in ("https://router.example/admin", "http://cdn.example.net/x", "https://127.0.0.1/x", "file:///etc/hosts"):
+            got, asked = self.fetched({"https://example.com/a": (301, {"Location": place}, b"")}, names={"127.0.0.1": "127.0.0.1"})
+            self.assertIsNone(got, place)
+            self.assertEqual(len(asked), 1, place)
+
+    def test_redirects_end_and_an_error_is_no_picture(self):
+        got, asked = self.fetched({"https://example.com/a": (302, {"Location": "/a"}, b"")})
+        self.assertIsNone(got)
+        self.assertEqual(len(asked), bridge.FETCH_REDIRECTS + 1)
+        self.assertIsNone(self.fetched({"https://example.com/a": (404, {"Content-Type": "image/png"}, b"no")})[0])
 
     def test_a_link_photo_that_cant_be_had_falls_back_to_the_place(self):
         cards = [{"kind": "trip", "link": "https://example.com", "place": "Civic Center", "image": {"of": "link"}},
@@ -5123,8 +7354,11 @@ class TidingsTests(unittest.TestCase):
         (self.home / ".env").write_text("API_SERVER_KEY=k-default\n")
         (self.home / "config.yaml").write_text("model:\n  default: m1\n  provider: p1\n")
         for patcher in (mock.patch.object(bridge, "HOME", self.home),
+                        mock.patch.object(bridge, "SIGNALS_STATE", self.root / "state" / "signals.json"),
+                        mock.patch.object(bridge, "gateway_starting", return_value=False),
                         mock.patch.object(bridge, "TIDINGS_STATE", self.root / "state" / "tidings.json"),
                         mock.patch.object(bridge, "WATCHING", self.root / "state" / "watching.json"),
+                        mock.patch.object(bridge, "allowed_devices", lambda what: {"phone", "device-1"}),
                         mock.patch.object(bridge, "WATCH_GUIDE", self.root / "state" / "watch-guide.json"),
                         mock.patch.object(bridge, "TIDINGS_CONTEXT", self.root / "state" / "tidings-context.json"),
                         mock.patch.object(bridge, "TIDINGS_EVALS", self.root / "state" / "tidings-evals.jsonl"),
@@ -5166,6 +7400,36 @@ class TidingsTests(unittest.TestCase):
         bridge.save_tidings({"on": False})
         self.assertFalse(bridge.tidings_view()["on"])
         self.assertEqual(view["defaultModel"], {"model": "m1", "provider": "p1"})
+
+    def test_a_cards_end_comes_from_the_writer_and_a_slip_is_left_out(self):
+        now = datetime.datetime(2026, 11, 18, 10, 0).timestamp()
+        self.assertEqual(bridge.tiding_until("2026-11-18", now), datetime.datetime(2026, 11, 19).timestamp())
+        self.assertEqual(bridge.tiding_until("2026-11-18T14:30", now), datetime.datetime(2026, 11, 18, 14, 30).timestamp())
+        for slip in ("2026-11-17", "2029-01-01", "Friday", "", None, 5, "9999-12-31"):
+            self.assertIsNone(bridge.tiding_until(slip, now), slip)
+
+    def test_a_past_card_is_hidden_but_not_raised_again(self):
+        bridge.change_tidings({"on": True, "allowed": ["family"]})
+        tomorrow = (datetime.datetime.now() + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+        cards = [{"key": "fair", "kind": "trip", "title": "Fair tomorrow", "until": tomorrow},
+                 {"key": "tax", "kind": "action", "title": "Pay the tax"}]
+        bridge.run_tidings(run=self.answer(cards))
+        state = bridge.tidings_state()
+        state["cards"][0]["until"] = time.time() - 1
+        bridge.save_tidings(state)
+        self.assertEqual([card["key"] for card in bridge.tidings_view()["cards"]], ["tax"])
+        bridge.run_tidings(run=self.answer(cards))
+        self.assertEqual([card["key"] for card in bridge.tidings_view()["cards"]], ["tax"])
+        self.assertEqual(len(bridge.change_tidings({"clearPast": False})["cards"]), 2)
+
+    def test_several_cards_close_at_once_and_the_layout_is_kept(self):
+        self.assertEqual((bridge.tidings_view()["layout"], bridge.tidings_view()["clearPast"]), ("grouped", True))
+        self.assertEqual(bridge.change_tidings({"on": True, "layout": "single"})["layout"], "single")
+        self.assertEqual(bridge.change_tidings({"layout": "sideways"})["layout"], "single")
+        bridge.save_tidings({"on": True, "cards": [{"id": x, "key": x, "title": x, "kind": "link", "at": time.time()} for x in "abc"]})
+        self.assertEqual([card["id"] for card in bridge.close_tidings(["a", "c", "gone"], "dismissed")["cards"]], ["b"])
+        lines = [json.loads(line) for line in bridge.TIDINGS_EVALS.read_text().splitlines()]
+        self.assertEqual([(line["card"], line["how"]) for line in lines], [("a", "dismissed"), ("c", "dismissed")])
 
     def test_only_allowed_bots_are_read(self):
         bridge.change_tidings({"on": True, "allowed": ["family", "missing", bridge.TIDINGS]})
@@ -5262,7 +7526,7 @@ class TidingsTests(unittest.TestCase):
         self.assertFalse(bridge.same_subject({"key": "", "title": ""}, [{"key": "", "title": ""}]))
 
     def test_calendar_and_reminders_only_when_switched_on(self):
-        bridge.change_tidings({"on": True, "calendar": True})
+        bridge.change_tidings({"on": True, "calendar": True}, "device-1")
         kept = bridge.take_tidings_context({"calendar": ["Fri: Flight to Lisbon", 7, " "], "reminders": ["Buy milk"]})
         self.assertEqual(kept, {"kept": ["calendar"]})
         material, bots, _ = bridge.tidings_material(bridge.tidings_state())
@@ -5275,11 +7539,11 @@ class TidingsTests(unittest.TestCase):
         bridge.change_tidings({"calendar": False})
         self.assertEqual(bridge.tidings_context(), {})
         self.assertEqual(bridge.tidings_material(bridge.tidings_state())[0], "")
-        bridge.change_tidings({"on": False, "calendar": True})
+        bridge.change_tidings({"on": False, "calendar": True}, "device-1")
         self.assertEqual(bridge.take_tidings_context({"calendar": ["x"]}), {"kept": []})
 
     def test_a_device_takes_back_only_what_it_sent(self):
-        bridge.change_tidings({"on": True, "calendar": True, "reminders": True})
+        bridge.change_tidings({"on": True, "calendar": True, "reminders": True}, "device-1")
         bridge.take_tidings_context({"device": "phone", "calendar": ["Fri: Flight"], "reminders": ["Buy milk"]})
         bridge.take_tidings_context({"device": "mac", "reminders": ["Call Sam"]})
         # The phone switches both off. Its calendar goes, and the Mac's reminders stay.
@@ -5303,7 +7567,7 @@ class TidingsTests(unittest.TestCase):
         self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ")
 
     def test_a_card_can_open_the_event_or_reminder_it_is_about(self):
-        bridge.change_tidings({"on": True, "calendar": True, "reminders": True})
+        bridge.change_tidings({"on": True, "calendar": True, "reminders": True}, "device-1")
         bridge.take_tidings_context({"calendar": ["Fri: Flight to Lisbon", "Sat: Dinner"], "calendar_open": ["100", "200"],
                                      "reminders": ["Buy milk"], "reminders_open": ["one", "too", "many"]})
         material, _, opens = bridge.tidings_material(bridge.tidings_state())
@@ -5468,6 +7732,27 @@ class TidingsTests(unittest.TestCase):
         self.assertEqual(len(tries), 2)
         self.assertIn("couldn't run", bridge.tidings_view()["problem"])
 
+    def test_a_run_during_a_restart_waits_for_hermes_and_isnt_counted_as_a_look(self):
+        bridge.change_tidings({"on": True, "allowed": ["family"]})
+        answers = [finished(code=1, stdout=""), finished(stdout='[{"key": "a", "title": "A"}]')]
+        with mock.patch.object(bridge, "TIDINGS_RETRY_SECONDS", 0), \
+                mock.patch.object(bridge, "gateway_starting", side_effect=[True, True, False]) as asked:
+            bridge.run_tidings(run=lambda command, **options: answers.pop(0))
+        self.assertEqual((asked.call_count, len(bridge.tidings_view()["cards"])), (3, 1))
+        looked = bridge.tidings_state()["ran"]
+        tries = []
+        with mock.patch.object(bridge, "TIDINGS_RETRY_SECONDS", 0), mock.patch.object(bridge, "TIDINGS_GATEWAY_SECONDS", 0), \
+                mock.patch.object(bridge, "gateway_starting", return_value=True):
+            bridge.run_tidings(run=lambda command, **options: tries.append(1) or finished(code=1, stdout=""))
+        self.assertEqual((len(tries), bridge.tidings_state()["ran"]), (1, looked))
+        self.assertIn("still starting", bridge.tidings_view()["problem"])
+
+    def test_after_a_failure_it_can_be_asked_again_at_once(self):
+        bridge.change_tidings({"on": True})
+        bridge.save_tidings(bridge.tidings_state() | {"ran": time.time(), "problem": "Tidings couldn't run."})
+        with mock.patch.object(bridge, "run_tidings"):
+            self.assertTrue(bridge.start_tidings(pressed=True))
+
     def test_refresh_by_hand_waits_out_the_gap(self):
         bridge.change_tidings({"on": True})
         state = bridge.tidings_state() | {"ran": time.time()}
@@ -5530,6 +7815,126 @@ class TidingsTests(unittest.TestCase):
         self.assertTrue(self.root.exists())
         self.assertIn("contact no one", (home / "SOUL.md").read_text())
         self.assertTrue(bridge.read_yaml(home / "profile.yaml")["ui_meta"]["hermes-bots"]["hidden"])
+
+
+class NextMessageTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name)
+        self.home = self.root / "family"
+        self.home.mkdir()
+        (self.home / "config.yaml").write_text("model:\n  provider: anthropic\n  default: big-model\n")
+        self.now = time.time()
+        with sqlite3.connect(self.home / "state.db") as db:
+            db.execute("create table messages (id integer primary key, session_id text, role text, content text, "
+                       "timestamp real, tool_calls text, active integer default 1)")
+            db.execute("create table sessions (id text, model text, billing_provider text)")
+            db.execute("insert into sessions values ('s', 'big-model', 'anthropic')")
+        self.say("user", "Draft a reply to Jordan\u2063\n[hidden note]")
+        self.say("assistant", "", calls="[{}]")
+        self.say("assistant", "Here's a draft. Want me to send it?")
+        self.integrations = self.root / "integrations.json"
+        self.integrations.write_text("{}")
+        self.providers = {}
+        self.picker = [{"provider": "anthropic", "model": "big-model"}, {"provider": "custom:house", "model": "small-model"}]
+        for patcher in (mock.patch.object(bridge, "NEXT_PREFS", self.root / "next-message.json"),
+                        mock.patch.object(bridge, "INTEGRATIONS", self.integrations),
+                        mock.patch.object(bridge, "STATE", self.root),
+                        mock.patch.object(bridge, "homes", return_value={"family": self.home}),
+                        mock.patch.object(bridge, "picker_models", side_effect=lambda: self.picker),
+                        mock.patch.object(bridge, "front_providers", side_effect=lambda: self.providers),
+                        mock.patch.object(bridge, "next_seen", {})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.asked = []
+
+    def say(self, role, content, calls=None, ago=60, active=1):
+        with sqlite3.connect(self.home / "state.db") as db:
+            db.execute("insert into messages (session_id, role, content, timestamp, tool_calls, active) values ('s', ?, ?, ?, ?, ?)",
+                       (role, content, time.time() - ago, calls, active))
+
+    def suggest(self, answer="Send it to Jordan", **more):
+        def post(job):
+            self.asked.append(job)
+            if isinstance(answer, Exception):
+                raise answer
+            return {"choices": [{"message": {"content": answer}}]}
+        return bridge.next_message("family", "s", post=post, **more)
+
+    def test_the_chats_own_model_is_asked_once_for_each_reply(self):
+        self.assertEqual(self.suggest(), "Send it to Jordan")
+        self.assertEqual((self.asked[0]["provider"], self.asked[0]["model"]), ("anthropic", "big-model"))
+        read = self.asked[0]["messages"][1]["content"]
+        self.assertIn("Owner: Draft a reply to Jordan\nBot: Here's a draft.", read)
+        self.assertNotIn("hidden note", read)
+        self.assertEqual(self.suggest("Something else"), "Send it to Jordan")
+        self.assertEqual(len(self.asked), 1)
+        self.say("user", "Yes, send it")
+        self.say("assistant", "Sent. Should I set a reminder to follow up?")
+        self.assertEqual(self.suggest("Remind me on Friday"), "Remind me on Friday")
+
+    def test_none_is_remembered_and_a_failure_is_not(self):
+        self.assertIsNone(self.suggest(bridge.VoiceError("no")))
+        self.assertIsNone(self.suggest("NONE"))
+        self.assertIsNone(self.suggest("Send it"))
+        self.assertEqual(len(self.asked), 2)
+
+    def test_nothing_is_read_while_it_is_off_for_all_or_for_this_bot(self):
+        self.integrations.write_text(json.dumps({"nextMessage": False}))
+        self.assertIsNone(self.suggest())
+        self.integrations.write_text("{}")
+        bridge.set_next_prefs(profile="family", on=False)
+        self.assertIsNone(self.suggest())
+        (self.root / "next-message.json").write_text("not json")
+        self.assertIsNone(self.suggest())
+        self.assertEqual(self.asked, [])
+        (self.root / "next-message.json").unlink()
+        bridge.set_next_prefs(profile="family", on=True)
+        self.assertEqual(self.suggest(), "Send it to Jordan")
+
+    def test_only_a_fresh_reply_that_ends_the_chat_gets_one(self):
+        self.assertIsNone(self.suggest(now=time.time() + bridge.NEXT_FRESH_SECONDS + 1))
+        self.say("assistant", "", calls="[{}]")
+        self.assertIsNone(self.suggest())
+        self.say("assistant", "[SILENT]")
+        self.assertIsNone(self.suggest())
+        self.say("user", "Never mind")
+        self.assertIsNone(self.suggest())
+        self.assertEqual(self.asked, [])
+
+    def test_a_message_taken_back_is_not_read(self):
+        self.say("user", "The old wording", active=0)
+        self.assertEqual(self.suggest(), "Send it to Jordan")
+        self.assertNotIn("old wording", self.asked[0]["messages"][1]["content"])
+
+    def test_the_model_follows_the_chat_unless_one_is_chosen_for_all(self):
+        def named(model, provider):
+            with sqlite3.connect(self.home / "state.db") as db:
+                db.execute("update sessions set model = ?, billing_provider = ?", (model, provider))
+            return bridge.next_model(self.home, "s")
+        self.assertEqual(named("big-model", "somewhere-else"), "hermes:anthropic/big-model".replace("hermes:", bridge.HERMES_MODEL))
+        self.providers = {"house": {"base_url": "http://127.0.0.1:1"}}
+        self.assertEqual(named("small-model", "custom"), "house/small-model")
+        self.assertEqual(named("other-model", "elsewhere"), f"{bridge.HERMES_MODEL}elsewhere/other-model")
+        self.assertEqual(named("unknown-model", "custom"), f"{bridge.HERMES_MODEL}anthropic/big-model")
+        bridge.set_next_prefs(model="custom:house/small-model")
+        self.assertEqual(named("big-model", "anthropic"), "house/small-model")
+        self.picker = self.picker[:1]
+        self.assertEqual(named("big-model", "anthropic"), f"{bridge.HERMES_MODEL}anthropic/big-model")
+
+    def test_only_one_plain_specific_line_is_offered(self):
+        said = "Owner: Draft a reply\nBot: Done."
+        for answer, kept in (("\"Send it to Jordan.\"", "Send it to Jordan."), ("<think>hm</think>Send it", "Send it"),
+                             ("NONE", None), ("none.", None), ("", None), ("Tell me more", None), ("Sounds good!", None),
+                             ("/reset", None), ("Open https://example.com", None), ("Send\nit", None), ("Send\u202e it", None),
+                             ("Draft a reply.", None), ("word " * 40, None), ("Owner: Send it", "Send it")):
+            self.assertEqual(bridge.tidy_next(answer, said), kept, answer)
+
+    def test_the_bot_list_says_who_has_it(self):
+        bridge.set_next_prefs(profile="family", on=False)
+        self.assertFalse(bridge.bot_info("family", self.home)["nextMessage"])
+        self.assertTrue(bridge.bot_info("sales", self.home)["nextMessage"])
 
 
 class RecapTests(unittest.TestCase):
@@ -6118,6 +8523,28 @@ class DictationTests(unittest.TestCase):
             with self.assertRaises(bridge.VoiceError):
                 bridge.tidy_dictation(said)
 
+    def test_the_tidys_model_is_woken_only_when_its_local_and_not_again_at_once(self):
+        asked = []
+
+        def post(job):
+            asked.append(json.loads(job.data))
+            return {"choices": [{"message": {"content": "H"}}]}
+        local = [{"id": "omlx/m", "local": True}]
+        with mock.patch.object(bridge, "front_providers", return_value={"omlx": {"name": "omlx", "base_url": "http://127.0.0.1:9"}}), \
+                mock.patch.object(bridge, "tidy_woken", 0.0):
+            with mock.patch.object(bridge, "front_models", return_value=[{"id": "omlx/m", "local": False}]):
+                self.assertFalse(bridge.wake_tidy(post=post))
+            with mock.patch.object(bridge, "front_models", return_value=local):
+                bridge.write_json(bridge.INTEGRATIONS, {"dictationTidy": False})
+                self.assertFalse(bridge.wake_tidy(post=post))
+                bridge.write_json(bridge.INTEGRATIONS, {})
+                self.assertEqual(asked, [])
+                self.assertTrue(bridge.wake_tidy(post=post))
+                self.assertFalse(bridge.wake_tidy(post=post))
+        self.assertEqual([job["max_tokens"] for job in asked], [1])
+        # What it's shown is what a real tidy starts with, so that part is already read.
+        self.assertEqual(asked[0]["messages"][:-1], bridge.tidy_messages("anything")[:-1])
+
     def test_a_faithful_tidy_is_mostly_the_same_words(self):
         self.assertTrue(bridge.tidy_is_faithful("Call Sam at 3.", "call sam at 3"))
         self.assertFalse(bridge.tidy_is_faithful("Nothing like it at all, really.", "call sam at three about the lease"))
@@ -6373,7 +8800,7 @@ class DeviceKeyTests(unittest.TestCase):
         """Pairing codes are easy to come by. Forty new devices used to push out the owner's phone, leave no
         device allowed, and let the next one allow itself."""
         phone, phone_key = bridge.new_device("Phone")
-        bridge.allow_terminal_here(phone)
+        bridge.allow_device_here(phone, "terminal")
         state = bridge.load_access()
         state["devices"][phone]["seen"] = 1.0  # long unseen, so the first to go by age
         bridge.save_access(state)
@@ -6384,7 +8811,7 @@ class DeviceKeyTests(unittest.TestCase):
             self.assertTrue(bridge.authorized(f"Bearer {phone_key}"))
             self.assertTrue(bridge.authorized(f"Bearer {made[-1][1]}"))
             # Every place taken by an allowed device: the new one still gets in, and none of them goes.
-            bridge.set_terminal_device(phone, made[-1][0], True)
+            bridge.set_allowance(phone, made[-1][0], True, "terminal")
             extra, extra_key = bridge.new_device("One more")
             self.assertEqual(set(bridge.load_access()["devices"]), {phone, made[-1][0], extra})
             self.assertTrue(bridge.authorized(f"Bearer {extra_key}"))
@@ -6410,7 +8837,7 @@ class DeviceKeyTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertIn("hermes hermit setup --terminal", body["error"]["message"])
         self.assertEqual(post("default-key", other)[0], 401)
-        bridge.allow_terminal_here(phone)
+        bridge.allow_device_here(phone, "terminal")
         self.assertEqual(post(other_key, other)[0], 403)
         status, body = post(phone_key, other)
         self.assertEqual(status, 200)
@@ -6444,6 +8871,274 @@ class ServerTests(unittest.TestCase):
             for caller in callers:
                 caller.join()
         self.assertEqual(answers, [200] * 120)
+
+
+class AllowanceTests(unittest.TestCase):
+    """A device key is easy to come by, so it alone opens neither the computer nor what guards it. Over real requests."""
+
+    def setUp(self):
+        self.root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        home = self.root / "home"
+        home.mkdir()
+        (home / ".env").write_text("API_SERVER_KEY=default-key\n")
+        self.switches = self.root / "integrations.json"
+        self.switches.write_text(json.dumps({"macScreen": True, "botBrowser": True, "terminal": False}))
+        for name, value in (("ACCESS", self.root / "access.json"), ("STATE", self.root), ("HOME", home),
+                            ("INTEGRATIONS", self.switches), ("WATCHING", self.root / "watching.json"),
+                            ("TIDINGS_STATE", self.root / "tidings.json"), ("TIDINGS_CONTEXT", self.root / "context.json"),
+                            ("DEVICE_DATA", self.root / "device-data.json"), ("WATCH_GUIDE", self.root / "watch-guide.json")):
+            self.enterContext(mock.patch.object(bridge, name, value))
+        self.enterContext(mock.patch.object(bridge, "integration_senders", {}))
+        self.enterContext(mock.patch.object(bridge, "watch_connectors", return_value=[]))
+        self.enterContext(mock.patch.object(bridge, "ensure_tidings", lambda: None))
+        self.enterContext(mock.patch.object(bridge, "browser_tabs", return_value=[]))
+        self.enterContext(mock.patch.object(bridge, "browser_bots", return_value=[]))
+        self.enterContext(mock.patch.object(bridge, "vault_status", return_value={"bots": []}))
+        self.enterContext(mock.patch.object(bridge, "browser_logins", return_value={"site": "s", "logins": [], "note": None}))
+        self.enterContext(mock.patch.object(bridge.hermit_screen, "status", return_value={"supported": True, "capture": True, "control": True}))
+        self.acted = self.enterContext(mock.patch.object(bridge.hermit_screen, "act"))
+        self.asked = self.enterContext(mock.patch.object(bridge.hermit_screen, "ask"))
+        self.filled = self.enterContext(mock.patch.object(bridge, "browser_login"))
+        self.notices = self.enterContext(mock.patch.object(bridge, "device_notice"))
+        server = bridge.Server(("127.0.0.1", 0), bridge.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.port = server.server_address[1]
+
+    def ask(self, key, path, fields=None):
+        caller = bridge.http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        self.addCleanup(caller.close)
+        caller.request("GET" if fields is None else "POST", path, None if fields is None else json.dumps(fields),
+                       {"Authorization": f"Bearer {key}"})
+        answer = caller.getresponse()
+        body = json.loads(answer.read() or b"{}")
+        error = body.get("error") if isinstance(body, dict) else None
+        return answer.status, (error.get("message") if isinstance(error, dict) else error) or body
+
+    def traded(self):
+        """A device key got with nothing but a bot's key."""
+        return self.ask("default-key", "/access/enroll", {"name": "Someone"})[1]
+
+    GUARDED = (("/screen", None), ("/screen/frame", None), ("/screen/input", {"kind": "tap"}), ("/screen/ask", {}),
+               ("/browser/tabs", None), ("/browser/frame?tab=t", None), ("/browser/open", {"url": "https://example.com"}),
+               ("/browser/input", {"kind": "tap", "tab": "t"}), ("/browser/fill", {}), ("/browser/signin", {}),
+               ("/browser/login", {}), ("/browser/vault", None))
+
+    def test_a_key_traded_for_a_bots_key_opens_none_of_it(self):
+        made = self.traded()
+        self.assertEqual(self.ask(made["token"], "/bots")[0], 200)  # it still does what a paired device needs
+        for path, fields in self.GUARDED:
+            status, said = self.ask(made["token"], path, fields)
+            self.assertEqual(status, 403, path)
+            self.assertIn("hermes hermit setup --computer", said, path)
+            status, said = self.ask("default-key", path, fields)
+            self.assertEqual(status, 403, path)
+            self.assertIn("own key", said, path)
+        # The list of logins says so where every version of the app shows a note.
+        status, said = self.ask(made["token"], "/browser/logins?site=https://acme.example")
+        self.assertEqual((status, said["logins"]), (200, []))
+        self.assertIn("hermes hermit setup --computer", said["note"])
+        self.assertEqual(self.ask("default-key", "/browser/logins?tab=t")[0], 403)
+        for done in (self.acted, self.asked, self.filled, bridge.browser_logins, bridge.vault_status, bridge.browser_tabs):
+            done.assert_not_called()
+
+    def test_it_cant_allow_itself_and_an_allowed_device_can(self):
+        phone, phone_key = bridge.new_device("Phone")
+        made = self.traded()
+        for key in (made["token"], phone_key):
+            status, said = self.ask(key, "/access/computer", {"id": made["device"], "on": True})
+            self.assertEqual(status, 403)
+            self.assertIn("hermes hermit setup --computer", said)
+        self.assertEqual(self.ask("default-key", "/access/computer", {"id": made["device"], "on": True})[0], 401)
+        bridge.allow_device_here(phone, "computer")
+        self.assertEqual(self.ask(made["token"], "/access/computer", {"id": made["device"], "on": True})[0], 403)
+        # Told both ways: from a device that's allowed, or at the computer when that one is gone.
+        said = self.ask(made["token"], "/screen")[1]
+        self.assertIn("under Devices", said)
+        self.assertIn("hermes hermit setup --computer", said)
+        status, view = self.ask(phone_key, "/access/computer", {"id": made["device"], "on": True})
+        self.assertEqual((status, view["computerApproving"], view["terminalApproving"]), (200, True, False))
+        self.assertEqual({device["id"]: device["computer"] for device in view["devices"]}, {phone: True, made["device"]: True})
+        self.assertEqual(self.ask(made["token"], "/screen")[0], 200)
+        self.assertEqual(self.ask(phone_key, "/access/computer", {"id": made["device"], "on": False})[0], 200)
+        self.assertEqual(self.ask(made["token"], "/screen")[0], 403)
+
+    def test_the_terminal_brings_the_computer_and_not_the_other_way_round(self):
+        phone, phone_key = bridge.new_device("Phone")
+        pad, pad_key = bridge.new_device("Pad")
+        bridge.allow_device_here(phone, "terminal")
+        for path, fields in (("/screen", None), ("/screen/input", {"kind": "tap"}), ("/browser/tabs", None), ("/browser/vault", None),
+                             ("/browser/logins?tab=t", None), ("/browser/login", {})):
+            self.assertEqual(self.ask(phone_key, path, fields)[0], 200, path)
+        self.assertEqual(self.ask(phone_key, "/access/computer", {"id": pad, "on": True})[0], 200)
+        self.assertEqual(self.ask(pad_key, "/screen")[0], 200)
+        self.assertEqual(self.ask(pad_key, "/access/terminal", {"id": pad, "on": True})[0], 403)
+        self.assertEqual(self.ask(pad_key, "/integrations", {"terminal": True, "changed": ["terminal"]})[0], 403)
+        self.assertEqual(bridge.terminal_devices(), {phone})
+
+    def test_an_allowed_device_is_never_pushed_out(self):
+        phone, phone_key = bridge.new_device("Phone")
+        bridge.allow_device_here(phone, "computer")
+        state = bridge.load_access()
+        state["devices"][phone]["seen"] = 1.0
+        bridge.save_access(state)
+        with mock.patch.object(bridge, "DEVICES_KEPT", 2):
+            for _ in range(5):
+                self.traded()
+        self.assertEqual(self.ask(phone_key, "/screen")[0], 200)
+
+    def test_only_an_allowed_device_turns_a_guarded_switch_on_and_any_key_turns_it_off(self):
+        phone, phone_key = bridge.new_device("Phone")
+        made = self.traded()
+        for name in bridge.GUARDED_INTEGRATIONS:
+            self.assertEqual(self.ask("default-key", "/integrations", {name: False, "changed": [name]})[0], 200)
+            self.assertFalse(bridge.integration_on(name))
+            for key in ("default-key", made["token"]):
+                # An older app names no change: its first word is only noted, and the next one differs.
+                self.ask(key, "/integrations", {name: False})
+                for fields in ({name: True, "changed": [name]}, {name: True}):
+                    self.assertEqual(self.ask(key, "/integrations", fields)[0], 403, (name, fields))
+                    self.assertFalse(bridge.integration_on(name))
+        self.assertIn("hermes hermit setup --terminal", self.ask(made["token"], "/integrations", {"terminal": True, "changed": ["terminal"]})[1])
+        # What came along with it is saved all the same, and sending one that's on already isn't turning it on.
+        self.assertEqual(self.ask("default-key", "/integrations", {"notes": True, "macScreen": True, "changed": ["notes", "macScreen"]})[0], 403)
+        self.assertEqual((bridge.integration_on("notes"), bridge.integration_on("macScreen")), (True, False))
+        bridge.allow_device_here(phone, "terminal")
+        for name in bridge.GUARDED_INTEGRATIONS:
+            self.assertEqual(self.ask(phone_key, "/integrations", {name: True, "changed": [name]})[0], 200, name)
+            self.assertEqual(self.ask("default-key", "/integrations", {name: True, "changed": [name]})[0], 200, name)
+        # With no settings saved yet, an older app's first word doesn't turn one on either.
+        self.switches.unlink()
+        self.assertEqual(self.ask("default-key", "/integrations", {"notes": True, "terminal": True, "browserLogins": True})[0], 403)
+        self.assertEqual((bridge.integration_on("notes"), bridge.integration_on("terminal"), bridge.integration_on("browserLogins")),
+                         (True, False, True))
+
+    def test_watching_widens_only_from_an_allowed_device(self):
+        phone, phone_key = bridge.new_device("Phone")
+        made = self.traded()
+        widening = ({"sources": {"mail": True}}, {"connectors": {"default/gmail": True}}, {"readers": {"health": {"default": True}}})
+        for fields in widening:
+            for key in ("default-key", made["token"]):
+                self.assertEqual(self.ask(key, "/watching", fields)[0], 403)
+        # The way in that older apps use for Calendar and Reminders is held to the same.
+        for key in ("default-key", made["token"]):
+            status, said = self.ask(key, "/tidings/settings", {"calendar": True})
+            self.assertEqual(status, 409)
+            self.assertIn("own key" if key == "default-key" else "hermes hermit setup --computer", said)
+        self.assertFalse(any(bridge.watching_state()["sources"].values()))
+        bridge.allow_device_here(phone, "computer")
+        for fields in (*widening, {"sources": {"calendar": True}}):
+            self.assertEqual(self.ask(phone_key, "/watching", fields)[0], 200)
+        # Sent again by any key it changes nothing, and any key can turn it off.
+        self.assertEqual(self.ask(made["token"], "/watching", {"sources": {"mail": True}})[0], 200)
+        self.assertEqual(self.ask("default-key", "/tidings/settings", {"calendar": True})[0], 200)
+        self.assertEqual(self.ask("default-key", "/watching", {"sources": {"mail": False}})[0], 200)
+        self.assertFalse(bridge.watching_on("mail"))
+
+    def test_every_new_key_is_announced(self):
+        made = self.traded()
+        deadline = time.time() + 5
+        while not self.notices.called and time.time() < deadline:
+            time.sleep(0.01)
+        title, text, data = self.notices.call_args.args
+        self.assertEqual((title, data), ("New device", {"access": True}))
+        self.assertIn("Someone", text)
+        self.assertNotIn(made["token"], text)
+        with mock.patch.object(bridge, "use_relay", return_value=True), mock.patch.object(bridge, "push") as push:
+            DEVICE_NOTICE("New device", "Someone", {"access": True})
+        push.assert_called_once_with("default", "Someone", {"access": True}, title="New device")
+
+
+class KeptAliveTests(unittest.TestCase):
+    """One request's body must never be read as the next request, over a real socket."""
+
+    def setUp(self):
+        folder = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(bridge, "ACCESS", folder / "access.json"))
+        self.enterContext(mock.patch.object(bridge, "STATE", folder))
+        self.enterContext(mock.patch.object(bridge, "homes", return_value={"default": folder}))
+        self.ran = []
+        real = bridge.Handler.parse_request
+
+        def noted(handler):
+            done = real(handler)
+            self.ran.append(getattr(handler, "path", None))
+            return done
+        self.enterContext(mock.patch.object(bridge.Handler, "parse_request", noted))
+        server = bridge.Server(("127.0.0.1", 0), bridge.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.port = server.server_address[1]
+
+    def send(self, data):
+        """Everything the bridge says back until it closes, or goes quiet for a moment."""
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as caller:
+            caller.sendall(data)
+            caller.settimeout(1.5)
+            said = b""
+            try:
+                while piece := caller.recv(65536):
+                    said += piece
+            except TimeoutError:
+                return said, False
+            return said, True
+
+    INNER = b"GET /health?inner HTTP/1.1\r\nHost: x\r\n\r\n"
+
+    def alone(self, first):
+        """The outer request is answered, once, and the connection ends there."""
+        self.ran.clear()
+        said, closed = self.send(first + self.INNER)
+        self.assertTrue(closed, first)
+        self.assertEqual(said.count(b"HTTP/1.1 "), 1, said)
+        self.assertEqual(said.lower().count(b"connection: close"), 1, said)
+        self.assertNotIn("/health?inner", self.ran)
+        return said
+
+    def test_a_body_nobody_reads_never_becomes_a_request(self):
+        length = b"Content-Length: %d\r\n\r\n" % len(self.INNER)
+        self.assertIn(b"200 OK", self.alone(b"GET /health HTTP/1.1\r\nHost: x\r\n" + length))
+        for start in (b"GET /nowhere", b"PUT /nowhere", b"DELETE /nowhere", b"POST /nowhere", b"BREW /nowhere", b"GET /apps/" + b"x" * 30 + b"/api/a",
+                      b"GET /hermes/default/v1/runs", b"POST /pair/new", b"POST /uploads", b"POST /dictation", b"POST /updates/bridge"):
+            self.alone(start + b" HTTP/1.1\r\nHost: x\r\n" + length)
+
+    def test_a_body_over_the_limit_leaves_nothing_behind(self):
+        body = b"x" * 5000
+        said, closed = self.send(b"POST /access/enroll HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % (len(body) + len(self.INNER))
+                                 + body + self.INNER)
+        self.assertTrue(closed)
+        self.assertIn(b"401", said.split(b"\r\n")[0])
+        self.assertEqual(self.ran, ["/access/enroll"])
+
+    def test_a_length_that_could_be_read_two_ways_is_refused(self):
+        size = b"%d" % len(self.INNER)
+        for headers in (b"Transfer-Encoding: chunked", b"Transfer-Encoding: chunked\r\nContent-Length: " + size,
+                        b"Content-Length: 0\r\nContent-Length: " + size, b"Content-Length: 0\r\nContent-Length: 0",
+                        b"Content-Length: 0, " + size, b"Content-Length: -1", b"Content-Length: +0", b"Content-Length: 1_0",
+                        b"Content-Length:", b"Content-Length: x", b"Content-Length : " + size, b"Content-Length: 0\r\n " + size,
+                        b"X-Note: a\r\n Content-Length: " + size):
+            said = self.alone(b"POST /presence HTTP/1.1\r\nHost: x\r\n" + headers + b"\r\n\r\n")
+            self.assertIn(b"400", said.split(b"\r\n")[0], headers)
+
+    def test_an_ordinary_connection_still_carries_one_request_after_another(self):
+        caller = bridge.http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        self.addCleanup(caller.close)
+        caller.connect()
+        kept = caller.sock
+        with mock.patch.object(bridge, "authorized", return_value=True):
+            for method, path, body, status in (("GET", "/health", None, 200), ("POST", "/presence", b'{"session": ""}', 200),
+                                               ("GET", "/nowhere", None, 404), ("POST", "/presence", b"[", 400),
+                                               ("POST", "/presence", b"{}", 200), ("GET", "/health", None, 200)):
+                caller.request(method, path, body, {"Content-Type": "application/json"})
+                answer = caller.getresponse()
+                answer.read()
+                self.assertEqual((answer.status, answer.getheader("Connection")), (status, None), path)
+                self.assertIs(caller.sock, kept, path)
+        # Two sent together are two requests, as they always were.
+        said, closed = self.send(self.INNER * 2)
+        self.assertEqual((said.count(b"200 OK"), closed), (2, False))
 
 
 MESSAGES_PAGE = json.dumps({"next": "c2", "data": [
@@ -6824,13 +9519,15 @@ class BotBrowserTests(unittest.TestCase):
         view.keep_in_front()
         self.assertEqual([m for m, _ in view.sent], ["Runtime.evaluate"])
 
-    def test_only_a_device_with_its_own_key_may_use_it(self):
+    def test_only_an_allowed_device_may_use_it(self):
         with mock.patch.object(bridge, "authorized", return_value=True), \
-                mock.patch.object(bridge, "device_for", side_effect=lambda token: "phone" if token == "hd_x" else None):
-            self.assertTrue(bridge.browser_allowed("Bearer hd_x"))
-            self.assertFalse(bridge.browser_allowed("Bearer a-bots-key"))
+                mock.patch.object(bridge, "allowed_devices", return_value={"phone"}), \
+                mock.patch.object(bridge, "device_for", side_effect={"hd_x": "phone", "hd_new": "new"}.get):
+            self.assertIsNone(bridge.browser_refusal("Bearer hd_x"))
+            self.assertIn("own key", bridge.browser_refusal("Bearer a-bots-key"))
+            self.assertIn("isn't allowed", bridge.browser_refusal("Bearer hd_new"))
         with mock.patch.object(bridge, "authorized", return_value=False):
-            self.assertFalse(bridge.browser_allowed("Bearer hd_x"))
+            self.assertIn("own key", bridge.browser_refusal("Bearer hd_x"))
 
     def test_a_tap_lands_where_it_was_made_on_the_page(self):
         view = self.view()
@@ -6947,6 +9644,277 @@ class BotBrowserTests(unittest.TestCase):
         with mock.patch.object(bridge, "browser_json", return_value=pages), \
                 mock.patch.object(bridge, "browser_openers", return_value={"b": "a"}):
             self.assertEqual([t.get("opener") for t in bridge.browser_tabs()], [None, "a"])
+
+    def test_a_tab_names_the_bot_on_it_and_loses_the_tools_mark(self):
+        pages = [{"id": "AAAAAAAA1", "type": "page", "title": "\U0001F434 Shop", "url": "https://x.example/"},
+                 {"id": "BBBBBBBB2", "type": "page", "title": "Mail", "url": "https://y.example/"},
+                 {"id": "CCCCCCCC3", "type": "page", "title": "News", "url": "https://z.example/"}]
+        with mock.patch.object(bridge, "browser_json", return_value=pages), \
+                mock.patch.object(bridge, "browser_openers", return_value={}), \
+                mock.patch.dict(bridge.browser_owners, {}, clear=True):
+            bridge.note_browser_tab({"session": "s1", "profile": "sales", "tab": "BBBBBBBB2"})
+            tabs = {tab["id"]: tab for tab in bridge.browser_tabs()}
+            self.assertEqual(tabs["AAAAAAAA1"]["title"], "Shop")
+            self.assertTrue(tabs["AAAAAAAA1"]["held"])
+            self.assertNotIn("bot", tabs["AAAAAAAA1"])
+            self.assertEqual((tabs["BBBBBBBB2"]["bot"], tabs["BBBBBBBB2"]["held"]), ("sales", True))
+            self.assertNotIn("held", tabs["CCCCCCCC3"])
+            # The same session moves to another tab: it's on one at a time.
+            bridge.note_browser_tab({"session": "s1", "profile": "sales", "tab": "CCCCCCCC3"})
+            tabs = {tab["id"]: tab for tab in bridge.browser_tabs()}
+            self.assertNotIn("bot", tabs["BBBBBBBB2"])
+            self.assertEqual(tabs["CCCCCCCC3"]["bot"], "sales")
+            # Nonsense is dropped, and a closed tab is forgotten.
+            bridge.note_browser_tab({"session": "s2", "profile": "../x", "tab": "AAAAAAAA1"})
+            bridge.note_browser_tab({"session": "s2", "profile": "ops", "tab": "x y"})
+            self.assertNotIn("bot", {tab["id"]: tab for tab in bridge.browser_tabs()}["AAAAAAAA1"])
+        with mock.patch.object(bridge, "browser_json", return_value=pages[:1]), \
+                mock.patch.object(bridge, "browser_openers", return_value={}):
+            bridge.browser_tabs()
+            self.assertEqual(bridge.browser_owners, {})
+
+    def test_the_screen_takes_its_switch_and_a_devices_own_key(self):
+        with mock.patch.object(bridge, "key_device", return_value=None), \
+                mock.patch.object(bridge, "integration_on", return_value=True):
+            self.assertIn("own key", bridge.screen_refusal("Bearer x"))
+        with mock.patch.object(bridge, "key_device", return_value="phone"), \
+                mock.patch.object(bridge, "allowed_devices", return_value={"phone"}):
+            with mock.patch.object(bridge, "integration_on", return_value=False):
+                self.assertIn("Turn on Computer screen", bridge.screen_refusal("Bearer x"))
+            with mock.patch.object(bridge, "integration_on", return_value=True):
+                self.assertIsNone(bridge.screen_refusal("Bearer x"))
+        # Off until turned on, and an app that doesn't know the switch leaves it as it was.
+        self.assertIn("macScreen", bridge.KEPT_INTEGRATIONS)
+        self.assertNotIn("macScreen", bridge.ON_UNLESS_OFF)
+
+    def test_a_screen_picture_fits_its_limit_and_a_touch_lands_on_the_display(self):
+        screen = bridge.hermit_screen
+        self.assertEqual(screen.scaled(3840, 2160, 1920), (1920, 1080))
+        self.assertEqual(screen.scaled(1280, 800, 1920), (1280, 800))
+        self.assertEqual(screen.scaled(1080, 1920, 640), (360, 640))
+        bounds = (0.0, 0.0, 1920.0, 1080.0)
+        self.assertEqual(screen.place(0, 0, bounds), (0.0, 0.0))
+        self.assertEqual(screen.place(1, 1, bounds), (1919.0, 1079.0))
+        # Off the picture is held to its edge, and a second display's own corner is kept.
+        self.assertEqual(screen.place(-3, 7, (100.0, -50.0, 1000.0, 500.0)), (100.0, 449.0))
+
+    def test_the_screen_is_pictured_only_when_it_changes_and_only_while_watched(self):
+        screen = bridge.hermit_screen
+        shots = iter([(b"one", 1, (8, 6)), (None, 1, (8, 6)), (b"two", 2, (8, 6))])
+        asked = []
+
+        def grab(limit, last):
+            asked.append((limit, last))
+            return next(shots, (None, 2, (8, 6)))
+        with mock.patch.object(screen, "FRAME_WAIT", 1.0):
+            view = screen.ScreenView(640, grab=grab, pause=0.01)
+            seq, frame, size = view.next_frame(0)
+            self.assertEqual((seq, frame, size), (1, b"one", (8, 6)))
+            seq, frame, _ = view.next_frame(1)
+            self.assertEqual((seq, frame), (2, b"two"))
+            # Still: the wait ends with nothing newer.
+            with mock.patch.object(screen, "FRAME_WAIT", 0.1):
+                self.assertEqual(view.next_frame(2)[0], 2)
+            self.assertEqual(asked[1], (640, 1))
+            with mock.patch.object(screen, "IDLE", 0):
+                time.sleep(0.1)
+            self.assertTrue(view.closed)
+
+    def test_a_refused_screen_says_why_instead_of_showing_a_picture(self):
+        screen = bridge.hermit_screen
+
+        def grab(limit, last):
+            raise screen.ScreenError("The computer hasn't allowed screen recording yet")
+        view = screen.ScreenView(640, grab=grab, pause=0.01)
+        with self.assertRaisesRegex(screen.ScreenError, "screen recording"):
+            view.next_frame(0)
+        view.closed = True
+        with mock.patch.object(screen, "libraries", return_value=None):
+            self.assertEqual(screen.status(), {"supported": False, "capture": False, "control": False, "restart": False})
+            with self.assertRaises(screen.ScreenError):
+                screen.act({"kind": "tap", "x": 0.5, "y": 0.5})
+            with self.assertRaises(screen.ScreenError):
+                screen.grab(640)
+
+    def test_saved_logins_fit_a_page_only_by_its_exact_site(self):
+        vault = bridge.hermit_vault
+        found = {"logins": [{"id": "op:1", "label": "Acme", "username": "ada@example.com", "source": "1Password",
+                             "origins": ["https://acme.example", "https://login.acme.example"]},
+                            {"id": "op:2", "label": "Other", "username": "", "source": "1Password", "origins": ["https://other.example"]}],
+                 "sources": ["1Password"], "locked": []}
+        self.assertEqual(vault.matching(found, "https://login.acme.example"),
+                         [{"id": "op:1", "label": "Acme", "username": "ada@example.com", "source": "1Password"}])
+        self.assertEqual(vault.matching(found, "https://evil.acme.example"), [])
+        self.assertEqual(vault.matching(found, "http://acme.example"), [])
+        bot = vault.Bot(pathlib.Path("/nowhere"), "python3", pathlib.Path("/agent"), {})
+        answer = {"origins": ["https://acme.example"], "username": "ada@example.com", "password": "hunter2", "code": ""}
+        with mock.patch.object(vault, "ask", return_value=answer):
+            self.assertEqual(vault.secret(bot, "op:1", "https://acme.example"), ("ada@example.com", "hunter2"))
+            with self.assertRaisesRegex(vault.VaultError, "another site"):
+                vault.secret(bot, "op:1", "https://other.example")
+            with self.assertRaisesRegex(vault.VaultError, "no one-time code"):
+                vault.code(bot, "op:1", "https://acme.example")
+            with self.assertRaisesRegex(vault.VaultError, "another site"):
+                vault.code(bot, "op:1", "https://other.example")
+
+    def test_a_vault_that_fails_never_quotes_what_it_printed(self):
+        vault = bridge.hermit_vault
+        bot = vault.Bot(pathlib.Path("/nowhere"), "python3", pathlib.Path("/agent"), {})
+        for done in (mock.Mock(returncode=1, stdout="hunter2", stderr="hunter2"), mock.Mock(returncode=0, stdout="hunter2 not json", stderr="")):
+            with mock.patch.object(vault.subprocess, "run", return_value=done):
+                with self.assertRaises(vault.VaultError) as raised:
+                    vault.ask(bot, "secret", {"id": "op:1"})
+            self.assertNotIn("hunter2", str(raised.exception))
+        with mock.patch.object(vault.subprocess, "run", return_value=mock.Mock(returncode=0, stdout='{"error": "That login isn\'t there any more"}')):
+            with self.assertRaisesRegex(vault.VaultError, "isn't there"):
+                vault.ask(bot, "secret", {"id": "op:9"})
+
+    def test_the_vault_lists_names_and_sites_and_never_a_password(self):
+        vault = bridge.hermit_vault
+        item = mock.Mock(id="op:1", kind="login", label="Acme", identifier="ada@example.com", origin="https://acme.example",
+                         allowed_origins=("https://acme.example",))
+        card = mock.Mock(id="op:3", kind="card", label="Visa", identifier=None, origin=None, allowed_origins=())
+        open_one = mock.Mock(display_name="1Password", is_unlocked=lambda: True, list_items=lambda: [item, card])
+        open_one.name = "onepassword"
+        shut = mock.Mock(display_name="Bitwarden", is_unlocked=lambda: False)
+        shut.name = "bitwarden"
+        empty = mock.Mock(display_name="", is_unlocked=lambda: True, list_items=lambda: [])
+        empty.name = "local"
+        listed = vault.listed([empty, open_one, shut])
+        self.assertEqual(listed, {"logins": [{"id": "op:1", "label": "Acme", "username": "ada@example.com",
+                                              "origins": ["https://acme.example"], "source": "1Password"}],
+                                  "sources": ["1Password"], "locked": ["Bitwarden"]})
+        open_one.resolve_password.assert_not_called()
+
+    def test_a_page_with_no_saved_login_says_why(self):
+        tabs = [{"id": "t1", "url": "https://acme.example/login", "title": "Sign in"}]
+        cases = (({"logins": [], "sources": ["1Password"], "locked": []}, "No login for acme.example in what your bots can see in 1Password"),
+                 ({"logins": [], "sources": [], "locked": ["1Password"]}, "1Password isn't open to this bot on the"),
+                 ({"logins": [], "sources": [], "locked": []}, "Hermes has no password manager set up"))
+        for found, note in cases:
+            with mock.patch.object(bridge, "browser_tabs", return_value=tabs), \
+                    mock.patch.object(bridge.hermit_vault, "logins", return_value=found):
+                answer = bridge.browser_logins("t1", "sales")
+            self.assertEqual((answer["site"], answer["logins"]), ("https://acme.example", []))
+            self.assertIn(note, answer["note"])
+        found = {"logins": [{"id": "op:1", "label": "Acme", "username": "ada@example.com", "source": "1Password",
+                             "origins": ["https://acme.example"]}], "sources": ["1Password"], "locked": []}
+        with mock.patch.object(bridge, "browser_tabs", return_value=tabs), mock.patch.object(bridge.hermit_vault, "logins", return_value=found):
+            self.assertIsNone(bridge.browser_logins("t1", "sales")["note"])
+            self.assertEqual(len(bridge.browser_logins("", "sales", "https://acme.example/else")["logins"]), 1)
+            with self.assertRaises(bridge.BrowserError):
+                bridge.browser_logins("gone", "sales")
+
+    def test_a_saved_login_is_filled_only_into_a_tab_on_its_own_site_and_only_while_on(self):
+        with mock.patch.object(bridge, "browser_refusal", return_value=None):
+            with mock.patch.object(bridge, "integration_on", return_value=False):
+                self.assertIn("Turn on Saved logins", bridge.logins_refusal("Bearer x"))
+            with mock.patch.object(bridge, "integration_on", return_value=True):
+                self.assertIsNone(bridge.logins_refusal("Bearer x"))
+        self.assertIn("own key", bridge.logins_refusal("Bearer x"))
+        self.assertIn("browserLogins", bridge.ON_UNLESS_OFF)
+        tabs = [{"id": "t1", "url": "https://acme.example/login", "title": "Sign in"}]
+        view = mock.Mock()
+        fields = {"site": "https://acme.example", "tab": "t1", "id": "op:1", "profile": "sales"}
+        with mock.patch.object(bridge, "browser_tabs", return_value=tabs), mock.patch.object(bridge, "browser_view", return_value=view), \
+                mock.patch.object(bridge.hermit_vault, "secret", return_value=("ada@example.com", "hunter2")) as secret, \
+                mock.patch.object(bridge.hermit_vault, "code", return_value="123456") as code:
+            bridge.browser_login(fields)
+            view.sign_in.assert_called_once_with("ada@example.com", "hunter2")
+            self.assertEqual(secret.call_args.args[1:], ("op:1", "https://acme.example"))
+            bridge.browser_login({**fields, "code": True})
+            view.fill.assert_called_once_with("123456", enter=True)
+            self.assertEqual(code.call_args.args[1:], ("op:1", "https://acme.example"))
+            # A tab that has moved to another site gets nothing, and the vault isn't asked.
+            secret.reset_mock()
+            with self.assertRaises(bridge.BrowserError):
+                bridge.browser_login({**fields, "site": "https://other.example"})
+            secret.assert_not_called()
+        with mock.patch.object(bridge, "browser_tabs", return_value=tabs), mock.patch.object(bridge, "browser_view", return_value=view), \
+                mock.patch.object(bridge.hermit_vault, "secret", side_effect=bridge.hermit_vault.VaultError("That login is saved for another site")):
+            with self.assertRaisesRegex(bridge.BrowserError, "another site"):
+                bridge.browser_login(fields)
+
+    def test_recording_allowed_since_the_bridge_started_restarts_a_bridge_launchd_runs(self):
+        screen = bridge.hermit_screen
+        allowed = {"supported": True, "capture": False, "control": True, "restart": True}
+        with mock.patch.object(screen, "status", return_value=allowed), \
+                mock.patch.object(bridge, "integration_on", return_value=True), \
+                mock.patch.object(bridge.threading, "Timer") as timer:
+            # Run by hand: it says so, and stays up.
+            with mock.patch.object(bridge, "under_launchd", return_value=False):
+                self.assertTrue(bridge.screen_state()["restart"])
+            timer.assert_not_called()
+            # Just started: a wrong answer mustn't stop it again and again.
+            with mock.patch.object(bridge, "under_launchd", return_value=True):
+                with mock.patch.object(bridge, "STARTED", time.monotonic()):
+                    bridge.screen_state()
+                timer.assert_not_called()
+                with mock.patch.object(bridge, "STARTED", time.monotonic() - 60):
+                    self.assertTrue(bridge.screen_state()["restart"])
+                timer.assert_called_once()
+                self.assertIs(timer.call_args.args[1], os._exit)
+        with mock.patch.object(screen, "status", return_value={**allowed, "restart": False}), \
+                mock.patch.object(bridge, "integration_on", return_value=True), \
+                mock.patch.object(bridge, "under_launchd", return_value=True), \
+                mock.patch.object(bridge, "STARTED", time.monotonic() - 60), \
+                mock.patch.object(bridge.threading, "Timer") as timer:
+            bridge.screen_state()
+            timer.assert_not_called()
+
+    def test_a_fresh_look_at_recording_is_asked_of_a_new_program_and_kept_a_moment(self):
+        screen = bridge.hermit_screen
+        done = mock.Mock(stdout="1\n")
+        with mock.patch.object(screen, "fresh_seen", (0.0, False)), \
+                mock.patch.object(screen.time, "monotonic", return_value=1000.0), \
+                mock.patch.object(screen.subprocess, "run", return_value=done) as run:
+            self.assertTrue(screen.fresh_capture())
+            self.assertTrue(screen.fresh_capture())
+            run.assert_called_once()
+        with mock.patch.object(screen, "fresh_seen", (0.0, True)), \
+                mock.patch.object(screen.time, "monotonic", return_value=1000.0), \
+                mock.patch.object(screen.subprocess, "run", side_effect=OSError):
+            self.assertFalse(screen.fresh_capture())
+
+    def test_nothing_reaches_the_computer_without_its_permission_or_outside_the_list(self):
+        screen = bridge.hermit_screen
+        cg, cf, ax = mock.Mock(), mock.Mock(), mock.Mock()
+        cg.CGDisplayBounds.return_value = screen.CGRect(screen.CGPoint(0, 0), screen.CGSize(1920, 1080))
+        with mock.patch.object(screen, "libraries", return_value=(cg, cf, mock.Mock(), ax)):
+            ax.AXIsProcessTrusted.return_value = False
+            with self.assertRaisesRegex(screen.ScreenError, "control"):
+                screen.act({"kind": "tap", "x": 0.5, "y": 0.5})
+            cg.CGEventPost.assert_not_called()
+            ax.AXIsProcessTrusted.return_value = True
+            for refused in ({"kind": "run", "command": "x"}, {"kind": "key", "key": "F13"}, {}):
+                with self.assertRaises(screen.ScreenError):
+                    screen.act(refused)
+            cg.CGEventPost.assert_not_called()
+            screen.act({"kind": "tap", "x": 0.5, "y": 0.5, "clicks": 2})
+            kinds = [call.args[1] for call in cg.CGEventCreateMouseEvent.call_args_list]
+            self.assertEqual(kinds, [screen.MOVED, screen.LEFT_DOWN, screen.LEFT_UP])
+            at = cg.CGEventCreateMouseEvent.call_args_list[1].args[2]
+            self.assertEqual((at.x, at.y), (959.5, 539.5))
+            self.assertEqual(cg.CGEventPost.call_count, 3)
+            cg.reset_mock()
+            screen.act({"kind": "key", "key": "c", "modifiers": ["command", "nonsense"]})
+            self.assertEqual(cg.CGEventCreateKeyboardEvent.call_args_list[0].args[1:], (8, True))
+            self.assertEqual(cg.CGEventSetFlags.call_args.args[1], 1 << 20)
+            cg.reset_mock()
+            # A finger's travel down the picture turns the wheel the other way, as a trackpad does.
+            screen.act({"kind": "scroll", "x": 0.5, "y": 0.5, "dy": 40})
+            self.assertEqual(cg.CGEventCreateScrollWheelEvent2.call_args.args[3], -40)
+
+    def test_only_bots_set_to_the_bot_browser_are_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            settings = {"sales": "browser:\n  cdp_url: http://127.0.0.1:9230\n", "own": "browser:\n  cdp_url: http://127.0.0.1:9224\n",
+                        "away": "browser:\n  cdp_url: http://203.0.113.5:9230\n", "none": "model: x\n", "broken": "browser: [\n"}
+            for name, text in settings.items():
+                (root / name).mkdir()
+                (root / name / "config.yaml").write_text(text)
+            with mock.patch.object(bridge, "homes", return_value={name: root / name for name in settings}):
+                self.assertEqual(bridge.browser_bots(), ["sales"])
 
     def test_a_cards_entry_goes_only_to_a_tab_on_its_site(self):
         tabs = [{"id": "t1", "title": "Evil", "url": "https://accounts.google.com.evil.example/login"},
@@ -7072,6 +10040,25 @@ class PickerExtrasTests(unittest.TestCase):
         self.assertEqual(len(bridge.picker_models()), 1)
         bridge.PICKER_EXTRAS.write_text(json.dumps([{"provider": "x", "model": "bad name; rm"}, {"model": "y"}]))
         self.assertEqual(len(bridge.picker_models()), 1)
+
+
+class VoiceModelTests(unittest.TestCase):
+    """Each service is asked for its own model, since a name from the other is refused or quietly replaced."""
+
+    def asked(self, billing, answer):
+        with tempfile.TemporaryDirectory() as folder:
+            key = pathlib.Path(folder) / "openai.key"
+            key.write_text("made-up")
+            with mock.patch.object(bridge, "OPENAI_KEY", key), \
+                    mock.patch.object(bridge, "codex_credentials", return_value=("made-up", "acct")), \
+                    mock.patch.object(bridge, "voice_config", side_effect=lambda model, *_: {"model": model}), \
+                    mock.patch.object(bridge, "post_json", return_value=answer) as post:
+                bridge.start_voice_session(billing, "v=0", "Hi", None)
+        return post.call_args.args[2]["session"]["model"]
+
+    def test_a_key_and_a_subscription_ask_for_their_own(self):
+        self.assertEqual(self.asked("api", (201, "{}", "")), "gpt-live-1.2")
+        self.assertEqual(self.asked("subscription", (201, "v=0", "/calls/rtc_1")), "gpt-live-1.1-codex")
 
 
 if __name__ == "__main__":

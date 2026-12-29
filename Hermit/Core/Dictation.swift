@@ -49,12 +49,18 @@ protocol StretchTranscriber: Sendable {
     /// Gets ready while the person starts talking, such as loading a model or waking the Mac's hearing.
     func prepare() async
     func transcribe(_ wav: Data) async throws -> String
+    /// The same for a stretch still being said, which is only for show: it may give up sooner, and nothing is lost.
+    func glance(_ wav: Data) async throws -> String
     /// The longest sound it hears in one go, in seconds, for writing several stretches out again together.
     var window: Double { get }
+    /// Quick enough, and near enough, to write out the stretch being said about once a second.
+    var writesAsYouSpeak: Bool { get }
 }
 
 extension StretchTranscriber {
     var window: Double { 28 }
+    var writesAsYouSpeak: Bool { false }
+    func glance(_ wav: Data) async throws -> String { try await transcribe(wav) }
 }
 
 /// A reason dictation stopped, written for the person.
@@ -85,8 +91,8 @@ struct DictationPieces {
 
 /// Dictation that hears whole stretches. This device records the whole session and finds each pause with the call's
 /// own listener; each stretch is written out by a transcriber, one at a time and in order, and added to the
-/// transcript. At a longer pause, and at Stop, the last stretches are written out again as one piece of sound, so
-/// a sentence is heard as a whole rather than in parts. Stopping writes out what was being said too. If a stretch
+/// transcript. Nothing is read over while listening: the transcriber does one thing at a time, so a second look in
+/// a pause held up the words said after it. `reread()` does that once listening is over. Stopping writes out what was being said too. If a stretch
 /// can't be written out, dictation stops and says why, and what was already written stays: it never switches to
 /// another engine.
 @MainActor
@@ -95,38 +101,45 @@ final class StretchDictation {
     private(set) var isListening = false
     /// Stretches heard and not yet written out.
     private(set) var pending = 0
-    /// Writing the last stretches out again as one.
-    private(set) var isRechecking = false
     private(set) var transcript = ""
     var errorText: String?
 
     /// One stretch, or several written out again together, and where it is in the recording.
-    struct Piece: Equatable {
+    struct Piece: Equatable, Sendable {
         var range: Range<Int>
         var text: String
     }
 
     @ObservationIgnored private var listener: CallListener?
-    /// The whole recording, kept after Stop for the last second pass.
-    @ObservationIgnored private var recording: ((Range<Int>) -> Data?)?
+    /// The whole recording, kept after Stop for reading it over.
+    @ObservationIgnored private var recording: (@Sendable (Range<Int>) -> Data?)?
     @ObservationIgnored private var transcriber: (any StretchTranscriber)?
     @ObservationIgnored private var onText: ((String) -> Void)?
-    @ObservationIgnored private var onRevise: ((String) -> Bool)?
     @ObservationIgnored private var queue: Task<Void, Never>?
-    @ObservationIgnored private var pauseWatch: Task<Void, Never>?
     @ObservationIgnored private(set) var pieces: [Piece] = []
-    /// The span last written out again, so the same one isn't done twice.
-    @ObservationIgnored private var lastPass: Range<Int>?
     /// Bumped on every start and on a failure, so stretches from an old session are dropped.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var isStarting = false
+    /// Replaced in tests, which can't answer the system's question.
+    @ObservationIgnored var askPermission: () async -> Bool = { await AVAudioApplication.requestRecordPermission() }
+    /// The stretch being said, as last written out, shown after the finished pieces until its own piece lands.
+    @ObservationIgnored private(set) var saying = ""
+    @ObservationIgnored private var liveWatch: Task<Void, Never>?
+    /// Stretches up to this sample are finished, so a late look at one of them is dropped.
+    @ObservationIgnored private var finishedUpTo = 0
+    /// How many times the stretch being said was written out this session, and the seconds that took.
+    @ObservationIgnored private(set) var live = (passes: 0, busy: 0.0)
 
-    var isBusy: Bool { isListening || pending > 0 || isRechecking }
+    /// Words as you speak, for the engines that can: the stretch in progress is written out about once a second.
+    static let liveKey = "dictationLive"
+    /// The least sound worth writing out, and the least new sound before doing it again, in samples.
+    nonisolated static let liveLeast = 16_000 * 12 / 10, liveStep = 16_000 * 8 / 10
+    /// Each look hears the whole stretch again, so looks spread out as it grows.
+    nonisolated static func liveStep(at length: Int) -> Int { max(liveStep, length / 10) }
+
+    var isBusy: Bool { isListening || pending > 0 }
     /// How loud the microphone is, 0 to about 0.3, for the waveform.
     var level: Double { listener?.level ?? 0 }
-
-    /// How long a pause has to be before the last stretches are written out again together.
-    static let pauseForPass: Duration = .milliseconds(1_400)
 
     /// The call's pause finder, cut a little sooner: Whisper hears 30 seconds at a time, and a stretch also carries
     /// the moment before speech and the rest of one cut for length.
@@ -136,15 +149,17 @@ final class StretchDictation {
         // Short answers such as "yes" are words in dictation. The quiet before and after is kept around them.
         detector.minSpeech = 0.2
         // Dictating is quieter than a call: the phone is further away and people speak softly. Measured on an
-        // iPhone in a quiet room, the room was 0.0003 to 0.002 and soft speech peaked at 0.006 to 0.012, under
-        // a call's bar of 0.008, so nothing was ever written out. The room's own level still raises the bar.
-        detector.startFloor = 0.004
-        detector.stayFloor = 0.003
+        // iPhone in a quiet room, the room was 0.0003 to 0.002 and soft speech peaked at 0.006 to 0.012. Peaks
+        // aren't words, though: most of a sentence is far below its loudest moment, and a bar at 0.004 threw away
+        // a fifth to a half of the words. So the bar sits just over a quiet room, and a louder room raises it.
+        detector.startFloor = 0.0016
+        detector.stayFloor = 0.0011
+        detector.noiseFloor = 0.0005
+        detector.learnsFromDips = true
         return detector
     }
 
-    func start(with transcriber: any StretchTranscriber, onText: @escaping (String) -> Void,
-               onRevise: @escaping (String) -> Bool = { _ in false }) async {
+    func start(with transcriber: any StretchTranscriber, onText: @escaping (String) -> Void) async {
         guard !isStarting else { return }
         isStarting = true
         defer { isStarting = false }
@@ -152,12 +167,16 @@ final class StretchDictation {
         errorText = nil
         // Only the microphone: the words are written out by the Mac or by Whisper, not by Apple.
         VoiceLog.note("dictation: starting with \(type(of: transcriber))")
-        guard await AVAudioApplication.requestRecordPermission() else {
+        // The question can sit there while the chat is left, which cancels this one: the microphone stays off.
+        let asked = generation
+        let allowed = await askPermission()
+        guard asked == generation else { return }
+        guard allowed else {
             VoiceLog.note("dictation: no microphone permission")
             errorText = "Allow the microphone for Hermit in Settings."
             return
         }
-        let session = attach(transcriber, onText: onText, onRevise: onRevise)
+        let session = attach(transcriber, onText: onText)
         Task { await transcriber.prepare() }
         do {
             let audio = AVAudioSession.sharedInstance()
@@ -167,7 +186,6 @@ final class StretchDictation {
             listener.onStretch = { [weak self] wav, range in
                 Task { @MainActor in self?.heard(wav, range: range, session: session) }
             }
-            listener.onSpeechStarted = { [weak self] _ in Task { @MainActor in self?.pauseWatch?.cancel() } }
             #if DEBUG
             if let file = ProcessInfo.processInfo.environment["HERMES_DICTATION_FILE"] {
                 try listener.play(URL(filePath: file))
@@ -182,6 +200,14 @@ final class StretchDictation {
             self.listener = listener
             recording = listener.audio
             isListening = true
+            var asYouSpeak = transcriber.writesAsYouSpeak
+            #if DEBUG
+            // HERMES_DICTATION_LIVE: any engine writes as you speak, to try it where Whisper has no model.
+            if ProcessInfo.processInfo.environment["HERMES_DICTATION_LIVE"] != nil { asYouSpeak = true }
+            #endif
+            if asYouSpeak, UserDefaults.standard.object(forKey: Self.liveKey) as? Bool ?? true {
+                watchLive(listener, session: session)
+            }
         } catch {
             VoiceLog.note("dictation: didn't start: \(error)")
             errorText = AppStore.friendly(error)
@@ -192,20 +218,20 @@ final class StretchDictation {
     /// A new session for this transcriber, with nothing heard yet. Tests feed it stretches without a microphone.
     @discardableResult
     func attach(_ transcriber: any StretchTranscriber, onText: @escaping (String) -> Void,
-                onRevise: @escaping (String) -> Bool = { _ in false },
-                recording: ((Range<Int>) -> Data?)? = nil) -> Int {
+                recording: (@Sendable (Range<Int>) -> Data?)? = nil) -> Int {
         generation += 1
         self.transcriber = transcriber
         self.onText = onText
-        self.onRevise = onRevise
         self.recording = recording
         pieces = []
-        lastPass = nil
         transcript = ""
+        saying = ""
+        finishedUpTo = 0
+        live = (0, 0)
         return generation
     }
 
-    /// Waits until every stretch heard so far is written out, and any second pass has finished.
+    /// Waits until every stretch heard so far is written out.
     func settle() async {
         while let queue {
             await queue.value
@@ -213,37 +239,44 @@ final class StretchDictation {
         }
     }
 
-    /// Stops listening. What was being said is still written out, and so is anything waiting, and then the
-    /// last stretches are written out again together.
+    /// Stops listening. What was being said is still written out, and so is anything waiting.
     func stop() {
         guard isListening, let listener else { return }
         isListening = false
         self.listener = nil
-        pauseWatch?.cancel()
+        liveWatch?.cancel()
+        if live.passes > 0 {
+            VoiceLog.note("dictation: wrote as you spoke \(live.passes) times, busy \(String(format: "%.1f", live.busy)) s")
+        }
         let last = listener.finishStretch()
         VoiceLog.note("dictation: stopped, with \(last?.0.count ?? 0) bytes still being said and \(pending) waiting")
         releaseAudio()
-        if let last { heard(last.0, range: last.1, session: generation) }
-        enqueue(session: generation) { [weak self] in await self?.recheck(session: $0) }
+        // Nothing is being said any more, so a look still on its way back has nothing to show.
+        finishedUpTo = .max
+        if let last {
+            heard(last.0, range: last.1, session: generation)
+        } else if !saying.isEmpty {
+            // What was shown as it was said turned out to be no stretch at all.
+            saying = ""
+            publish()
+        }
     }
 
     /// Stops and drops anything not yet written out.
     func cancel() {
         generation += 1
-        pauseWatch?.cancel()
+        liveWatch?.cancel()
         listener?.stop()
         listener = nil
         recording = nil
         if isListening { releaseAudio() }
         isListening = false
-        isRechecking = false
     }
 
     func heard(_ wav: Data, range: Range<Int> = 0..<0, session: Int) {
         VoiceLog.note("dictation: a stretch of \(wav.count) bytes, \(session == generation ? "kept" : "from an old session, dropped")")
         guard session == generation else { return }
         pending += 1
-        pauseWatch?.cancel()
         enqueue(session: session) { [weak self] in await self?.write(wav, range: range, session: $0) }
     }
 
@@ -265,8 +298,10 @@ final class StretchDictation {
             guard session == generation else { return }
             let clean = DictationPieces.clean(text)
             if !clean.isEmpty { pieces.append(Piece(range: range, text: clean)) }
+            // The finished stretch takes the place of what was shown while it was being said.
+            finishedUpTo = max(finishedUpTo, range.upperBound)
+            saying = ""
             publish()
-            watchForPause(session: session)
         } catch {
             VoiceLog.note("dictation: couldn't be written out after \(String(format: "%.2f", Date.now.timeIntervalSince(asked))) s: \(error)")
             guard session == generation, !(error is CancellationError) else { return }
@@ -278,59 +313,117 @@ final class StretchDictation {
     }
 
     private func publish() {
-        let joined = pieces.map(\.text).joined(separator: " ")
+        let joined = whole(pieces)
         guard joined != transcript else { return }
         transcript = joined
         onText?(joined)
     }
 
-    /// After a stretch, once nothing more is said for a moment, the last few are written out again together.
-    private func watchForPause(session: Int) {
-        pauseWatch?.cancel()
-        guard isListening else { return }
-        pauseWatch = Task { [weak self] in
-            try? await Task.sleep(for: Self.pauseForPass)
-            guard !Task.isCancelled, let self, self.isListening, self.pending == 0,
-                  !(self.listener?.isHearing ?? false) else { return }
-            self.enqueue(session: session) { [weak self] in await self?.recheck(session: $0) }
+    /// The pieces, and after them the stretch still being said.
+    private func whole(_ pieces: [Piece]) -> String {
+        (pieces.map(\.text) + (saying.isEmpty ? [] : [saying])).joined(separator: " ")
+    }
+
+    /// While someone is mid-sentence and nothing finished is waiting, writes out what they've said so far, then
+    /// again once there's more of it. Each look waits for the one before, so a slow phone does fewer.
+    private func watchLive(_ listener: CallListener, session: Int) {
+        liveWatch?.cancel()
+        liveWatch = Task { [weak self] in
+            var last: (start: Int, end: Int, settled: Bool)?
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let self, !Task.isCancelled, session == self.generation, self.isListening else { return }
+                guard self.pending == 0, let now = listener.stretchSoFar(),
+                      now.range.count >= Self.liveLeast else { continue }
+                // Nothing new since the last look, unless the speaker has since stopped and the last word is whole.
+                if let last, last.start == now.range.lowerBound {
+                    let more = now.range.upperBound - last.end
+                    guard more >= Self.liveStep(at: now.range.count) || (now.settled && !last.settled && more > 0) else { continue }
+                }
+                last = (now.range.lowerBound, now.range.upperBound, now.settled)
+                await self.look(now.wav, range: now.range, settled: now.settled, session: session)
+            }
         }
     }
 
-    /// The last stretches that fit in one hearing, written out again as one piece of sound, including anything
-    /// between them too short to be kept alone. Taken only when it reads like the same words, since a model given
-    /// odd sound can make up a sentence.
-    func recheck(session: Int) async {
-        guard session == generation, let transcriber, let recording else { return }
-        let limit = Int(transcriber.window * 16_000)
-        let group = pieces.indices.reversed().prefix { pieces[$0].range.lowerBound >= (pieces.last?.range.upperBound ?? 0) - limit }
-            .reversed().map { $0 }
-        guard group.count >= 2, let first = group.first, let last = group.last else { return }
-        let span = pieces[first].range.lowerBound..<pieces[last].range.upperBound
-        guard span != lastPass, let wav = recording(span) else { return }
-        lastPass = span
-        isRechecking = true
-        defer { isRechecking = false }
+    /// One look at the stretch being said. The last word of someone still talking is usually cut short and
+    /// misheard, so it waits for the next look.
+    func look(_ wav: Data, range: Range<Int>, settled: Bool, session: Int) async {
+        guard session == generation, let transcriber else { return }
         let asked = Date.now
-        let before = group.map { pieces[$0].text }.joined(separator: " ")
-        guard let text = try? await transcriber.transcribe(wav), session == generation else { return }
-        let again = DictationPieces.clean(text)
-        let kept = DictationRevision.isFaithful(again, to: before)
-        VoiceLog.note("dictation: \(group.count) stretches written out again in \(String(format: "%.2f", Date.now.timeIntervalSince(asked))) s, \(again == before ? "same" : kept ? "changed" : "set aside as too different")")
-        guard kept, again != before else { return }
-        // The queue holds later stretches until this is done, so the pieces are as they were.
-        var revised = pieces
-        revised.replaceSubrange(first...last, with: [Piece(range: span, text: again)])
-        let whole = revised.map(\.text).joined(separator: " ")
-        // Only when the words in the box are still just what was dictated: a typed edit is never undone.
-        guard onRevise?(whole) == true else { return }
-        pieces = revised
-        transcript = whole
+        guard let text = try? await transcriber.glance(wav) else { return }
+        let took = Date.now.timeIntervalSince(asked)
+        live.passes += 1
+        live.busy += took
+        VoiceLog.note("dictation: \(String(format: "%.1f", Double(range.count) / 16_000)) s so far written out in \(String(format: "%.2f", took)) s")
+        // Its stretch finished meanwhile, or a new session began: the finished words are already there.
+        guard session == generation, range.lowerBound >= finishedUpTo, pending == 0 else { return }
+        var clean = DictationPieces.clean(text)
+        if !settled, let space = clean.lastIndex(of: " ") { clean = String(clean[..<space]) } else if !settled { clean = "" }
+        // Fewer words than a moment ago is the model wavering on half a word, not the speaker taking words back.
+        guard clean.count >= saying.count || !saying.hasPrefix(clean) else { return }
+        saying = clean
+        publish()
+    }
+
+    /// The finished stretches read again in longer pieces of sound, for once listening is over. Nil when there's
+    /// nothing to gain: a single stretch was already heard whole.
+    func reread() -> Reread? {
+        guard let transcriber, let recording else { return nil }
+        let session = generation
+        let job = Reread(pieces: pieces, transcriber: transcriber, recording: recording,
+                         isWanted: { [weak self] in self?.generation == session })
+        return job.groups.contains { $0.count > 1 } ? job : nil
     }
 
     private func releaseAudio() {
         // A call has the audio session to itself; dictation never runs during one, but it mustn't end the call's.
         guard !CallSession.shared.isActive else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+/// Stretches read again as longer pieces of sound, so a sentence is heard as a whole rather than in parts, including
+/// anything between them too short to be kept alone. It stands on its own, so a sent message can carry it.
+struct Reread: Sendable {
+    let pieces: [StretchDictation.Piece]
+    let transcriber: any StretchTranscriber
+    let recording: @Sendable (Range<Int>) -> Data?
+    /// False once a newer dictation needs the transcriber.
+    let isWanted: @MainActor @Sendable () -> Bool
+
+    /// The stretches in order, in groups that each fit in one hearing.
+    var groups: [[StretchDictation.Piece]] {
+        let limit = Int(transcriber.window * 16_000)
+        return pieces.reduce(into: []) { groups, piece in
+            if let first = groups.last?.first, piece.range.upperBound - first.range.lowerBound <= limit {
+                groups[groups.count - 1].append(piece)
+            } else {
+                groups.append([piece])
+            }
+        }
+    }
+
+    /// The whole text. A group keeps its first version when the second doesn't read like the same words, since a
+    /// model given odd sound can make up a sentence, or when it can't be had.
+    func text() async -> String {
+        var parts: [String] = []
+        for group in groups {
+            let before = group.map(\.text).joined(separator: " ")
+            parts.append(await again(group, before: before) ?? before)
+        }
+        return parts.joined(separator: " ")
+    }
+
+    private func again(_ group: [StretchDictation.Piece], before: String) async -> String? {
+        guard group.count > 1, let first = group.first, let last = group.last, !Task.isCancelled, await isWanted(),
+              let wav = recording(first.range.lowerBound..<last.range.upperBound) else { return nil }
+        let asked = Date.now
+        guard let text = try? await transcriber.transcribe(wav) else { return nil }
+        let again = DictationPieces.clean(text)
+        let kept = DictationRevision.isFaithful(again, to: before)
+        VoiceLog.note("dictation: \(group.count) stretches written out again in \(String(format: "%.2f", Date.now.timeIntervalSince(asked))) s, \(again == before ? "same" : kept ? "changed" : "set aside as too different")")
+        return kept ? again : nil
     }
 }
 
@@ -371,6 +464,10 @@ struct MacTranscriber: StretchTranscriber {
     let api: HermesAPI
     /// The Mac takes up to a minute at a time.
     var window: Double { 55 }
+    /// A look takes the Mac well under a tenth of the time between two of them.
+    var writesAsYouSpeak: Bool { true }
+
+    func glance(_ wav: Data) async throws -> String { try await api.dictate(audio: wav, stillTalking: true) }
 
     func prepare() async {
         _ = try? await api.dictationStatus(check: true)

@@ -18,7 +18,17 @@ struct ProjectsView: View {
     @State private var openedArea: String?
     @State private var newArea = false
     @State private var showLoose = false
+    @State private var showLate = false
+    @State private var showSuggestions = false
+    @State private var choosingChats = false
+    @State private var answers = SuggestionAnswers()
+    /// A new project on its way to being made.
+    @State private var creating: String?
+    @State private var describing = false
+    /// A project to open once the sheet it was made in has closed.
+    @State private var madeProject: String?
 
+    private var building: Bool { list?.projects.contains { $0.building == true } == true }
     private var areas: [Area] { list?.areas ?? [] }
     /// Every area, with the ones that have nothing in them yet last, so a new one shows the moment it's made.
     private var shownAreas: [Area] { areas.filter { !$0.isEmpty } + areas.filter(\.isEmpty) }
@@ -66,7 +76,40 @@ struct ProjectsView: View {
                 .font(.system(size: scaled(14)))
                 .listRowBackground(Color.clear)
             }
+            if list?.finder?.running == true {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Looking through your chats for projects").foregroundStyle(Theme.secondary)
+                }
+                .font(.system(size: scaled(14)))
+                .listRowBackground(Color.clear)
+            }
+            // One being set up would otherwise be out of sight inside its area.
+            ForEach((list?.projects ?? []).filter { $0.building == true }, id: \.slug) { project in
+                Button {
+                    Haptics.tap()
+                    if let openPage { openPage(.project(project.name)) } else { opened = project.name }
+                } label: {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text("Setting up \(project.name)").foregroundStyle(Theme.secondary)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.system(size: scaled(12), weight: .semibold)).foregroundStyle(Theme.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: scaled(14)))
+                .listRowBackground(Color.clear)
+            }
+            if let finder = list?.finder, finder.on == nil {
+                FinderOffer { choosingChats = true } decline: { changeFinder(on: false) }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             if areas.isEmpty {
+                suggestionsSection
                 section("Focus", projects("focus"))
                 section("Active", projects("active"))
                 folded("Quiet", projects("quiet"), open: $showQuiet)
@@ -81,12 +124,17 @@ struct ProjectsView: View {
                     .foregroundStyle(Theme.secondary)
             }
             .listRowBackground(Color.clear)
-            Button {
-                newName = ""
-                naming = .create
-            } label: {
-                Label("New project", systemImage: "plus").foregroundStyle(Theme.secondary)
+            Button(action: startProject) {
+                if let creating {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text("Adding \(creating)…").foregroundStyle(Theme.secondary)
+                    }
+                } else {
+                    Label("New project", systemImage: "plus").foregroundStyle(Theme.secondary)
+                }
             }
+            .disabled(creating != nil)
             .listRowBackground(Color.clear)
             Button {
                 Haptics.tap()
@@ -96,11 +144,28 @@ struct ProjectsView: View {
             }
             .disabled(list?.sorting == true)
             .listRowBackground(Color.clear)
+            if let finder = list?.finder, finder.on != nil {
+                Button {
+                    Haptics.tap()
+                    choosingChats = true
+                } label: {
+                    Label("Find projects in your chats", systemImage: "text.magnifyingglass").foregroundStyle(Theme.secondary)
+                }
+                .listRowBackground(Color.clear)
+            }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .refreshable { await load() }
         .task { await load() }
+        // From the New menu. The bridge has to say what it can do first.
+        .task(id: store.startsProject) {
+            guard store.startsProject else { return }
+            if list == nil { await load() }
+            guard !Task.isCancelled else { return }
+            store.startsProject = false
+            startProject()
+        }
         // While the Mac sorts cards, the list fills in as it goes.
         .task(id: list?.sorting == true) {
             guard list?.sorting == true else { return }
@@ -112,6 +177,34 @@ struct ProjectsView: View {
         .sheet(item: Binding(get: { openedArea.map { Opened(name: $0) } }, set: { openedArea = $0?.name })) { item in
             AreaView(name: item.name).environment(store).followsCall(always: true)
                 .onDisappear { Task { await load() } }
+        }
+        .task(id: list?.finder?.running == true) {
+            while !Task.isCancelled, list?.finder?.running == true {
+                try? await Task.sleep(for: .seconds(5))
+                await load()
+            }
+        }
+        .sheet(isPresented: $choosingChats) {
+            NavigationStack {
+                FinderSettingsView(finder: list?.finder) { list = $0 }
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { choosingChats = false } } }
+            }
+            .environment(store)
+        }
+        // One being set up says so until its page is filled.
+        .task(id: building) {
+            while !Task.isCancelled, building {
+                try? await Task.sleep(for: .seconds(8))
+                await load()
+            }
+        }
+        .sheet(isPresented: $describing, onDismiss: {
+            Task { await load() }
+            guard let made = madeProject else { return }
+            madeProject = nil
+            if let openPage { openPage(.project(made)) } else { opened = made }
+        }) {
+            NewProjectSheet(areas: areas) { madeProject = $0 }.environment(store)
         }
         .sheet(isPresented: $newArea, onDismiss: {
             if let made = madeArea {
@@ -148,17 +241,8 @@ struct ProjectsView: View {
 
     /// What bots suggest, then each area with its pulse, then projects in no area.
     @ViewBuilder private var areasHome: some View {
-        if let suggestions = list?.suggestions, !suggestions.isEmpty {
-            Section("Suggestions") {
-                ForEach(suggestions) { suggestion in
-                    SuggestionCard(suggestion: suggestion, areas: areas, projects: list?.projects ?? []) { accept, rename, area, into in
-                        answer(suggestion, accept: accept, rename: rename, area: area, into: into)
-                    }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
-                    .listRowBackground(Color.clear)
-                }
-            }
-        }
+        nextUp
+        suggestionsSection
         if !shownAreas.isEmpty {
             Section {
                 ForEach(shownAreas) { area in
@@ -176,15 +260,90 @@ struct ProjectsView: View {
         folded("Not in an area", loose, open: $showLoose)
     }
 
-    private func answer(_ suggestion: Suggestion, accept: Bool, rename: String?, area: String?, into: String?) {
-        Haptics.step()
+    /// What waits on your yes, a few at a time so they don't bury your areas.
+    @ViewBuilder private var suggestionsSection: some View {
+        let suggestions = answers.left(list?.suggestions)
+        if !suggestions.isEmpty {
+            let shown = showSuggestions || suggestions.count <= 4 ? suggestions : Array(suggestions.prefix(3))
+            Section("Suggestions") {
+                ForEach(shown) { suggestion in
+                    SuggestionCard(suggestion: suggestion, step: answers.steps[suggestion.id], areas: areas, projects: list?.projects ?? []) { accept, rename, area, into in
+                        answer(suggestion, accept: accept, rename: rename, area: area, into: into)
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+                if shown.count < suggestions.count {
+                    Button("\(suggestions.count - shown.count) more suggestions") { withAnimation(.snappy) { showSuggestions = true } }
+                        .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                }
+            }
+        }
+    }
+
+    /// What's due, across areas: today, what slipped, then the next seven days.
+    @ViewBuilder private var nextUp: some View {
+        let due = list.map { DueGroups.nextUp($0) }
+        if let due, !(due.late + due.today + due.soon).isEmpty {
+            // Late ones pile up when nobody moves their dates, so a few stand for the rest.
+            let late = showLate || due.late.count <= 4 ? due.late : Array(due.late.prefix(3))
+            Section("Next up") {
+                ForEach(due.today + late, id: \.slug) { project in dueRow(project) }
+                if late.count < due.late.count {
+                    Button("\(due.late.count - late.count) more late") { withAnimation(.snappy) { showLate = true } }
+                        .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                }
+                ForEach(due.soon, id: \.slug) { project in dueRow(project) }
+            }
+        }
+    }
+
+    private func dueRow(_ project: ProjectList.Project) -> some View {
+        Button {
+            Haptics.tap()
+            if let openPage { openPage(.project(project.name)) } else { opened = project.name }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(project.name).font(.system(size: scaled(16), weight: .medium))
+                    if let text = project.due?.text, !text.isEmpty {
+                        Text(text).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary).lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let due = project.due { DueLabel(due: due) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { menu(project) }
+    }
+
+    private func changeFinder(on: Bool) {
         guard let api = store.bridgeAPI else { return }
         Task {
             do {
-                let updated = try await api.answer(suggestion, accept: accept, rename: rename, area: area, into: into)
+                let updated = try await api.changeFinder(on: on)
                 withAnimation(.snappy) { list = updated }
             } catch {
                 problem = AppStore.friendly(error)
+            }
+        }
+    }
+
+    private func answer(_ suggestion: Suggestion, accept: Bool, rename: String?, area: String?, into: String?) {
+        Haptics.step()
+        guard let api = store.bridgeAPI else { return }
+        let place = area.flatMap { slug in areas.first { $0.slug == slug }?.name }
+        let words = suggestion.words(accept: accept, rename: rename, area: place, into: into)
+        Task {
+            var updated: ProjectList?
+            await answers.send(suggestion.id, working: words.working, done: words.done) {
+                updated = try await api.answer(suggestion, accept: accept, rename: rename, area: area, into: into)
+            } finished: { reload in
+                if let updated { withAnimation(.snappy) { list = updated } }
+                if reload { await load() }
             }
         }
     }
@@ -229,10 +388,20 @@ struct ProjectsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(project.name).font(.system(size: scaled(16), weight: .medium))
                     // What's happening: what waits on you, else the latest card.
-                    if let next = project.next {
+                    if project.building == true {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text("Setting it up").font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                        }
+                    } else if let next = project.next {
                         Text(Self.trimmed(next.title, of: project.name)).font(.system(size: scaled(14))).foregroundStyle(Theme.primary).lineLimit(2)
                     } else if let latest = project.latest {
                         Text(Self.trimmed(latest.title, of: project.name)).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary).lineLimit(2)
+                    }
+                    // A waiting card already says what's next.
+                    if project.next == nil, project.building != true, let step = project.step {
+                        Label(step.text, systemImage: "arrow.forward.circle").font(.system(size: scaled(13), weight: .medium))
+                            .foregroundStyle(Theme.primary).lineLimit(1)
                     }
                     HStack(spacing: 6) {
                         ForEach(project.apps ?? [], id: \.self) { app in
@@ -242,13 +411,13 @@ struct ProjectsView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if project.waiting > 0 {
-                    Text("\(project.waiting)")
+                if project.forYou > 0 {
+                    Text("\(project.forYou)")
                         .font(.system(size: scaled(13), weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Theme.danger, in: Capsule())
-                        .accessibilityLabel("\(project.waiting) waiting on you")
+                        .accessibilityLabel("\(project.forYou) waiting on you")
                 }
             }
             .contentShape(Rectangle())
@@ -370,9 +539,22 @@ struct ProjectsView: View {
         defer { naming = nil }
         guard !name.isEmpty, let naming else { return }
         switch naming {
-        case .create: change(name, .create)
+        case .create:
+            if store.bridgeAPI != nil { creating = name }
+            change(name, .create)
         case .rename(let project): change(project.name, .rename(name))
         case .merge(let project): change(project.name, .merge(into: name))
+        }
+    }
+
+    /// Asks what the project is. An older bridge can only take a name.
+    private func startProject() {
+        Haptics.tap()
+        if list?.builds == true {
+            describing = true
+        } else {
+            newName = ""
+            naming = .create
         }
     }
 
@@ -386,6 +568,7 @@ struct ProjectsView: View {
         Haptics.step()
         guard let api = store.bridgeAPI else { return }
         Task {
+            defer { if creating == name { creating = nil } }
             do {
                 let updated = try await api.changeProject(name, change)
                 withAnimation(.snappy) { list = updated }
@@ -417,7 +600,23 @@ struct ProjectsView: View {
             withAnimation(.snappy) { list = loaded }
             problem = nil
         } catch {
+            // A look that ended, or a sheet closing, stops a refresh midway: that isn't a failure.
+            guard !Task.isCancelled else { return }
             problem = "Couldn't load your projects. " + AppStore.friendly(error)
         }
+    }
+}
+
+/// When a project is next due: red once it's late, strong today, quiet after that.
+struct DueLabel: View {
+    let due: ProjectList.Project.Due
+
+    var body: some View {
+        let days = due.days() ?? 1
+        Text(due.label())
+            .font(.system(size: scaled(13), weight: days <= 0 ? .semibold : .regular))
+            .foregroundStyle(days < 0 ? Theme.danger : days == 0 ? Theme.primary : Theme.secondary)
+            .fixedSize()
+            .accessibilityLabel(days < 0 ? due.label() : "Due \(due.label())")
     }
 }

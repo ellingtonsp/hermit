@@ -50,6 +50,8 @@ spctl -a -t exec "$work/notarized/Hermit.app"
 [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$work/notarized/Hermit.app/Contents/Info.plist")" = com.ellington.hermit ] ||
     { echo "The archive has the wrong app ID, so not publishing." >&2; exit 1; }
 
+scripts/keep-symbols.sh "$work/Hermit.xcarchive" "$build-mac" || echo "The symbols weren't kept, so crashes in this build can't be read." >&2
+
 echo "== Packaging"
 mkdir -p "$work/image"
 cp -R "$work/notarized/Hermit.app" "$work/image/"

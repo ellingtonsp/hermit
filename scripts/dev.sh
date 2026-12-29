@@ -47,6 +47,7 @@ app=build/dev/Build/Products/$configuration-iphoneos/Hermit.app
 [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' $app/Info.plist)" == $id ]] ||
     { print "Built the wrong app ID, so not installing."; exit 1; }
 xcrun devicectl device install app --device "$device" $app 2>&1 | grep -iE 'error|installed|bundleID' | cut -c1-160
+[[ ${pipestatus[1]} == 0 ]] || { print "Built, but the phone couldn't be reached, so not installed. Wake it on the same Wi-Fi and run this again."; exit 1; }
 xcrun devicectl device process launch --device "$device" --terminate-existing $id >/dev/null 2>&1 ||
     print "Installed. Unlock the phone to open Hermit Dev."
 print "Hermit Dev build $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' $app/Info.plist) ($(git rev-parse --short HEAD)$(git diff --quiet || print -n ' + local changes')) on the phone in $((SECONDS - start))s."

@@ -16,9 +16,34 @@ enum ChatCache {
         folder.appending(path: session.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "chat")
     }
 
+    /// Chats kept. Home fills in the top eight, and a long one is close to a megabyte.
+    static let most = 50
+
     static func save(_ data: Data, session: String) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: file(session), options: .atomic)
+        let url = file(session)
+        let isNew = !FileManager.default.fileExists(atPath: url.path)
+        try? data.write(to: url, options: .atomic)
+        if isNew { trim() }
+    }
+
+    /// Everything, for a device that has disconnected.
+    static func clear() { try? FileManager.default.removeItem(at: folder) }
+
+    /// Keeps the chats loaded most recently, each with its calls.
+    static func trim(to most: Int = most, in folder: URL = folder) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let calls = "%2Ecalls"
+        let chats = Dictionary(grouping: files) { url in
+            let name = url.lastPathComponent
+            return name.hasSuffix(calls) ? String(name.dropLast(calls.count)) : name
+        }
+        guard chats.count > most else { return }
+        func saved(_ url: URL) -> Date {
+            (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        }
+        let oldest = chats.values.map { files in (files: files, at: files.map(saved).max() ?? .distantPast) }.sorted { $0.at > $1.at }
+        for chat in oldest.dropFirst(most) { chat.files.forEach { try? FileManager.default.removeItem(at: $0) } }
     }
 
     /// For rows put together on the phone, from the saved ones and the newest few.

@@ -75,7 +75,7 @@ struct DecisionChoiceButton: View {
                 .background(primary ? Theme.pill : Theme.fill, in: RoundedRectangle(cornerRadius: 22))
                 .contentShape(RoundedRectangle(cornerRadius: 22))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 

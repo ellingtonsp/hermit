@@ -40,10 +40,16 @@ final class VoiceSession: NSObject {
         guard !isStarting else { return }
         isStarting = true
         defer { isStarting = false }
-        guard await authorize() else { return }
         stopListening()
         generation += 1
         let session = generation
+        // The question can sit there while the chat is left, which stops this one: the microphone stays off.
+        let allowed = await askPermission()
+        guard session == generation else { return }
+        guard allowed else {
+            errorText = "Allow Microphone and Speech Recognition in Settings."
+            return
+        }
         transcript = ""
         errorText = nil
         routeNote = nil
@@ -161,10 +167,10 @@ final class VoiceSession: NSObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    private func authorize() async -> Bool {
+    /// Replaced in tests, which can't answer the system's question.
+    @ObservationIgnored var askPermission: () async -> Bool = {
         let speech = await requestSpeechAccess()
         let microphone = await AVAudioApplication.requestRecordPermission()
-        if !(speech && microphone) { errorText = "Allow Microphone and Speech Recognition in Settings." }
         return speech && microphone
     }
 
@@ -661,6 +667,23 @@ struct DictationDraft {
 
     /// The dictated words, as they stand in the composer.
     var dictated: String { heard }
+
+    /// The start of the words, when this dictation goes on from one that was still being tidied. Both are then
+    /// one piece of dictation, tidied together.
+    private(set) var carried = ""
+
+    /// This dictation gone on with, or nil when something was typed since.
+    func continued(in draft: String) -> DictationDraft? {
+        guard canRevise(draft), !heard.isEmpty else { return nil }
+        var next = self
+        next.carried = heard
+        return next
+    }
+
+    /// `transcript` after the words carried over from the dictation before it.
+    func whole(_ transcript: String) -> String {
+        carried.isEmpty ? transcript : transcript.isEmpty ? carried : carried + " " + transcript
+    }
 
     /// The dictated words replaced by a second look at them, or nil when something was typed since, which is
     /// never undone.

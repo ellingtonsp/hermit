@@ -140,6 +140,18 @@ struct BotProfileView: View {
                 }
             }
             .disabled(!prefs.calls)
+            if Integrations.isOn(Integrations.nextMessage) {
+                Toggle(isOn: Binding(
+                    get: { store.suggestsNext(bot.profile) },
+                    set: { store.setSuggestsNext($0, profile: bot.profile) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Suggested messages")
+                        Text("After a reply, the empty box offers what you might send next.")
+                            .font(.system(size: scaled(13)))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+            }
         }
         .font(.system(size: scaled(16)))
         .padding(16)

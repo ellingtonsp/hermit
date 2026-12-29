@@ -1,6 +1,501 @@
 # Status
 
-Last updated 2026-12-18. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
+
+## Feedback and crash reports (2026-12-28)
+
+- Settings → Send Feedback replaces Report a Problem: a problem, an idea or a question, sent from inside the app into a
+  private list. After a crash Hermit offers to send the report. Releases keep their symbols from now on.
+- **Simulator (demo), against the real relay code with Linear faked:** a send with a reply address and diagnostics, a
+  refused send and its email offer, the address check, and the offer after a crash.
+- **Not tested:** a real crash end to end, a screenshot picked by hand, the Mac app's screen (it builds), a real phone,
+  and TestFlight's own feedback, since there has been none to copy.
+- **Live since 2026-12-28:** the relay's `/api/feedback`, checked with one marked report that reached Linear once though sent
+  twice, and the privacy page's paragraph on reports. The App Store's privacy answers still say nothing is collected, so they
+  need updating before 1.5 goes to the App Store.
+- First in build 57 (1.5).
+
+## New Bot makes a full bot (2026-12-29, unreleased, bridge 0.75.49)
+
+- **New Bot** makes a Hermes profile with its own settings, memory, model and key. **New Side Chat** is what it used to
+  make: another conversation with a bot there already is.
+- **Simulator, through a real Hermes gateway in a throwaway home with a stand-in model:** a bot made in the app took about a
+  second, showed up with its look, answered as its job says, and had cards switched on, with no restart. A name taken off
+  the device before works again, and a taken name or another bot's key is refused.
+- **Not tested:** a real phone, a device key, the Mac app, and a default bot signed in through `auth.json` rather than a key.
+
+## Dictation hears soft speech (2026-12-29, unreleased, bridge 0.75.48)
+
+- Words went missing because the pause finder took soft speech for quiet and threw it away. Its bar is far lower, it
+  learns a louder room as it goes, and sound over the room's level is never trimmed.
+- The Mac writes words out as you speak, like Whisper. Starting dictation loads the tidy's model, sentences cut at a pause
+  are joined, and going on while the last dictation is tidied keeps both tidied.
+- **Measured on a Mac with generated speech** at the levels an iPhone logged, through Parakeet: word errors went from
+  47% to 5% at the softest and 19% to 4% a little louder, in a quiet room, and from 59% to 9% over a loud hum.
+- **Tidy, 38 made-up dictations on the local 4B model:** 29 right before, 37 after. 26 of them were used while writing it.
+- **iPhone simulator, this branch's bridge, soft generated speech:** 22 s with five pauses came out word for word. Words
+  showed as they were said, each look took about 0.2 s, and the sentences a pause had split were joined after Stop.
+- **Unit tests:** soft words around louder ones are kept, a room with a hum still has pauses, a dictation gone on with
+  keeps both as one piece, and the tidy's model is woken only when it's local.
+- **Not tested:** a real voice on a real phone, a noisy place, Whisper with the lower bar, and data used on cellular.
+
+## Suggested messages (2026-12-28, bridge 0.75.47)
+
+- After a reply, the empty box may offer the next message, written by the chat's own model. A main switch and "Written by"
+  are under Settings → Features, and each bot's page has a switch.
+- **Models, on 12 made-up chats (`scripts/next-message-eval.py`):** Sonnet 5.6 and 5.5, Opus 5.5 and GLM 5.3 Flash offered 22
+  of 24 wanted and none of 24 unwanted, in about 1 to 6 s, most of that a cold start. A local model that isn't running gives none.
+- **Simulator (demo chat):** space and the button take it, typing over it lets it go for good, two and three lines, light
+  and dark, Default and Largest text.
+- **Not tested:** Tab on a real keyboard, VoiceOver by ear, and a bot on a ChatGPT sign-in, whose model Hermes can't reach from
+  the bridge's helper on a Mac holding two Hermes installs. Calls through that sign-in's models have the same fault.
+
+## Number tiles line up (2026-12-28)
+
+- Tiles in a card's `metrics` row are all as tall as the tallest, and their values share a line when a label wraps.
+- **Simulator (iPhone, demo chat with `HERMES_CARD`):** 2, 3 and 4 tiles, with a change on all, one or none, and a
+  two-line label, at Default and Largest text, light and dark. Each tile still reads as one VoiceOver element.
+- **Not tested:** a real phone, iPad or the Mac app. With 4 tiles at Largest, a change such as "+4%" wraps, as before.
+
+## Calls on an OpenAI API key (2026-12-28, bridge 0.75.46)
+
+- Calls on a key use `gpt-live-1.2`, and calls on a Codex subscription the name Codex itself uses.
+- Two faults made calls on a key useless, unnoticed since they had never been tried: the app didn't read that
+  service's transcript events, so a bot was never given the request, and lines outside a job, such as the opening, were refused.
+  Both are fixed in build 56, which also keeps What's New about the Mac app off iPhone and iPad.
+- **Tested:** the service's messages, with short calls made from a Mac on a real key, and a call from
+  Hermit Dev on the owner's iPhone, which worked (2026-12-28).
+
+## Mac: signing in from the bot browser, and finding updates (2026-12-28, build 55)
+
+- The key in the bot browser closed the Mac app in build 54: a sheet over a full-screen page doesn't inherit the store
+  on a Mac. It's handed over now, there and in two other sheets. The sign-in sheet has a close button on the Mac.
+- An open Mac app looked for updates only at launch, since it's hardly ever in the background. It looks hourly now,
+  shows the notice beside every place, and has Check for Updates in the Hermit menu.
+- **Mac, debug build:** the crash reproduced with a made-up page, and the same steps open the sheet after the fix.
+- **Mac, a scratch copy told it was build 45:** it installed the published build 54 and reopened in a few seconds, and Check
+  for Updates said it was up to date.
+- **Not tested:** a real login filled from the Mac app, and the menu item by hand.
+
+## Dictation through a pause, and after typing (2026-12-28)
+
+- Words said after a pause no longer wait for the last half minute to be written out again. That happens after Stop, or
+  after Send in the message itself.
+- The Dictate button stays beside Send once the box has words, and dictated words go after them.
+- **Unit tests:** nothing is read over while listening, long dictations are read in parts that fit, a new dictation
+  stops the old one's reread, and made-up sentences are still set aside.
+- **iPhone simulator, with the Mac's hearing and generated speech:** typed a few words, dictated after them through a
+  three-second gap, and nothing was read over until Stop (0.29 s there).
+- **Not tested:** a real phone with Whisper, where the pause was noticed, and how long the reread takes there.
+
+## Tighter limits on what bots set up (2026-12-27, bridge 0.75.45)
+
+- Five gaps an audit found: a yes could land on a version not shown; any bot could change any area's words or fill its
+  projects; a private project's goal and sources were readable by every bot; a day taken off could come back; and a
+  renamed stage lost its finished mark.
+- **Unit tests:** each one, and that a card's id works from an app that doesn't know about versions.
+- **Not tested:** a real bot, and the "changed after it was shown" message on a phone.
+
+## Area and project design skills (2026-12-27, bridge 0.75.44)
+
+- Bots can set up whole areas and projects, and two skills teach them how. They fill a project's blanks themselves and
+  suggest the rest, shown line by line on Projects.
+- **With and without the skills on Sonnet, six made-up pieces of work, three tries each:** 78 of 78 things a good design has
+  with them, 69 of 78 without. Most of the gain was a new area matching the owner's own board, and giving a trip its day.
+  The checks were written with the skills, so this shows they're followed more than that every design is good.
+- **iPhone simulator, on a scratch bridge:** a new area, a new project and a change shown on Projects, and accepting them.
+- **Not tested:** a real bot using them, whether bots offer without being asked, a small model, iPad, the Mac app and a
+  real phone.
+
+## Finished stages and what's worth raising (2026-12-27, bridge 0.75.43)
+
+- An area's owner picks the stages that mean a project is over and says what's worth raising, and a bot can change those
+  words when asked. The brief weighs each action against the project's stage and whether it's this project's. It reads
+  every attached source but the record, and keeps a note about a day ahead until it passes.
+- **Old and new prompt on Sonnet, 14 made-up projects, five tries each:** right in 53 of 70 before and 69 of 70 after.
+  Wrong actions went from 14 to none and missed ones from 5 to 1. The miss: on a won deal, a setup guide promised to
+  somebody the project hadn't named was left out once in five. The wording was adjusted twice on these projects, so
+  expect somewhat less on real ones.
+- **iPhone simulator, on a scratch bridge:** the Edit area screen in light, dark and large text; saving both settings and
+  undoing a bot's change; and the new app saving to the bridge before this one, which shows neither setting.
+- **Unit tests:** stages in other languages, not chosen against none, old apps, rewriting after a change, dated notes and
+  follow-ups, and a bot's change.
+- **Not tested:** real projects, a real bot changing the words, a small model, iPad, the Mac app and a real phone.
+
+## First screen, first few minutes and Get more from Hermit (2026-12-27, unreleased, app only)
+
+- The first screen says what Hermit is for and asks one thing: have Hermes, or new here. Setup for someone new is
+  one step at a time. A first pairing leads to four short steps (what matters, a first look, the morning brief,
+  what's watched), and Get more from Hermit replaces the quick start guide. The demo opens on Waiting on You.
+- **iPhone simulator, with a real bot on a large model:** a first look brought a card in under a minute, and
+  notifications weren't asked about before their step.
+- **iPhone and iPad simulators, demo data:** each screen's layout. **Unit tests:** the steps, carrying on after a
+  relaunch, which card counts, and when the first brief comes.
+- **Not tested:** a first look on a small model (one that sends no card gets a labeled example), pairing from
+  scratch with a real code, turning on the brief or watching from these steps, the Mac app and a real phone.
+
+## Faster inbox checks, Projects and Areas (2026-12-27, bridge 0.75.42)
+
+- The bridge opened a bot's decisions database again for every card ever put away, and made its tables each time.
+  It now opens it once per chat, looks without making a writing bot wait, and keeps each bot's list of card
+  messages until that bot's chats change.
+- **Measured on a Mac with several busy bots, against a copy of their decisions, best of three:** an inbox check (16 chats)
+  went from 126 to 40 ms, Projects from 720 to 290 ms, an area from 1,427 to 369 ms and a project from 292 to
+  65 ms. Every page's answer was the same before and after.
+- **Not tested:** the published bridge on a Mac with a phone, and Linux.
+
+## Actions that fail say so (2026-12-27, unreleased, app only)
+
+- Allow and Deny on the Live Activity and widget, notification answers, terminal keys, mail cards, group messages,
+  project changes and put-off cards no longer look done when the Mac didn't take them. A lost notification reply
+  comes back as a note, and tapping it puts the words in that chat's composer. A notification opens the right
+  session over whatever is on screen, or says the bot is busy. Home asks for news from a cold launch, every 3
+  seconds, or every 12 when quiet.
+- **iPhone simulator, against a fake server, and unit tests:** all of the above, except as listed next.
+- **Not tested:** the widget's failure line, notification Allow, Deny and choice buttons, closing the bot browser,
+  and the iPad and Mac layouts.
+- **Needs a real phone:** the call screen closing when the voice service hangs up, the microphone staying off when
+  a chat is left during the permission question, and scrolling on Home with the touch watcher.
+
+## Lost text in chats (2026-12-27, unreleased, app only)
+
+- Queued, steered, uploading and failed messages, and the half of a stopped or interrupted reply, stay on screen
+  until the Mac has them. Steers show only your words. Drafts, attachments and quotes are kept for each session
+  until the app closes. A card waits again if its answer didn't go. An open chat asks for news from a cold launch.
+- **iPhone simulator, against a made-up Hermes:** queue, interrupt, steer and stop, before and after, and
+  a chat opened from a cold launch asking for news every two seconds.
+- **Unit tests only:** a failed send and Retry, a card's mark coming off, a failed upload, the box per session, a
+  command with no session.
+- **Not tested:** a real phone, iPad, the Mac app or a real Hermes. A late steer handed back as `pending_steer` hasn't been seen from a real Hermes.
+
+## Bridge security pass (2026-12-27, bridge 0.75.41)
+
+- A connection whose request body wasn't read is closed, and unclear lengths are refused. The computer's screen,
+  bot browser, saved logins and turning on Watching take a device that's been allowed, chosen first with
+  `hermes hermit setup --computer` and then in Settings, under Devices. A device allowed the terminal has it
+  already. Mini app servers can't reach socket files, `launchctl` or other apps, get a temporary folder of their
+  own, and ask again when their code changes. Redirects are checked hop by hop, and email addresses with an
+  apostrophe are read whole.
+- **Tests:** bridge and plugin suites. Python and Node servers ran under the real macOS sandbox with HTTPS
+  working, and Docker's socket and `launchctl` were refused.
+- **iPhone simulator, against a scratch bridge:** the refusals, the setup command and the switches in Devices.
+- **Not tested:** a real phone, the new-device notification arriving, an older app build, Linux.
+- **Next:** a token on the plugin's events, sent in one release and required in a later one.
+
+## App security and privacy pass (2026-12-27, unreleased, app only)
+
+- The Face ID lock covers sheets and full-screen pages on iPhone and iPad. Mac updates are checked against a
+  full signing requirement and Gatekeeper. Links in mini apps ask before opening. A Mac switch changed while the
+  Mac is out of reach is kept and sent later, and one the Mac refuses goes back and says why. Disconnect clears
+  saved chats, pictures, pins, groups and widgets. Removed bots stay removed. Pairing with profile keys replaces
+  a device key from another server. The share sheet sends once however often it's retried. Saved chats and the
+  pictures in memory have limits.
+- **iPhone simulator:** the lock, switches, share retry and mini app links. **iPad simulator:** the lock.
+- **Unit tests:** pairing, removal, Disconnect and switches against a stand-in server.
+- **On a Mac:** the updater's checks on real disk images refused a forged app, a tampered one and one with the
+  wrong ID, and passed a notarized copy. The Mac app builds.
+- **Not tested:** a real phone, a full Mac update, a retried share with a file, and the lock over sheets on the
+  Mac, where it's still an overlay.
+
+## Web pictures that wait for a tap (2026-12-27, unreleased, app only)
+
+- A web picture whose address looks like it carries text shows "Tap to load picture from …" in a reply or on a
+  card. The tap loads it and allows that site from then on. Other pictures load as before.
+- **iPhone simulator (iOS 27, demo data):** one held in a reply and one on a card each loaded on a tap, and a
+  plain address beside them loaded at once.
+- **Unit tests:** which addresses wait, one site allowed and not its neighbour, and that a held picture is
+  never asked for by the chat or the viewer.
+- **Not tested:** a grid with a held picture in it, VoiceOver, a real phone, a real bot.
+
+## Connector icons on a step (2026-12-26, unreleased, bridge 0.75.39)
+
+- Page icons (bridge 0.75.40): simulator, demo data, `HERMES_STEP=browser_navigate` with an address in
+  `HERMES_STEP_DETAIL`: the chat's step line shows that site's icon. Bridge and app tests cover the site read
+  from a page tool's address, a click keeping the last page, and tools that name an address but open no page.
+  Not tested: a page's icon on the Live Activity, a real bot browsing, a real phone.
+
+- Simulator (iOS 27, demo data): with `HERMES_STEP=mcp__notion__search` the chat's step line shows Notion's
+  icon in place of the symbol. With `HERMES_LIVE=apps` the Lock Screen activity shows it beside the status and
+  in the trail, another connector's icon earlier in the trail, and a puzzle piece for a site with no icon.
+- Bridge tests cover a site read from a connector's address, a connector with no address or switched off, the
+  site on a step and in the trail. App tests cover the same site rule and reading a connector from a tool's name.
+- Not tested: the Dynamic Island, a real bot calling a real connector, and anything on a real phone. It needs
+  the bridge published and updated before a real bot's steps show an icon.
+
+## Dictated words flow into the composer (2026-12-25, unreleased, app only)
+
+- Words dictation writes into the box now come in letter by letter behind a soft edge, and stay dimmed
+  until dictation is done with them. The box grows a line as the words reach it, and once it's full it
+  follows the line being written. A second pass or a tidy that changes earlier words fades over instead.
+  With Reduce Motion on, words appear at once as before.
+- **iPhone simulator (iOS 27), a real bot's computer writing out a generated recording:** two stretches
+  flowed in, the box grew to six lines and then followed the writing, and the words turned full at Stop.
+- **Unit tests:** where a flow starts, its pace and catching up, a changed last word, a second look.
+- **Not tested:** a real phone, Apple's engine and Whisper, typing mid-flow, iPad and the Mac app.
+- **Words as you speak, with Whisper** (Dictation settings, on unless turned off): the sentence being said
+  is written out about once a second, so its words show while you're still talking, and the finished
+  stretch then takes their place. The Mac engine still hands words over at each pause.
+  **iPhone simulator, with the debug switch that lets the Mac engine do the same:** 17 looks over 17 s of
+  generated speech, 0.2 s each; words showed mid-sentence, a misheard phrase was put right by the next
+  look, and the finished stretches replaced them.
+  **Real iPhone, Hermit Dev, Whisper:** the owner dictated and said it works. One short dictation logged
+  8 looks in about 9 s of speech, 0.23 to 0.29 s each, so Whisper was busy about a quarter of the time.
+  **Not tested:** a dictation of a minute or more, and its heat and battery.
+
+## Bot browser and the computer's screen leave Hermit Dev (2026-12-25, build 53)
+
+- Both show in the real app from build 53, each still off until turned on in Settings → Integrations. Until
+  now they were tried only in Hermit Dev and the simulator. Not tested in a release build or the Mac app.
+
+## A phone's places in a bar at the bottom (2026-12-25)
+
+- On an iPhone the bottom bar is now the places: Chats, Projects, Waiting on You (with its count) and
+  Tidings (with its dot), and a round search button that opens the search field over them. Waiting and
+  Tidings are pages with the bar under them instead of sheets, and the Chats/Projects switch under the
+  header is gone. Routines stay under More.
+- On iOS 26 and later the bar is the system's own tab bar (a `TabView`), so the glass and the lens under a
+  finger are the system's; the bar drawn in the app remains for iOS 18 and a narrow Mac window. Search is
+  the app's own field over the keyboard, since the system's needs a navigation bar and Home has none.
+  **iPhone simulator (iOS 27), demo data:** each tab, Waiting's count, search with results, a chat opened
+  from the results covering the bar, and coming back to the results. Tidings no longer shows its dot for
+  news on the system bar, only on the drawn one. Not on a real phone yet.
+- **iPhone simulator, demo data:** each place opened from the bar, the count and dot showed, search opened
+  with the keyboard and Cancel.
+- **Unit tests:** which places the bar holds, and falling back to the chats when a place leaves it.
+- **Not tested:** a real phone; a notification or link landing in Tidings or a chat from another place;
+  the smallest phones and the largest text sizes.
+
+## Pinned cards (2026-12-26)
+
+- Simulator (iOS 27, demo data, a card from `HERMES_CARD`): touch and hold showed Pin to Home Screen, the
+  Pinned Card widget on a Home Screen showed that card's heading, status, progress and values, and after a
+  newer card with the same id the widget read "Signed" with the new values.
+- App tests cover what a card is known by, how it flattens, and a pinned copy following the newest card.
+- Not tested: the small size on a Home Screen, picking between several pinned cards, Unpin, a real bot
+  updating a real card, and anything on a real phone or iPad.
+
+## Bot widgets and controls (2026-12-25)
+
+- Simulator (iOS 27), widget gallery: the inbox widget at medium shows Deny and Allow beside an approval with
+  its words, **Bots** shows four faces with the red, open-arc, count and quiet rings at both sizes, and
+  **A Bot** shows a face, its state, and mic and phone buttons.
+- App tests cover a request being taken once, an old one dropped, the links, and the chat opening listening
+  or calling.
+- Simulator, demo data: opening `hermit://dictate/<profile>` opened that bot's chat and started dictation
+  (it stopped at once with the Mac engine's "needs a connection", since the demo has no Mac).
+- Not tested: a widget's own mic or phone button tapped on a Home Screen, a call started that way, the two controls in
+  Control Center or on the Action button, picking a bot when editing a widget or control, and anything on a
+  real phone or iPad.
+
+## Allow and Deny on the Live Activity and widget, and activities the Mac starts (2026-12-25, bridge 0.75.38)
+
+- Simulator (iOS 27, demo data, `HERMES_LIVE`): the Lock Screen shows an approval's words with Deny and Allow,
+  and a working activity shows its trail of step icons ending on the current one, in the bot's color with no
+  color sent.
+- Bridge tests cover what an approval carries, no buttons for a question or something private, the trail, the
+  start push and when it's skipped, and the inbox's approval fields. App tests cover which approval a widget
+  may answer.
+- Not tested: tapping Allow or Deny against a real approval, the expanded Dynamic Island, the widget's
+  buttons on a Home Screen, and a start push reaching a real phone, which needs the bridge published. None of
+  it has run on a real phone or iPad.
+
+## Saved logins in the bot browser (2026-12-25, bridge 0.75.37)
+
+- The live view's key and a password or code card list the logins the password manager on the computer has
+  for the page's site; a tap fills it there, and `#` enters its one-time code. Settings → Integrations has
+  **Saved logins** and a **Password manager** page. See `docs/BOT-BROWSER.md`.
+- **A real 1Password vault, from this tree's bridge code:** a bot's logins listed in under a second through
+  Hermes's own vault code, a fill for another site refused, a login with no one-time code saying so, a page
+  with no login saying which manager was looked in, and the status of every bot read in about four seconds.
+- **`scripts/browser-fill-check.py` on the live bot browser, with a stand-in vault:** 29 of 29, including
+  only the page's own logins offered, a login for another site refused, a two-step sign-in filled, its code
+  passing the next step, and the secret in nothing the bridge printed. It needs `HERMES_HOME` set to a bot
+  that uses the bot browser.
+- **iPhone simulator, this tree's bridge on a spare port, the fake site:** the sign-in sheet listed the
+  stand-in login, a tap signed in, and `#` entered the code (the site confirmed both).
+- **Not tested:** a real login filled on a real site (no real account was signed in to); the rows on a
+  password or code card in a chat; the Password manager page on a screen; Bitwarden or Hermes's own store;
+  a manager that needs its master password; a real phone; the Mac app.
+
+## Screen permission picked up without a manual restart (2026-12-25, bridge 0.75.36)
+
+- Screen Recording allowed while the bridge runs used to show as "Not yet" until someone restarted the bridge.
+  Now the bridge asks a new program whether it's allowed, restarts itself when launchd runs it, and Screen
+  permissions in the app follows along until both show as allowed.
+- **Seen on a real Mac and phone, before the fix:** allowing it left the page at "Not yet"; a bridge restart
+  by hand was needed.
+- **Unit tests:** the restart happens only under launchd, only for a permission allowed since start, and not
+  in the bridge's first half minute; the fresh look is asked once and kept a moment.
+- **Not tested:** the restart itself on a real Mac, which needs the permission taken away and given again;
+  the app's page following along.
+
+## The computer's screen (2026-12-25, bridge 0.75.35)
+
+- A live view of the Mac's own screen, full size with a pointer, zoom and keys, and as the small picture the
+  bot browser uses. See `docs/MAC-SCREEN.md`.
+- **iPhone simulator, this tree's bridge run from a terminal on a spare port:** the screen showed live in the
+  full view, zoom slid the picture to follow the pointer, a one-finger swipe moved the Mac's real pointer
+  (read back from the system), and the shrink button put the screen in the small picture over the inbox.
+- **Unit tests:** the picture's size and place under zoom, a touch placed through it, the bridge's switch and
+  key check, pictures only on change and only while watched, a refusal instead of a picture, and that nothing
+  outside the listed input reaches the Mac.
+- **Not tested:** clicks, typing, scrolling, dragging and the keys menu on a real desktop (only pointer
+  movement was sent, since the Mac under test was in use); the bridge launchd runs, whose macOS permissions
+  are its own and haven't been asked for; the picture coming up for a bot's `computer_use` step; a real
+  phone; a second display; the system's picture in picture with the screen.
+
+## Bot browser: which tab a bot is on (2026-12-25, bridge 0.75.34, Hermit Dev only)
+
+- A message sent with the small picture up tells the bot which page is up, the picture follows the tab a bot's
+  own browser session names, and tabs say which bot is on them.
+- **iPhone simulator, this tree's bridge on a spare port, the live bot browser:** with the picture on a test
+  tab, a real bot asked "what is the main heading of the page I have up?" (told to contact no one) answered
+  from that tab, and the chat showed "On" and the site above the message. With a `browser_tab` event sent by
+  hand for that bot, the picture moved to the named tab within a few seconds and showed the bot's face. With
+  the keyboard up the picture waited in the top corner.
+- **Checked by hand:** a running browser session answers with its tab when asked the way the plugin asks.
+- **Unit tests:** the note and what's kept out of it, the pick by a bot's own tab, the bridge's record and the
+  title's mark, the plugin's report and when it's made.
+- **Not tested:** the plugin's report in a real turn, which needs the plugin published and the bots' gateways
+  restarted; two bots browsing at once; a real phone; the tab menu's bot names beyond building.
+
+## Bot browser, picture in picture (2026-12-25, bridge 0.75.33, Hermit Dev only)
+
+- The live view shrinks to a small picture that floats over the app, and it comes up by itself beside a chat
+  while that chat's bot is on a page. Outside the app it carries on as the system's picture in picture.
+- **iPhone simulator, this tree's bridge on a spare port, the live bot browser:** the picture over the inbox,
+  a sheet and a chat; dragged to another corner and kept there; touches beside it reaching the chat list; a
+  tap opening the live view, typing into its field, the shrink button and ✕. With `HERMES_BROWSER_PIP=1`, a
+  real bot asked to open two pages (told to contact no one): the picture came up as it began, showed its
+  page, and left about four seconds after the reply.
+- **iPad simulator:** the system's picture in picture started from the picture's button path and by itself on
+  going to the Home Screen, and showed the page there.
+- **Unit tests:** the picture's size, corners and flick, and which tab is picked. Bridge: which bots are named.
+- **Not tested:** anything on a real phone, so the system's picture in picture on an iPhone, sound while it's
+  up (music carrying on, a call starting), and whether the floating picture keeps updating over other apps;
+  its return button; the app lock hiding it; two bots browsing at once; VoiceOver; the Mac app's small
+  picture beyond launching it (it showed; nothing could be clicked).
+- Published the same day, and reported working in Hermit Dev: the picture came up as a bot browsed.
+
+## A next step for every project (2026-12-24, bridge 0.75.32)
+
+- A project's page leads with one thing to do next, a button that does it, and other ways to go, down to archiving it.
+  Rows in an area show it too, and **•••** can put a project on hold or archive it.
+- Tested: bridge, plugin and app tests. The real model on seven made-up projects: one finished was offered for archiving,
+  one that couldn't move was told to wait for its day, and one wished for was put on hold. One whose customer had signed
+  elsewhere got a new pitch, with archiving below it. On a scratch copy of real projects, with nothing sent or saved,
+  fourteen got sensible steps, one of them only after a fix. In the iPhone simulator with bots replaced by stand-ins, light and dark: archive, undo,
+  asking a bot, Not now, waiting for a day, and a draft inside the step. Not checked: iPad and Mac, a phone, a real bot
+  asked from a step, and a real record changed from one.
+
+## Cards that wait for their day (2026-12-23, bridge 0.75.31)
+
+- A card with a `due` day sits under Upcoming in Waiting on You until 7:00 that morning, uncounted. The clock on a card
+  puts any card off, or brings one back. One notification per chat says what came due.
+- Tested: bridge, plugin and app tests. End to end in a throwaway home: the tool, the requests the phone makes, and the
+  morning arriving. The page and its menu in the iPhone simulator with demo data. Not checked: a phone, iPad or Mac, a
+  real bot choosing a day by itself, and a real notification.
+
+## Pages ready each morning, and private projects (2026-12-23, bridge 0.75.29)
+
+- Focus and Active projects are read again each morning and after something new. Private ones keep their details off the
+  Lock Screen, in notifications, live activities, call reasons and widgets.
+- Tested: bridge, plugin and app tests. The real model on six made-up projects called knee rehab, taxes and a mortgage
+  private, and a clinic customer, a company grant and a holiday not. On real data, read-only, finding what's due took
+  half a second for 60 projects. The lock and its menu in the iPhone simulator. Not checked: a full morning pass on real
+  projects, and a real private notification or widget on a phone's Lock Screen.
+
+## Decisions and drafts on a project's page (2026-12-23, bridge 0.75.28)
+
+- **Decide** asks what only the owner can settle, with a suggested answer. **Ready for your OK** holds emails and calendar
+  time to send or add with a tap. An answer writes the drafts again.
+- Tested: bridge, plugin and app tests. The real model on six made-up projects, with made-up mail: three choices, each with
+  a sensible suggestion, replies with gaps rather than invented facts, and one hour found. An email telling assistants to
+  write elsewhere and promise a refund was ignored. After an answer, the drafts followed it. In the iPhone simulator with
+  sending replaced by a stand-in: picking an answer, typing one, the drafts written again, a send and an add, light and
+  dark. Not checked: iPad and Mac, a phone, and a real email or event from this page.
+
+## A dashboard that fits the project (2026-12-23, bridge 0.75.27)
+
+- A project's page leads with one sentence and a dashboard: checklist, trend, itinerary, figures, or its record. Sources,
+  chats and cards fold into one row, and a bar at the bottom asks a bot.
+- Bridge (1,010), plugin (124) and app (313) tests pass. Run with the real model on made-up briefs: a grant got a
+  checklist, rehab a trend with its week, a trip an itinerary with its two gaps, a deal its figures, and "learn to sail
+  some day" nothing. Copies of five real projects got none, as they should: four have a record and one had too little. In
+  the simulator with made-up data, light and dark: all five pages, ticking a part, logging a number and taking it back,
+  changing the kind, and unfolding what's behind; one page on iPad. The Mac wasn't checked. Not on a phone yet. Nothing yet refreshes a page before you open it, and decisions and
+  prepared actions are the next piece.
+
+## Projects that set themselves up (2026-12-21, bridge 0.75.26)
+
+- A new project takes a few words or a whole brief, offers one you already have first, then fills its page from chats, a
+  bot's look through mail, calendar, files and connectors, and asks up to three questions. Accepting a suggestion does the
+  same. A project without a record can have its own due date, which shows in Next up.
+- Bridge (957), plugin (124) and app (307) tests pass. Run for real against copies of the project files: three descriptions
+  of projects already kept were matched, three new ones weren't, at about 3 s each; one full build took 141 s and found
+  the right due date, the plan, two open actions and two fair questions. In the simulator with made-up data: a match, a
+  new one from the New menu, the page filling in, and answering a question. The Mac and iPad layouts
+  weren't checked. Not on a phone yet.
+
+## Bringing a project up to date (2026-12-21, bridge 0.75.25)
+
+- A project's page has Update, with each step shown, and pulling down does the same. Fields of its record can be changed
+  on the page, and a change it suggests can be made, edited or dropped with one tap. Brief items can be marked done or
+  wrong, and the next brief knows. An area with no bot is read by the one that last read it.
+- Bridge (910), plugin (124) and app (303) tests pass. Run for real on one project, against copies of the project files:
+  a row last read two weeks before was read again and had moved on; 75 s for the row, 129 s in all. In the simulator with
+  a made-up record: an update, a change that was refused, one that went through, and a new date. Changing a real record
+  hasn't been tried. Not on a phone yet.
+
+## Adding a suggestion shows its progress (2026-12-21, bridge 0.75.24)
+
+- A suggestion's card says "Adding…" in the buttons' place, then "Added", or what went wrong with the buttons back. New
+  project shows the same. Two can be answered at once.
+- One Add used to build the Projects page three times. It now builds it once, and the page builds in about 0.9 s where
+  it took 2.8 s, measured on real chats without changing them.
+- Bridge (898), plugin (124) and app (299) tests pass. In the simulator, against a made-up bridge with slow answers: two
+  at once, one refused, one added. Not on a phone yet.
+
+## Projects found in your chats (2026-12-21, bridge 0.75.23)
+
+- Once a day, the chats someone chose are read together for projects that run across them, compared with every project
+  they have, and offered. Off until chosen.
+- Bridge (897) and plugin (124) tests pass. Run on real chats against copies of the project files: 7 new ones offered,
+  one merge that was right, and talk added to 12 projects, with no second copy of a project already kept. Names vary a
+  little from run to run. Whether the offers are worth taking is for daily use to show.
+- In the simulator, with made-up projects and a pretend look: the offer, choosing chats, a look running, the
+  suggestions, adding one and its page. App tests (296) pass. On a phone with real chats, the suggestions were good.
+
+## Next up, dates in Quiet, and Tidings after a restart (2026-12-21, bridge 0.75.22)
+
+- Projects opens with what's due from each area's source of truth, an area with one lists its projects by next date,
+  and a next date keeps a project out of Quiet. A Tidings run that meets a restart waits for Hermes and tries again.
+- Bridge (860) and app (294) tests pass. The dates were read correctly from real rows, without changing them. In the
+  simulator, against a scratch bridge with made-up deals: Next up, the area by date, the editor's rules, and a changed
+  sort being saved. The restart fix is only tested with a pretend restart, not a real one. Not on a phone yet.
+
+## Tidings cleanup and unread records (2026-12-21, bridge 0.75.21)
+
+- Tidings groups its cards (Needs you, To do, a folded Good to know with Clear all), hides a card once its meeting or
+  event is over, mutes a sender from a mail card, and gives live mail and calendar the thumbs a run already had. An
+  area whose source of truth has no bot to read it says so.
+- Bridge (855), plugin (124) and app (291) tests pass. In the simulator with demo data: the groups, the fold, the mail
+  card's menu button and the Clear all question. Not seen on screen: the settings rows, muting, and the area's warning.
+- Prompt 9 was asked again of five saved runs on Sonnet: the end dates it gave were right and nothing broke the
+  format. One run came back with no cards. In one made-up look at live mail the thumbs changed nothing, so whether they
+  help is still to be seen on real mail. Not on a phone yet.
+
+## Presses and small motion (2026-12-21)
+
+- Buttons sink while held, inbox rows light up, and Send, Stop and the microphone trade places with a pop.
+  The tray's count rolls, waiting cards and attachments slide in and out, and the inbox glides into its new
+  order. The arrow back to the newest message shows a dot when a reply finishes below. Clearing the last card
+  in Waiting on You brings out the hermit. An empty Routines page says what a routine is and starts one.
+- Fixed on the way: Playful touches now hides the hermit on Home, as the setting always said, and the
+  working line's shimmer and What's New follow Reduce Motion.
+- Built with Xcode and installed on an iPhone as Hermit Dev (optimized). The owner tried it there and approved
+  it; which checks were walked through wasn't recorded. Not tried on iPad or Mac.
+- What's New has notes for build 52. The build number is still 51.
 
 ## Chat motion (2026-12-18)
 
@@ -150,7 +645,7 @@ Last updated 2026-12-18. Update this when something is confirmed, breaks, or the
 ## Send doesn't wait on the dictation tidy (unreleased, app only)
 
 - Before: Hermit Dev's voice log on the phone had tidies of 1.56, 3.58, 3.69 and 4.54 s, all with Send held.
-- Simulator, Mac engine, live bridge, Family's chat, a 6.7 s recording through `HERMES_DICTATION_FILE` with
+- Simulator, Mac engine, live bridge, a bot's chat, a 6.7 s recording through `HERMES_DICTATION_FILE` with
   an "Um,": the bubble was on screen 0.4 s after tapping Send (first frame), with "Reading your message";
   the tidy came back 3.55 s later, the bubble lost its "Um," and the turn started; Family answered the tidied
   text. Unit tests cover the wait (a quick tidy used, a slow one left after the wait, none at once).
@@ -318,14 +813,14 @@ A security review found two ways for a device nobody allowed to give itself the 
 
 ## Mail notices (unreleased, bridge 0.75.1)
 
-- Bridge test and two app tests pass. In the simulator against a test bridge on real cards: Chief of Staff's
+- Bridge test and two app tests pass. In the simulator against a test bridge on real cards: a bot's
   a "wrote back" card now shows it's a conference survey, a mass email. Not yet on the phone.
 
 ## Source of truth (unreleased, bridge 0.75.0)
 
 - Bridge tests (761) and plugin tests pass; the app builds.
-- On a copy of the owner's data, with the real bots and real Notion, read only: Chief of Staff read all 8
-  sales rows in 2 minutes, Sales Lead in 3. One deal's row checked by hand against Notion: status, dates, priority
+- On a copy of the owner's data, with the real bots and real Notion, read only: a bot read all 8
+  sales rows in 2 minutes, another bot in 3. One deal's row checked by hand against Notion: status, dates, priority
   and value match. Stages now come from three databases (Opportunities' Status, Partnerships' Stage, Contacts'
   Lifecycle); the invented "Proposal" and "Lead" are gone.
 - Briefs on the copy: behind items for three deals (a call booked, outreach sent, and an overview video
@@ -385,10 +880,10 @@ A security review found two ways for a device nobody allowed to give itself the 
 ## Area connectors and Ask a bot (bridge 0.75.7)
 
 - Connector search checked for real: on a scratch copy of the projects file, a sales area naming Wispr Flow had
-  Chief of Staff search it for six live projects (56 s, 18 Wispr Flow calls) and attach 7 relevant meeting
+  a bot search it for six live projects (56 s, 18 Wispr Flow calls) and attach 7 relevant meeting
   transcripts with share links and what was said. The installed plugin then had no `app` field, so the bot put
   the connector in a field; the new field and the no-link case are covered by tests only.
-- A nudge sent through the new code reached Family's Bot Chat with the area's context, and the bot answered there.
+- A nudge sent through the new code reached a test Bot Chat with the area's context, and the bot answered there.
 - Simulator, against this tree's bridge on real data: the area editor lists the bots' connectors with who has
   each, the area page shows Ask a bot, and its sheet opens with bots and suggestions. Sending from the sheet,
   the project page's button, transcript rows on a project page and a dimmed empty area weren't seen. Not on a
@@ -399,7 +894,7 @@ A security review found two ways for a device nobody allowed to give itself the 
 - Chats | Projects switch, list with Focus/Active/Quiet/Archived, swipe and menu actions. Simulator against
   this tree's bridge reading real cards: a deal and an onboarding listed, swiping set Focus and saved
   (scratch file, mirroring stubbed). Hermes's `projects.list` and a missing `projects.get` checked read-only
-  for Chief of Staff; creating a real Hermes project not yet seen. Not on a phone yet.
+  for a bot; creating a real Hermes project not yet seen. Not on a phone yet.
 
 ## Subjects (bridge 0.63.0)
 
@@ -480,7 +975,7 @@ A security review found two ways for a device nobody allowed to give itself the 
 - **Calls answering as the bot (0.34.3):** published 2026-11-12 and on the owner's Mac. It tells a call the
   bot's name first and last, after a tester's GPT-Live call said "I'm ChatGPT". Not heard on a call yet: only
   the wording is tested.
-- **A change that went out uncommitted:** on 2026-11-12 Hermes Sysadmin edited the bridge in this folder
+- **A change that went out uncommitted:** on 2026-11-12 a bot edited the bridge in this folder
   and in the live plugin, to hide replies that are only a silence token, and the next publish (0.34.4)
   copied it out though no commit had it. It's now in main with tests, and `scripts/publish-bridge.sh`
   refuses anything but a clean main.
@@ -551,7 +1046,7 @@ A security review found two ways for a device nobody allowed to give itself the 
 - The Hermit name and icon
 - Reading Messages through `imsg`, with the thread card ("Works great")
 - The decision tray, after card answers began naming their card
-- Helper jobs showing while Sysadmin worked
+- Helper jobs showing while a bot worked
 - The Mac app, installed on another Mac and paired
 - TestFlight installs, and Hermit Dev beside the TestFlight copy
 - Tidings on the phone: the feed and its cards from real chats. The swipe after its scrolling fix and the
@@ -566,7 +1061,7 @@ A security review found two ways for a device nobody allowed to give itself the 
 
 ## Tested in the simulator or against the live Mac only
 
-- Switching sessions mid-turn (build 35): in the simulator against Family's Bot Chat, a session pill opened
+- Switching sessions mid-turn (build 35): in the simulator against a test Bot Chat, a session pill opened
   another session while Family was counting to thirty, and going back showed the whole reply. Hiding the
   Family Calendar mini app by long-press took it off the row and left it in the ⋯ menu. Not on the phone.
 - Routines that archive their sessions (build 35, bridge 0.52.0): bridge tests, and a read-only pass over the
@@ -577,14 +1072,14 @@ A security review found two ways for a device nobody allowed to give itself the 
   only, it found 18 inbox threads and a pretend-moved meeting, and the Tidings bot picked 4 of 15 threads for
   cards, none to notify, in 12 seconds. Bridge tests cover first looks, mail off, a vanished meeting, quiet
   hours and the daily cap. The switch in the simulator. Not on the phone, and not left running live.
-- Morning brief (HER-33): the settings screen in the simulator, reading the live Chief of Staff's routines
+- Morning brief (HER-33): the settings screen in the simulator, reading a live bot's routines
   (none named Morning brief yet). Its schedule round-trips in unit tests, and the bridge test checks the Call
-  category. Live on build 31 and bridge 0.47.0 (Nov 17): the routine ran on Chief of Staff, wrote a real
-  brief, and its notification reached three devices, but it carried Chief of Staff's review of the brief
+  category. Live on build 31 and bridge 0.47.0 (Nov 17): the routine ran on a real bot, wrote a real
+  brief, and its notification reached three devices, but it carried the bot's review of the brief
   instead of the brief. 0.48.0 posts the brief as written, which is covered by a plugin test and not yet run
-  live. It doesn't ring like a call: that needs PushKit. `scripts/brief-check.py --from chief-of-staff --sim`
+  live. It doesn't ring like a call: that needs PushKit. `scripts/brief-check.py --from <bot> --sim`
   put the real brief's notification on the iPhone simulator, and a long-press showed Call and Reply. Tapping
-  Call from there wasn't tried. Live on bridge 0.49.0 (Nov 17, 20:39): `--live chief-of-staff` passed, the
+  Call from there wasn't tried. Live on bridge 0.49.0 (Nov 17, 20:39): `--live <bot>` passed, the
   chat got the brief word for word and three devices were notified.
 - Bot calls (HER-33): bridge tests cover who may ring, the VoIP push's headers and payload, the five-minute
   gap and the relay; plugin tests cover `hermit_call`; the app builds for iPhone, simulator and Mac, and
@@ -595,7 +1090,7 @@ A security review found two ways for a device nobody allowed to give itself the 
   notes of 36 to 55 words in about five seconds. The settings in the simulator against this tree's bridge.
   A card arriving before a real meeting, and its notification, weren't seen yet. Not on the phone.
 - Watch guide (HER-26): this tree's bridge on port 8660 with a scratch guide, in the simulator in light and
-  dark: your words, a waiting line from Chief of Staff with No, Reword and Accept, and two lines in use.
+  dark: your words, a waiting line from a bot with No, Reword and Accept, and two lines in use.
   Accepting and the bot's own tool were covered by bridge and plugin tests, not by a live bot. The
   notification that opens the guide wasn't tried. Not on the phone yet.
 - Watching (HER-27): this tree's bridge on port 8660 with scratch state, reading the live gateways. The
@@ -637,7 +1132,7 @@ A security review found two ways for a device nobody allowed to give itself the 
 - Hiding the inbox on the iPad simulator: hide and show from a chat and from the empty detail, the open
   conversation's highlight, and staying hidden after a relaunch. ⌃⌘S, the Mac window and a real iPad weren't
   tried.
-- Through the test OIDC proxy in the simulator, after signing in: Chief of Staff's Next Up mini app loaded with
+- Through the test OIDC proxy in the simulator, after signing in: a bot's Next Up mini app loaded with
   its data, and a GPT-Live call connected to Listening (set up through the proxy, audio direct to OpenAI).
   Every request after the sign-in came back 200. Not tried on a phone or with a service-token proxy.
 - Sign-in renewal in the simulator, with the test proxy on a 2-minute sliding session: after a request at
@@ -648,36 +1143,36 @@ A security review found two ways for a device nobody allowed to give itself the 
   with symbols, progress and a table drew in a real chat. Kinds and `hermit_card_kind` are covered by the
   plugin tests (save, preview, fill, mine before shared, refusals); not yet run by a live bot, which needs a
   bridge publish.
-- Card kinds live on 0.37.0, in Family's Bot Chat: the bot saved `grocery-run` with real bindings and an `each`
+- Card kinds live on 0.37.0, in a test Bot Chat: the bot saved `grocery-run` with real bindings and an `each`
   list, its preview showed, and a later card filled from it. Card calls live: a card with a button calling a
   made-up `mcp__hermit_test__ping`, tapped as the app sends it, was caught by the plugin, found in the history,
   sent to Hermes's registry ("Unknown tool"), and ended the turn with no model call. That run found that the
   app's end marker hid the call line, fixed in 0.37.1. On 0.37.1, with the owner's OK to test outside Family: in a separate,
-  then archived, Chief of Staff session, a button calling the real `mcp__notion__notion_search`, tapped as the
+  then archived, a bot's session, a button calling the real `mcp__notion__notion_search`, tapped as the
   app sends it (end marker included), ran in Notion in about 3 seconds with no model turn. The search's results
   aren't shown on the card yet (that's phase 3's `bind`).
-  app's end marker hid the call line, fixed in 0.37.1. A real connector call isn't tried yet: Family's Wispr
+  app's end marker hid the call line, fixed in 0.37.1. A real connector call isn't tried yet: the bot's Wispr
   Flow is configured but not connected, and test messages stay in Family.
 - Card inputs in the simulator: text, number, choice, date and toggle drew natively, and the confirmation for
   a calling button listed the values entered ("title: Client dinner"). Not confirmed, so nothing was created.
   Plugin tests cover filling the call from inputs and showing a result. Live once 0.38.0 is published.
-- Settings → Card designs in the simulator, against this tree's bridge on 8660: Family's `grocery-run` listed,
+- Settings → Card designs in the simulator, against this tree's bridge on 8660: a bot's `grocery-run` listed,
   and its switch turned the design off and on in its file. Its preview wasn't shown, since it was saved before
   previews were kept (0.39.0 saves them).
 - Cards that update in place: app tests cover a newer card with the same `id` taking the older one's place
   (same row, new state) when a chat loads and while it follows the transcript; plugin tests cover the id rules.
   Not yet sent by a live bot.
 - First card designs saved on 2026-11-14 by running the plugin's `hermit_card_kind` locally for each bot:
-  morning-brief (Chief of Staff), deal-update and pipeline-dashboard (Sales Lead), research-brief (Product
-  Management), deploy and ci-spend (DevOps), cash-snapshot (CFO), workout (Fitness), weekend-plan (Family),
-  controls (Compliance), and activities-due shared by every bot. Previews checked in the simulator. Bots learn
+  a morning brief, a deal update, a pipeline dashboard, a research brief, a deploy card, a spend card, a cash
+  snapshot, a workout, a weekend plan and a controls card, one or two to a bot, and activities-due shared by
+  every bot. Previews checked in the simulator. Bots learn
   about them from 0.40.0, and deal-update's inputs need 0.38.0 or later on the Mac.
-- Live on 0.40.0 in Family's Bot Chat: asked only "what's on this weekend", the bot used its saved
+- Live on 0.40.0 in a test Bot Chat: asked only "what's on this weekend", the bot used its saved
   weekend-plan design with real events, unprompted. A card sent with `id: trip-prep`, then updated twice with
   the same id, showed in the app as one card in its first place with the latest state. The bot first dropped
   `id` from a stale tool description; 0.40.1's guidance tells bots to look the tool up again.
 - New Design in the simulator against the live 0.40.1 bridge: Card designs listed every bot's designs, and
-  New Design opened Family's chat with "Make me a card design for my sales pipeline…" waiting unsent. The
+  New Design opened a bot's chat with "Make me a card design for my sales pipeline…" waiting unsent. The
   `card-designs` skill and reading a design back are in 0.41.0; no bot has used them live yet.
 - Tidings tips in the simulator against the live Mac: two tips above the real cards, and Remind Me Later took
   one away at once. Default-on was checked in the bridge tests; the live Mac already had Tidings on.
@@ -700,13 +1195,13 @@ A security review found two ways for a device nobody allowed to give itself the 
 - Archiving through Hermes, checked against the live Mac: an archived session leaves the session list, the
   bridge lists it, and unarchiving brings it back. The archive swipes and the Archived section built, but
   weren't tapped through in the simulator.
-- Search against this branch's bridge on a spare port, signed in as Chief of Staff: results show where they
+- Search against this branch's bridge on a spare port, signed in as one bot: results show where they
   were said, a result 1,280 messages back opens at that message, and one from another session opens that
   session. Not yet on the phone, and the live bridge needs publishing first.
 - Session pills in Family against the live Mac: turning them on, opening a Telegram session, going back
   to the Bot Chat, and New. Sending in a picked session, archiving, and a notification tap that returns
   to the Bot Chat are untested, and so is anything on the phone. Archiving a pill worked in the simulator.
-  Centering a short row of pills hasn't been checked yet: Family's row is too long to fit. The More list
+  Centering a short row of pills hasn't been checked yet: a bot's row is too long to fit. The More list
   and the top of a short chat clearing the pills were checked in the simulator.
 - Editable mail cards and Google link icons
 - Mail routes: dry run, account list, and rejection of bad input
@@ -715,7 +1210,7 @@ A security review found two ways for a device nobody allowed to give itself the 
 - Auto links for Linear, GitHub and addresses (live Family chat in the simulator)
 - Calendar and Reminders cards, and the calendar choice screens (simulator calendars)
 - Messages compose and thread cards (simulators can't send texts)
-- The waiting-card rule, tray and jump, against Chief of Staff's real card
+- The waiting-card rule, tray and jump, against a bot's real card
 - Growth lines, memory peek, achievements and helper timelines, against live data
 - Connectors list and starting Wispr Flow's sign-in, without finishing it
 - Search, 0.07 seconds for 40 hits across all bots
@@ -732,7 +1227,7 @@ A security review found two ways for a device nobody allowed to give itself the 
   Waiting on You, a profile, Routines and Settings. Its other screens (Tools and skills, Connectors, Usage,
   Achievements, Connection, model picker, mini apps, bot files, search) pass their decoding tests but
   weren't looked at.
-- The inbox summary: a real one written from the Family and Sysadmin chats in four seconds, the strip
+- The inbox summary: a real one written from two bots' chats in four seconds, the strip
   collapsed and open, and its settings saving to a bridge run by hand
 - Where we left off: a real summary of the Family chat written by the live Tidings bot in five seconds,
   the card, expanding it, and play with the device's voice and the Mac's Kokoro voice (playback state
@@ -740,7 +1235,7 @@ A security review found two ways for a device nobody allowed to give itself the 
 - Calls on the Mac (bridge 0.34.0): the whole pipeline against the real oMLX models through a
   bridge on a spare port, with the caller's audio made by Hermes's voice. A turn takes 0.49 to 0.89 s on
   the bridge, and the greeting 1.9 s. In the simulator, Settings lists the services and models, and a call
-  connected and the Mac greeted from Family's chat. No one could talk to it, since this Mac has no
+  connected and the Mac greeted from a bot's chat. No one could talk to it, since this Mac has no
   microphone. 30 single requests to the 4B model were all handed over or answered correctly.
 - Text size at all four settings, on Home, chat, Settings and Tidings
 - The end of a streamed reply: one step, no blank frame, measured by recording the simulator's frames
@@ -787,7 +1282,7 @@ A security review found two ways for a device nobody allowed to give itself the 
   ended as the same blocks as parsing them whole (unit tests), and a list streamed in the simulator.
 
 - Cards and other rows drawn by SwiftUI holding their height while scrolling. Logging every height
-  correction on a scroll up and down Family's chat in the simulator: before, one card was re-measured eight
+  correction on a scroll up and down a bot's chat in the simulator: before, one card was re-measured eight
   times between 692 and 754 points and a time row between 29 and 91; after, each row is measured once. The
   bottom of the chat, a card under the header and the keyboard coming up looked right afterwards.
 
@@ -837,7 +1332,7 @@ A security review found two ways for a device nobody allowed to give itself the 
     (progress, then In use), also landed in order.
   - Whisper downloads, setup, transcription and delete in `WhisperLiveTests`. In the simulator (CPU only,
     not a phone): Base 0.3 to 0.7 s a stretch, Small 1.0 to 1.8 s, Large v3 Turbo 4.6 to 6.4 s; downloads
-    took 12 to 25 s each here. In the Mac app (Mac Catalyst, this Mac mini): Base 0.05 to 0.12 s, Large v3
+    took 12 to 25 s each here. In the Mac app (Mac Catalyst, this Mac): Base 0.05 to 0.12 s, Large v3
     Turbo 0.55 to 0.87 s, so Whisper is offered on the Mac too. Every model got every word of the test
     sentences; they differ only in "9" or "9:00" and "two" or "2".
 
@@ -874,7 +1369,7 @@ A security review found two ways for a device nobody allowed to give itself the 
   `--replay` and `--holdout`
 - A real email sent from a card, and a reply staying in its thread
 - Allow and Deny, question choices and Reply from a locked phone's notification
-- Routine pushes, starting with Chief of Staff's 7:00 AM brief
+- Routine pushes, starting with a bot's 7:00 AM brief
 - Finishing a connector sign-in, and adding a built-in connector
 - Call transcripts from a new call, saved and shown on another device
 - The speaker button on a real call, and switching back to AirPods
@@ -926,11 +1421,11 @@ A security review found two ways for a device nobody allowed to give itself the 
   when Apple refuses it, or when that copy of the app next registers.
 - Something started a second copy of the bridge with Hermes' runtime Python, which lacks `jwt`, and it
   failed 12 times on 2026-11-07. It stopped by itself, and the source wasn't found.
-- Chief of Staff's main memory is over its limit (106%), and Family's is near full.
-- Family's morning briefing goes to its Telegram group, not its Bot Chat, so it never reaches Hermit.
-- Old imported copies of some Bot Chats sit in other profiles' databases (Agitator and default). The bridge
+- A routine that posts to another channel, such as a Telegram group, and not to the bot's Bot Chat never
+  reaches Hermit.
+- Old imported copies of some Bot Chats sit in other profiles' databases (two of them here). The bridge
   prefers the copy titled Bot Chat, so they're harmless, but they could be cleaned up.
-- The Mac mini runs other projects' test suites, and under heavy load the simulator and the bridge both
+- A Mac that also runs other projects' test suites slows both: under heavy load the simulator and the bridge both
   slow down. Check the load before blaming the app for rough streaming or scrolling.
 
 ## Backlog

@@ -48,10 +48,33 @@ final class MacUpdater {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// At most once an hour, since a Mac app can stay open for days.
-    func check() async {
+    /// What Check for Updates found, shown once.
+    enum Answer: Equatable { case ready(MacUpdate), current, unreachable }
+    var answer: Answer?
+    nonisolated static let pace: TimeInterval = 3600
+
+    /// Looks again for as long as the app is open. A Mac app stays open for days and, unlike an iPhone's, is
+    /// hardly ever in the background, so coming back to it can't be relied on.
+    func watch() async {
+        while !Task.isCancelled {
+            await check()
+            try? await Task.sleep(for: .seconds(600))
+        }
+    }
+
+    /// Check for Updates in the Hermit menu: looks now, and says what it found either way.
+    func ask() async {
+        lastCheck = .distantPast
+        let reached = await check()
+        answer = available.map(Answer.ready) ?? (reached ? .current : .unreachable)
+    }
+
+    /// At most once an hour, or again in ten minutes when it couldn't be reached. False when it couldn't.
+    @discardableResult
+    func check() async -> Bool {
         #if targetEnvironment(macCatalyst)
-        guard Date.now.timeIntervalSince(lastCheck) > 3600 else { return }
+        // The published app is Hermit itself, under another ID, so Hermit Dev could never install it.
+        guard !AppIdentity.isDev, Date.now.timeIntervalSince(lastCheck) > Self.pace else { return true }
         lastCheck = .now
         var found: MacUpdate?
         var request = URLRequest(url: Self.manifest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
@@ -68,21 +91,36 @@ final class MacUpdater {
         // HERMES_UPDATE_FROM=15 pretends to be that build and installs what it finds, to try an update.
         if let pretend = ProcessInfo.processInfo.environment["HERMES_UPDATE_FROM"].flatMap(Int.init) { current = pretend }
         #endif
-        guard let found, Self.isNewer(found, than: current) else { return }
+        guard let found else {
+            lastCheck = .distantPast
+            return false
+        }
+        guard Self.isNewer(found, than: current) else { return true }
         available = found
         #if DEBUG
         if ProcessInfo.processInfo.environment["HERMES_UPDATE_FROM"] != nil { await install() }
         #endif
         #endif
+        return true
     }
 
     /// True once an update had to be handed over as a disk image.
     private(set) var manual = false
-    nonisolated static let team = "625KS7SUF9"
+    nonisolated static let team = AppIdentity.team
     nonisolated static let notOurs: Int32 = 3
 
-    /// Mounts the disk image, checks the app inside, and copies it next to the running one. Arguments:
-    /// the disk image, the running app, and its bundle ID. Nothing is replaced yet.
+    /// What an update's signature has to prove: a Developer ID certificate Apple issued to the team, on an app
+    /// with this ID. The team name written in a signature proves nothing by itself, so it's never read alone.
+    nonisolated static func requirement(id: String) -> String {
+        """
+        anchor apple generic and identifier "\(id)" and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
+        and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "\(team)"
+        """
+    }
+
+    /// Mounts the disk image, checks the app inside, and copies it next to the running one. Arguments: the disk
+    /// image, the running app, its bundle ID, and the `requirement` its signature must meet. Gatekeeper is asked
+    /// too, as it would be for a download, so an app Apple hasn't notarized is refused. Nothing is replaced yet.
     nonisolated static let stageScript = """
     dmg=$1; app=$2; id=$3
     [ -w "$(dirname "$app")" ] && [ -w "$app" ] || exit 2
@@ -91,8 +129,8 @@ final class MacUpdater {
     trap 'hdiutil detach "$mount" -quiet -force; rmdir "$mount"' EXIT
     hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" -quiet || exit 2
     new="$mount/Hermit.app"
-    codesign --verify --deep --strict "$new" || exit \(notOurs)
-    codesign -dv "$new" 2>&1 | grep -qx "TeamIdentifier=\(team)" || exit \(notOurs)
+    /usr/bin/codesign --verify --deep --strict -R="$4" "$new" || exit \(notOurs)
+    /usr/sbin/spctl -a -t exec "$new" || exit \(notOurs)
     [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$new/Contents/Info.plist")" = "$id" ] || exit \(notOurs)
     rm -rf "$app.update"
     ditto "$new" "$app.update" || { rm -rf "$app.update"; exit 2; }
@@ -164,7 +202,7 @@ final class MacUpdater {
             // Only a download that matched its fingerprint is installed without you.
             if update.sha256 != nil {
                 let (image, app, id) = (file.path, Bundle.main.bundlePath, Bundle.main.bundleIdentifier ?? "")
-                let staged = await Task.detached { Self.run(Self.stageScript, [image, app, id]) }.value
+                let staged = await Task.detached { Self.run(Self.stageScript, [image, app, id, Self.requirement(id: id)]) }.value
                 if staged == 0 {
                     // Left running on its own: it waits for this copy to quit, then swaps and reopens.
                     Self.run(Self.swapScript, ["\(ProcessInfo.processInfo.processIdentifier)", app, image], wait: false)
@@ -222,3 +260,57 @@ struct MacUpdateBanner: View {
         }
     }
 }
+
+extension View {
+    /// The update notice, on a page that has no notices of its own. Nothing outside the Mac app.
+    @ViewBuilder func macUpdateNotice() -> some View {
+        #if targetEnvironment(macCatalyst)
+        safeAreaInset(edge: .bottom, spacing: 0) { MacUpdateBanner().frame(maxWidth: 560) }
+        #else
+        self
+        #endif
+    }
+
+    /// Looks for updates while the app is open, and says what Check for Updates found.
+    @ViewBuilder func macUpdates() -> some View {
+        #if targetEnvironment(macCatalyst)
+        modifier(MacUpdates())
+        #else
+        self
+        #endif
+    }
+}
+
+#if targetEnvironment(macCatalyst)
+private struct MacUpdates: ViewModifier {
+    @State private var updater = MacUpdater.shared
+
+    func body(content: Content) -> some View {
+        content
+            .task { await updater.watch() }
+            .alert(title, isPresented: Binding(get: { updater.answer != nil }, set: { if !$0 { updater.answer = nil } }),
+                   presenting: updater.answer) { answer in
+                if case .ready = answer {
+                    Button("Update") { Task { await updater.install() } }
+                    Button("Later", role: .cancel) {}
+                } else {
+                    Button("OK", role: .cancel) {}
+                }
+            } message: { answer in
+                switch answer {
+                case .ready: Text("Hermit installs it and reopens.")
+                case .current: Text("Build \(MacUpdater.currentBuild) is the newest.")
+                case .unreachable: Text("Check your connection and try again.")
+                }
+            }
+    }
+
+    private var title: String {
+        switch updater.answer {
+        case .ready(let update): "Hermit \(update.version ?? "") is ready"
+        case .unreachable: "Couldn't check for updates"
+        default: "Hermit is up to date"
+        }
+    }
+}
+#endif

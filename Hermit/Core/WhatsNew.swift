@@ -8,6 +8,8 @@ enum WhatsNew {
         let tint: Color
         let title: String
         let text: String
+        /// Only the Mac app shows it.
+        var macOnly = false
         var id: String { title }
     }
 
@@ -223,6 +225,82 @@ enum WhatsNew {
             Item(symbol: "bell.slash.fill", tint: .indigo, title: "Quiet replies stay quiet",
                  text: "When a bot has nothing to say after a scheduled job, nothing shows in the chat or the inbox."),
         ]),
+        Release(build: 52, items: [
+            Item(symbol: "hand.tap.fill", tint: .orange, title: "Livelier to the touch",
+                 text: "Buttons give under your finger, Send and Stop trade places smoothly, and chats glide to the top when a bot writes."),
+            Item(symbol: "chevron.down.circle.fill", tint: .blue, title: "Know when a reply lands",
+                 text: "Reading further up a chat, the arrow back down gets a dot when a new reply is waiting below."),
+            Item(symbol: "checkmark.seal.fill", tint: .green, title: "A clear desk",
+                 text: "Clear the last thing in Waiting on You and the hermit is pleased."),
+            Item(symbol: "sparkles", tint: .indigo, title: "Tidings, tidied",
+                 text: "To-dos come first, the rest folds away, and cards leave once their meeting or event is over."),
+            Item(symbol: "calendar.badge.clock", tint: .purple, title: "What's next, first",
+                 text: "Projects opens with what's late, due today and coming up, from your area's source of truth."),
+            Item(symbol: "text.magnifyingglass", tint: .teal, title: "Projects, found for you",
+                 text: "Choose the chats Hermit may read, and it suggests projects from what keeps coming up across your bots."),
+            Item(symbol: "wand.and.stars", tint: .pink, title: "Projects that set themselves up",
+                 text: "Write a few words or a whole brief, and a bot fills the page from your chats, mail, calendar and files."),
+            Item(symbol: "arrow.clockwise", tint: .blue, title: "Projects, brought up to date",
+                 text: "Update reads a project's record and mail again, and you can change the record's fields right on the page."),
+            Item(symbol: "chart.line.uptrend.xyaxis", tint: .green, title: "A dashboard that fits",
+                 text: "A project opens on what suits it: a countdown and checklist, a trend toward a goal, a trip in order, or the figures that matter."),
+            Item(symbol: "checkmark.seal.fill", tint: .orange, title: "Decide, then tap",
+                 text: "A project asks what only you can settle, with a suggested answer, and has replies and calendar time ready. Nothing goes out until you tap."),
+            Item(symbol: "sunrise.fill", tint: .yellow, title: "Ready each morning",
+                 text: "Project pages are read again before you open them. Ones about your health or money keep their details off the Lock Screen."),
+            Item(symbol: "clock.fill", tint: .teal, title: "Cards that wait their turn",
+                 text: "A card for next month sits under Upcoming until that morning. Tap the clock on any card to pick another day."),
+        ]),
+        Release(build: 53, items: [
+            Item(symbol: "globe", tint: .blue, title: "A browser your bots share",
+                 text: "Watch a bot's page live, step in for a sign-in or a captcha, and keep it as a small picture while you chat. Turn on Bot browser in Settings, under Integrations."),
+            Item(symbol: "display", tint: .teal, title: "Your Mac's screen",
+                 text: "See and use the Mac that runs Hermes, full size or in a corner while a bot works on it. Turn on Computer screen in Settings, and allow it on the Mac."),
+            Item(symbol: "arrow.forward.circle.fill", tint: .indigo, title: "A next step for every project",
+                 text: "Each project's page opens with what to do next, even if that's to archive it. One tap does it, or pick another way."),
+        ]),
+        Release(build: 54, items: [
+            Item(symbol: "mic.fill", tint: .red, title: "Dictation that keeps up",
+                 text: "Words flow in as you speak, a pause no longer holds them up, and you can type part of a message and say the rest."),
+            Item(symbol: "hand.raised.fill", tint: .orange, title: "Allow or deny from the Lock Screen",
+                 text: "On iPhone, a Live Activity shows what a bot wants to run, with Allow and Deny right there, and starts by itself when a bot gets to work."),
+            Item(symbol: "dock.rectangle", tint: .purple, title: "Everything a tap away",
+                 text: "On iPhone, Chats, Projects, Waiting on You, Tidings and Search sit in a bar at the bottom."),
+            Item(symbol: "square.grid.2x2.fill", tint: .blue, title: "Bots on your Home Screen",
+                 text: "Widgets for your bots and for any card you pin, and controls that ask or call a bot from Control Center."),
+            Item(symbol: "key.fill", tint: .yellow, title: "Saved logins in the bot browser",
+                 text: "Pick a login from your password manager by name, and it's filled in without the bot seeing it."),
+            Item(symbol: "app.connected.to.app.below.fill", tint: .teal, title: "See what a bot is using",
+                 text: "Each step shows the icon of the connector it calls or the site it opens."),
+            Item(symbol: "square.stack.3d.up.fill", tint: .indigo, title: "Bots that set up their workspace",
+                 text: "They fill in what's blank in your areas and projects, and ask before changing anything you set."),
+            Item(symbol: "lock.shield.fill", tint: .green, title: "Safer, and your words are kept",
+                 text: "Links and web pictures that could carry your information wait for a tap, and a message stays in the chat until it's delivered."),
+        ]),
+        Release(build: 55, items: [
+            Item(symbol: "arrow.down.circle.fill", tint: .blue, title: "Updates find you on the Mac",
+                 text: "The Mac app looks for a new version while it's open, and Check for Updates is in the Hermit menu.", macOnly: true),
+            Item(symbol: "key.fill", tint: .yellow, title: "Signing in from the Mac",
+                 text: "The key in the bot browser opens your logins on the Mac, where it used to close the app.", macOnly: true),
+        ]),
+        Release(build: 56, items: [
+            Item(symbol: "phone.fill", tint: .green, title: "Calls on your own OpenAI key",
+                 text: "A call on an API key hears you out, hands the work to your bot and tells you what it found, with OpenAI's newest voice. Needs the latest Hermit on your computer."),
+            Item(symbol: "square.grid.2x2.fill", tint: .teal, title: "Numbers that line up",
+                 text: "Number tiles on a card are the same height, with their figures on one line."),
+        ]),
+        Release(build: 57, items: [
+            Item(symbol: "text.cursor", tint: .indigo, title: "Your next message, suggested",
+                 text: "After a reply, the empty box may offer what to send next. Press space to use it, or type over it. Needs the latest Hermit on your computer."),
+            Item(symbol: "bubble.left.and.exclamationmark.bubble.right", tint: .orange, title: "Send feedback from Hermit",
+                 text: "Send a problem, an idea or a question from Settings, with no email needed. After a crash, Hermit offers to send the report."),
+        ]),
+        Release(build: 58, items: [
+            Item(symbol: "waveform.badge.mic", tint: .red, title: "Dictation hears soft speech",
+                 text: "Quiet words and trailing ends of sentences are kept. When your computer does the listening, words now show as you speak."),
+            Item(symbol: "text.badge.checkmark", tint: .teal, title: "Quicker, better tidying",
+                 text: "Sentences split by a pause are joined again, and the first tidy of the day waits less. Needs the latest Hermit on your computer."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"
@@ -241,9 +319,17 @@ enum WhatsNew {
             defaults.set(current, forKey: seenKey)
             return []
         }
-        let due = releases.filter { $0.build > seen && $0.build <= current }.sorted { $0.build > $1.build }
+        let due = due(after: seen, upTo: current, onMac: Device.isMac)
         if due.isEmpty { defaults.set(current, forKey: seenKey) }
         return due
+    }
+
+    /// Newest first, without what this device can't have, or a build left with nothing to say.
+    static func due(after seen: Int, upTo current: Int, onMac: Bool) -> [Release] {
+        releases.filter { $0.build > seen && $0.build <= current }
+            .map { Release(build: $0.build, items: $0.items.filter { onMac || !$0.macOnly }) }
+            .filter { !$0.items.isEmpty }
+            .sorted { $0.build > $1.build }
     }
 
     static func markSeen() {

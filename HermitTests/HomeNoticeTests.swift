@@ -35,4 +35,18 @@ struct HomeNoticeTests {
         #expect(CallBotIntent.problem(name: "Family", callsAllowed: true, demo: true, inCall: false) == "Calls aren't part of the demo.")
         #expect(CallBotIntent.problem(name: "Family", callsAllowed: true, demo: false, inCall: true) == "You're already on a call in Hermit.")
     }
+
+    @Test func aPhonesBarHoldsOnlyThePlacesThatAreOn() {
+        #expect(HomePlace.bar(projects: true, tidings: true) == [.chats, .projects, .waiting, .tidings])
+        #expect(HomePlace.bar(projects: false, tidings: false) == [.chats, .waiting])
+        #expect(!HomePlace.bar(projects: true, tidings: true).contains(.routines))
+        #expect(HomePlace.waiting.short == "Waiting")
+        #expect(HomePlace.tidings.short == "Tidings")
+    }
+
+    @Test func aPlaceThatLeavesTheBarFallsBackToTheChats() {
+        let bar = HomePlace.bar(projects: false, tidings: true)
+        #expect(HomePlace.shown(.tidings, among: bar) == .tidings)
+        #expect(HomePlace.shown(.projects, among: bar) == .chats)
+    }
 }

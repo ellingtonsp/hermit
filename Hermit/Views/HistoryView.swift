@@ -29,6 +29,11 @@ struct HistoryView: View {
                     .padding(.bottom, 12)
                     if loading { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
                     if let errorText { Text(errorText).font(.system(size: scaled(13))).foregroundStyle(Theme.danger) }
+                    if !loading, errorText == nil, visible.isEmpty {
+                        Text(search.isEmpty ? "No conversations yet" : "No conversations match “\(search)”")
+                            .font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    }
                     ForEach(visible, id: \.id) { session in
                         NavigationLink {
                             TranscriptView(bot: bot, session: session)
@@ -102,12 +107,23 @@ private struct TranscriptView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var lines: [ChatLine] = []
     @State private var loading = true
+    @State private var errorText: String?
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
                 if loading { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
+                if let errorText {
+                    VStack(spacing: 14) {
+                        Text(errorText).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+                        Button("Try Again") { Task { await load() } }.font(.system(size: scaled(15), weight: .semibold))
+                    }
+                    .frame(maxWidth: .infinity).padding(.top, 40).padding(.horizontal, 20)
+                } else if !loading, lines.isEmpty {
+                    Text("Nothing was said here").font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
+                        .frame(maxWidth: .infinity).padding(.top, 40)
+                }
                 ForEach(lines) { line in
                     switch line.kind {
                     case .user(let text):
@@ -154,11 +170,19 @@ private struct TranscriptView: View {
         .foregroundStyle(Theme.primary)
         .background(Theme.surface)
         .toolbar(.hidden, for: .navigationBar)
-        .task {
-            defer { loading = false }
-            if let rows = try? await store.api(for: bot.profile)?.messages(session: session.id) {
-                lines = ChatModel.buildLines(rows)
-            }
+        .task { await load() }
+    }
+
+    private func load() async {
+        loading = true
+        errorText = nil
+        defer { loading = false }
+        do {
+            guard let api = store.api(for: bot.profile) else { throw APIError(status: 0, message: "Connect to Hermes first.") }
+            lines = ChatModel.buildLines(try await api.messages(session: session.id))
+        } catch {
+            guard !Task.isCancelled else { return }
+            errorText = AppStore.friendly(error)
         }
     }
 }

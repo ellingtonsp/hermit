@@ -37,15 +37,19 @@ struct DecisionTray: View {
                         } label: {
                             Text("\(min(index, cards.count - 1) + 1) of \(cards.count)")
                                 .font(.system(size: scaled(13), weight: .medium)).foregroundStyle(Theme.secondary)
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
                                 .frame(minWidth: 44, minHeight: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Next waiting card")
                     }
                     Button {
+                        Haptics.step()
                         withAnimation(.snappy) { collapsed.toggle() }
                     } label: {
-                        Image(systemName: collapsed ? "chevron.up" : "chevron.down")
+                        Image(systemName: "chevron.down")
+                            .rotationEffect(.degrees(collapsed ? 180 : 0))
                             .font(.system(size: scaled(14), weight: .semibold))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())

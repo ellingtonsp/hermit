@@ -68,15 +68,16 @@ final class LiveVoice: CallVoice {
         }
     }
 
-    private func handle(_ data: Data) {
+    func handle(_ data: Data) {
         guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = event["type"] as? String else { return }
         logSession(type, event)
         let item = event["item"] as? [String: Any]
         switch type {
-        case "input_transcript.added":
+        // The two services name the same things differently: an API key's events start with "session.".
+        case "input_transcript.added", "session.input_transcript.delta":
             onEvent?(.heard(Self.spoken(item, event)))
-        case "output_transcript.added":
+        case "output_transcript.added", "session.output_transcript.delta":
             onEvent?(.said(Self.spoken(item, event)))
         case "delegation.created":
             delegationID = item?["id"] as? String
@@ -84,7 +85,12 @@ final class LiveVoice: CallVoice {
             onEvent?(.delegate(id: delegationID, request: given.isEmpty ? nil : given))
         case "session.delegation.created":
             delegationID = (event["delegation"] as? [String: Any])?["id"] as? String
-            onEvent?(.delegate(id: delegationID, request: nil))
+            // It carries no wording, so the request is what was just heard, whose last words can come after it.
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(400))
+                guard let self, self.link != nil else { return }
+                self.onEvent?(.delegate(id: self.delegationID, request: nil))
+            }
         case "session.closed":
             onEvent?(.closed)
         default:
@@ -98,17 +104,20 @@ final class LiveVoice: CallVoice {
 
     /// Sends text for the voice model to say in its own words. The two services differ.
     func say(_ text: String, endsJob: Bool) {
-        let content: [[String: Any]] = [["type": "input_text", "text": text]]
-        if billing == "api" {
-            link?.send(["type": "session.commentary.append", "content": text,
-                        "delegation_id": delegationID ?? "", "event_id": UUID().uuidString])
-        } else if let delegationID {
-            link?.send(["type": "delegation.context.append", "channel": "speakable",
-                        "delegation_item_id": delegationID, "content": content])
-        } else {
-            link?.send(["type": "session.context.append", "channel": "speakable", "content": content])
-        }
+        link?.send(Self.speakable(text, billing: billing, delegation: delegationID))
         if endsJob { delegationID = nil }
+    }
+
+    /// An API key's service wants `delegation_id` every time, null outside a job. Left out or empty, it's refused
+    /// and nothing is said.
+    nonisolated static func speakable(_ text: String, billing: String, delegation: String?) -> [String: Any] {
+        if billing == "api" {
+            return ["type": "session.commentary.append", "content": text, "delegation_id": delegation ?? NSNull(),
+                    "event_id": UUID().uuidString]
+        }
+        let content: [[String: Any]] = [["type": "input_text", "text": text]]
+        guard let delegation else { return ["type": "session.context.append", "channel": "speakable", "content": content] }
+        return ["type": "delegation.context.append", "channel": "speakable", "delegation_item_id": delegation, "content": content]
     }
 
     func setMuted(_ muted: Bool) { link?.setMuted(muted) }
