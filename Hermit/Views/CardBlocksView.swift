@@ -63,7 +63,9 @@ struct CardInputView: View {
         let label = block.label ?? ""
         switch block.kind {
         case "toggle":
-            Toggle(label, isOn: Binding(get: { if case .bool(let v) = value { v } else { false } }, set: { value = .bool($0) }))
+            Toggle(isOn: Binding(get: { if case .bool(let v) = value { v } else { false } }, set: { value = .bool($0) })) {
+                Text(label).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            }
                 .font(.system(size: scaled(15)))
         case "choice":
             VStack(alignment: .leading, spacing: 6) {

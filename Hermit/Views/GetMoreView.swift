@@ -37,6 +37,11 @@ struct GetMoreView: View {
                         Text(LoopStage.promise).font(.system(size: scaled(16))).foregroundStyle(Theme.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    SettingsCard {
+                        ask("Set up my workspace", "Look over my Hermit workspace and suggest what to set up or fix. Change nothing until I choose.",
+                            symbol: "checklist", bot: store.bots.first { $0.profile == "default" && $0.usesBotChat })
+                    }
+                    .buttonStyle(.plain)
                     section(.information) {
                         button("Design a card", "Pick something you check often. A bot lays it out with your real data, and uses it from then on.",
                                symbol: "paintbrush.fill", status: designs > 0 ? .on : .ready) { showNewDesign = true }
@@ -50,7 +55,7 @@ struct GetMoreView: View {
                             dismiss()
                         }
                         CardDivider()
-                        link("Projects", "One page for each thing you're working on, with what to do next. Turn it on in Integrations.",
+                        link("Projects", "One page for each thing you're working on, with what to do next. Turn it on in Settings, under Features.",
                              symbol: "circle.hexagongrid.fill", status: projects ? .on : .ready) { IntegrationsView() }
                     }
                     section(.actions) {
@@ -142,9 +147,9 @@ struct GetMoreView: View {
     }
 
     /// Words left in a bot's composer to change or send. Nothing goes until you send it.
-    private func ask(_ title: String, _ words: String, symbol: String) -> some View {
+    private func ask(_ title: String, _ words: String, symbol: String, bot chosen: Bot? = nil) -> some View {
         Button {
-            guard let bot = store.sortedBots.first(where: \.usesBotChat) else { return }
+            guard let bot = chosen ?? store.sortedBots.first(where: \.usesBotChat) else { return }
             store.pendingDraft = PendingAsk(profile: bot.profile, text: words)
             store.openChat(bot)
             dismiss()

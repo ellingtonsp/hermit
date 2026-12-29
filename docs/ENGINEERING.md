@@ -2011,6 +2011,20 @@ mark without its background, as a template image.
 - Anything specific to one machine or person stays out of git: `local.env` for settings scripts read
   (`HERMIT_DEVICE`, `HERMES_BASE`), and `CLAUDE.local.md` for notes. Both are in `.gitignore`.
 
+## Set up my workspace
+
+- `bridge/hermit_checkup.py` makes the report from files alone, with no imports from the bridge, so it works in a terminal,
+  inside a bot's turn and while the bridge is down. It must never return a key, an address, a prompt, an error's text
+  or a private project's name: bots read it, and any bot can. A test plants each and looks for it.
+- It can only tell that a connector was never signed in. An expired sign-in needs a live call, which is slow and is the
+  connector page's job.
+- Each gap has an id that stays the same between runs. A no is kept by that id in `~/.hermes/hermit/checkup.json`, and is
+  dropped once the gap closes, so one that opens again is news.
+- `plan` builds the card itself, so every suggestion has a switch and the answer names each by title. The answer shows in the
+  chat as the person's own message, so ids stay out of it; the bot has them from its own call. A title
+  can't hold `{{`, since the app fills those in when the button is tapped.
+- The tool's description says not to offer a check-up. Without that a bot has a list of faults and every reason to nag.
+
 ## The first few minutes
 
 - `Welcome` holds the steps after a first pairing and saves each change, since a look can outlast the app being
