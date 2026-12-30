@@ -106,9 +106,11 @@ enum DroppedItem {
         return await withCheckedContinuation { done in
             // The copy is gone once this returns, so it's read here. It often has a made-up name.
             provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
-                done.resume(returning: url.map { copy in
-                    read(copy, most: most).map { ($0.0, fileName(name, found: $0.1, type: type)) }
-                } ?? .failure(.unreadable))
+                guard let url else { return done.resume(returning: .failure(.unreadable)) }
+                switch read(url, most: most) {
+                case .failure(let problem): done.resume(returning: .failure(problem))
+                case .success(let (data, found)): done.resume(returning: .success((data, fileName(name, found: found, type: type))))
+                }
             }
         }
     }
