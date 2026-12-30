@@ -545,6 +545,11 @@ final class PinnedCollectionView: UICollectionView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        // Every list comes with a drop handler that does nothing here, and it kept files dropped on the messages from
+        // the chat's own (`FileDrop`).
+        if Device.isMac {
+            for drop in interactions where drop is UIDropInteraction { removeInteraction(drop) }
+        }
         if window == nil { motion.stop() }
     }
 }

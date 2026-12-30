@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import Intents
 import UIKit
+import UniformTypeIdentifiers
 
 /// Telling iOS about each conversation is what puts bots in the share sheet's top row.
 enum ShareSuggestions {
@@ -35,6 +36,19 @@ struct PendingAttachment: Identifiable, @unchecked Sendable {
     /// on the main thread freezes the UI while the picker is closing.
     static func prepare(_ data: Data, name: String = "Photo.jpg") async -> PendingAttachment? {
         await Task.detached(priority: .userInitiated) { downsample(data, name: name) }.value
+    }
+
+    /// A dropped picture. Drawings and screenshots keep their sharp edges and clear backgrounds unless they're
+    /// large. Photos are made smaller like any other, which also leaves out where they were taken.
+    static func dropped(_ data: Data, name: String, type: UTType) async -> PendingAttachment? {
+        await Task.detached(priority: .userInitiated) {
+            if data.count <= 5_000_000, [UTType.png, .gif, .webP].contains(where: type.conforms(to:)) {
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let small = cgImage(source, maxPixels: 640) else { return nil }
+                return PendingAttachment(name: name, data: data, thumbnail: UIImage(cgImage: small))
+            }
+            return downsample(data, name: (name as NSString).deletingPathExtension + ".jpg")
+        }.value
     }
 
     private static func cgImage(_ source: CGImageSource, maxPixels: Int) -> CGImage? {

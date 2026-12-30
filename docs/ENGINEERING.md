@@ -1045,6 +1045,11 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   iPad in portrait and squeezed the chat, so the two layouts are different views, not one view's visibility.
 - Waiting, Tidings and Routines (`HomePlace.isFeed`) get a two-column split, places and the page, since in the
   middle column they were squeezed while the right sat empty. `show(_:)` from one switches to Chats.
+- **Files dropped on a chat** (`FileDrop`, Mac only) are heard by a `UIDropInteraction` on the window, which takes what's let
+  go over the chat. Every `UICollectionView` comes with a drop handler that does nothing without a delegate, and the
+  message list's kept every drop from the chat, SwiftUI's `onDrop` included, so `PinnedCollectionView` removes it. The
+  message box keeps its own for words, and hands files on. Finder's drags carry no name and no address, only the file's
+  type and `com.apple.finder.node`, which is how a text file is told from dragged text (`DroppedItem.kind`).
 - The Mac folds the places column when its divider is dragged; the visibility binding records that in
   `placesShown`, and the page's title then offers a button back (`PlaceSwitcher.showPlaces`). Before, the
   binding ignored it and the places were gone until relaunch. It isn't saved: a new window shows them.

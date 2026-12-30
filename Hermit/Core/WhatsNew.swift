@@ -302,6 +302,8 @@ enum WhatsNew {
                  text: "A bot looks over your bots, projects and connections, suggests what to set up or fix, and does only what you leave on. It's in Get more from Hermit."),
             Item(symbol: "person.crop.circle.badge.plus", tint: .purple, title: "New Bot makes a full bot",
                  text: "Each one gets its own settings, memory and model. For another chat with a bot you have, choose New Side Chat."),
+            Item(symbol: "paperclip", tint: .blue, title: "Drop files on a chat",
+                 text: "Drag pictures and files from Finder or another app onto a chat to attach them.", macOnly: true),
             Item(symbol: "waveform.badge.mic", tint: .red, title: "Dictation hears soft speech",
                  text: "Quiet words and trailing ends of sentences are kept. When your computer does the listening, words now show as you speak."),
             Item(symbol: "text.badge.checkmark", tint: .teal, title: "Quicker, better tidying",

@@ -133,6 +133,8 @@ history carries across surfaces. An open chat also picks up new messages from ot
   the bottom, tap the chevron or send.
 - **Colors:** your bubbles and the main action button take the color of the bot's face, and text flips
   dark or light to stay readable.
+- **Drag and drop (Mac):** drop pictures and files anywhere on a chat to attach them, up to 25 MB each. Dropped words
+  and links go in the message box.
 - **Messages:** long-press to copy, share, read aloud, or edit and resend. Drag a message left to reply to
   it. What you send while a bot is working queues, steers the turn or interrupts it, as chosen in Settings.
 - **Links:** each link shows the linked app's real icon inline, and Gmail, Calendar and Docs links show
