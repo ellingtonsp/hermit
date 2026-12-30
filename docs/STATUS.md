@@ -23,6 +23,15 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** dragging from a browser, Mail or Photos, several files at once, and sending what was dropped to a real bot.
   iPad and iPhone don't have it.
 
+## Mac: a mouse wheel could close the app (2026-12-30, first in the Mac's build 59)
+
+- Build 58 closed on a Mac with macOS 27 after a few turns of the wheel. The cause is in UIKit (see `docs/ENGINEERING.md`),
+  and `WheelScrollFix` works around it.
+- **Mac, debug build, with made-up wheel scrolls inside the app:** every one checked raised the reported error when asked for its
+  distance, and none did after the fix.
+- **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
+  so by itself, so the crash was never reproduced from start to finish.
+
 ## Android phone (2026-12-30, beta, unreleased, bridge 0.75.52)
 
 - A phone on the Mac that chosen bots can use through `hermit_phone`, with setup in Settings, a live view and a small

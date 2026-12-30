@@ -309,6 +309,10 @@ enum WhatsNew {
             Item(symbol: "text.badge.checkmark", tint: .teal, title: "Quicker, better tidying",
                  text: "Sentences split by a pause are joined again, and the first tidy of the day waits less. Needs the latest Hermit on your computer."),
         ]),
+        Release(build: 59, items: [
+            Item(symbol: "computermouse.fill", tint: .orange, title: "Mouse wheel fix",
+                 text: "Scrolling with a mouse wheel could close the app on macOS 27, and no longer should.", macOnly: true),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"

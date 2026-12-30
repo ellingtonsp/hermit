@@ -1053,6 +1053,12 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
 - The Mac folds the places column when its divider is dragged; the visibility binding records that in
   `placesShown`, and the page's title then offers a button back (`PlaceSwitcher.showPlaces`). Before, the
   binding ignored it and the places were gone until relaunch. It isn't saved: a new window shows them.
+- **On macOS 27 a mouse wheel's scroll has no distance before acceleration**, and UIKit raises "Missing expected
+  nonaccelerated scroll delta" when a gesture asks for it. AppKit swallows the error, but each one leaves UIKit's
+  count of nested events a step higher, and at five it stops the app inside `-[UIApplication sendEvent:]`, on whatever
+  event comes next. So the crash report shows a mouse move and nothing of ours. The first error is in the Mac's log:
+  `log show --predicate 'process == "Hermit" AND subsystem == "com.apple.AppKit"'`. `WheelScrollFix` answers with the
+  accelerated distance.
 - Swipe actions on inbox rows are compiled out on Mac Catalyst. A trackpad swipe squeezed the row to a sliver.
 - Debug walk-through of the Mac app without clicking: `HERMES_PAIR_ADDRESS` and `HERMES_PAIR_CODE` pair at
   launch (make the code with the bridge's `new_pair_code`, never print it), `place` in the app's defaults picks

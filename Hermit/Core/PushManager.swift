@@ -8,6 +8,9 @@ final class PushManager: NSObject, UIApplicationDelegate, UNUserNotificationCent
         #if canImport(MetricKit)
         CrashCatcher.shared.start()
         #endif
+        #if targetEnvironment(macCatalyst)
+        WheelScrollFix.install()
+        #endif
         UNUserNotificationCenter.current().delegate = self
         NotificationActions.register()
         // First, so a bot's call that woke the app is delivered.
