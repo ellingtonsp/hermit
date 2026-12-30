@@ -296,6 +296,12 @@ enum WhatsNew {
                  text: "Send a problem, an idea or a question from Settings, with no email needed. After a crash, Hermit offers to send the report."),
         ]),
         Release(build: 58, items: [
+            Item(symbol: "candybarphone", tint: .green, title: "An Android phone for your bots (beta)",
+                 text: "A phone that runs on your Mac, for what only an app can do. Bots you choose use it while you watch in a small picture. Set it up in Settings, under Integrations. Needs a Mac with Apple silicon and the latest Hermit on it."),
+            Item(symbol: "checklist", tint: .indigo, title: "Set up my workspace",
+                 text: "A bot looks over your bots, projects and connections, suggests what to set up or fix, and does only what you leave on. It's in Get more from Hermit."),
+            Item(symbol: "person.crop.circle.badge.plus", tint: .purple, title: "New Bot makes a full bot",
+                 text: "Each one gets its own settings, memory and model. For another chat with a bot you have, choose New Side Chat."),
             Item(symbol: "waveform.badge.mic", tint: .red, title: "Dictation hears soft speech",
                  text: "Quiet words and trailing ends of sentences are kept. When your computer does the listening, words now show as you speak."),
             Item(symbol: "text.badge.checkmark", tint: .teal, title: "Quicker, better tidying",
