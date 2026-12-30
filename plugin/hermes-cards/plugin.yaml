@@ -1,5 +1,5 @@
 name: hermes-cards
-version: "0.75.51"
+version: "0.75.52"
 description: Show rich cards in the Hermes iPhone app
 provides_tools:
   - hermes_card

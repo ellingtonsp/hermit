@@ -19,6 +19,8 @@ enum BrowserTile {
         var width = bounds.width < 500 ? min(190, bounds.width * 0.46) : 280
         // A tall page at full width would cover half a phone.
         if aspect > 1 { width *= 0.8 }
+        // A phone's screen shows whole, down to its bottom buttons, so it's narrower still.
+        if shape > 2 { return CGSize(width: (width * 0.8).rounded(), height: (width * 0.8 * min(shape, 2.4)).rounded()) }
         return CGSize(width: width.rounded(), height: (width * aspect).rounded())
     }
 
@@ -67,6 +69,16 @@ enum BrowserTile {
 
     /// The computer's own screen, which the small picture shows the way it shows a tab.
     static let macScreen = "mac-screen"
+
+    /// The Android phone on the computer, shown the same way.
+    static let androidPhone = "android-phone"
+
+    /// A picture's size inside a view, whole and at its own shape.
+    static func fitted(_ picture: CGSize, in view: CGSize) -> CGSize {
+        guard picture.width > 0, picture.height > 0 else { return .zero }
+        let factor = min(view.width / picture.width, view.height / picture.height)
+        return CGSize(width: picture.width * factor, height: picture.height * factor)
+    }
 
     static let pageNotePrefix = "[Bot browser: the user has this page up:"
 

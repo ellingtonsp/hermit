@@ -60,7 +60,7 @@ enum ActivityIcon {
         (["linear", "github"], "checklist"),
         (["drive", "docs", "sheets", "slides"], "folder"),
         (["web_search", "web_extract", "x_search"], "magnifyingglass"),
-        (["browser"], "safari"),
+        (["browser"], "safari"), (["hermit_phone"], "candybarphone"),
         (["image", "vision"], "photo"),
         (["read_file", "search_files", "write_file", "patch"], "doc.on.doc"),
         (["cronjob", "cron"], "clock"),

@@ -101,7 +101,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
   code: `ALLOWANCES` lists them, and "computer" below is the second. Bots run as the
   same user and already have a shell, so this guards against a device, not against them. Each open is logged with the device's name and pushed to every
   device (`announce_terminal`). Plain shells idle for 12 hours close (`terminal_reaper`, every 10 minutes).
-- **Who gets the computer.** The screen, the bot browser, saved logins and turning on Watching's switches
+- **Who gets the computer.** The screen, the Android phone, the bot browser, saved logins and turning on Watching's switches
   used to take a device key alone, which is as easy to come by as above. They take the "computer" allowance now
   (`computer_refusal`), set by `/access/computer` or `hermes hermit setup --computer`. A device allowed the
   terminal has it too, since a shell reaches all of it, so an owner with the terminal set up notices nothing.

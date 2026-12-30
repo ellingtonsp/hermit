@@ -8,6 +8,7 @@ struct GetMoreView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Integrations.botBrowser) private var botBrowser = false
     @AppStorage(Integrations.macScreen) private var macScreen = false
+    @AppStorage(Integrations.androidPhone) private var androidPhone = false
     @AppStorage(Integrations.subjects) private var projects = false
     @State private var designs = 0
     @State private var hasBrief = false
@@ -70,6 +71,11 @@ struct GetMoreView: View {
                         CardDivider()
                         link("Your \(Host.name)'s screen", "See and use the computer Hermes runs on.",
                              symbol: "display", status: .of(on: macScreen, allowed: computerAllowed)) { IntegrationsView() }
+                        if Host.isMac {
+                            CardDivider()
+                            link("Android phone", "Beta. Let a bot use apps that have no good website, on a phone that runs on your \(Host.name).",
+                                 symbol: "candybarphone", status: .of(on: androidPhone, allowed: computerAllowed)) { AndroidSettingsView() }
+                        }
                     }
                     section(.insights) {
                         link("What to look out for", "Your own words. Everything your bots notice starts here.",

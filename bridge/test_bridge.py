@@ -50,7 +50,7 @@ class NameTests(unittest.TestCase):
     """In a file this long, a second use of a name quietly takes over the first one everywhere."""
 
     def test_no_module_level_name_is_defined_twice(self):
-        for name in ("hermes_app_bridge.py", "hermit_setup.py", "hermit_decisions.py", "hermit_screen.py", "hermit_vault.py",
+        for name in ("hermes_app_bridge.py", "hermit_setup.py", "hermit_decisions.py", "hermit_android.py", "hermit_screen.py", "hermit_vault.py",
                      "test_bridge.py"):
             seen, twice = set(), []
             for node in ast.parse(pathlib.Path(bridge.__file__).with_name(name).read_text()).body:
@@ -2917,10 +2917,12 @@ class DashboardTests(BuildTests):
             self.assertNotIn("budget", self.board(name, kind="itinerary", legs=legs, budget=spent | wrong))
 
     def test_a_trend_keeps_its_points_and_what_the_owner_logs(self):
+        # A day nobody mentioned, and not today's: when a note was read counts as a day it holds.
+        unsaid = next(f"2026-10-{d}" for d in ("30", "29") if int(d) != datetime.date.today().day)
         name = self.project("Reach was 118 on 2026-10-28 and 127 on 2026-11-11. Goal 170. Three sessions a week, one on 2026-11-09.", "Shoulder rehab")
         point = lambda d, v: {"date": d, "value": v, "evidence": ["o1"]}
         raw = {"kind": "trend", "label": "Overhead reach", "unit": "°", "goal": 170,
-               "points": [point("2026-11-11", 127), point("2026-10-28", 118), point("2026-10-28", 140), point("2026-10-30", 118)],
+               "points": [point("2026-11-11", 127), point("2026-10-28", 118), point("2026-10-28", 140), point(unsaid, 118)],
                "week": {"label": "sessions", "target": 3, "done": ["2026-11-09"], "planned": ["2026-11-13"], "evidence": ["o1"]}}
         board = self.board(name, **raw)
         self.assertEqual([(p["date"], p["value"]) for p in board["points"]], [("2026-10-28", 118), ("2026-11-11", 127)])
@@ -3735,7 +3737,7 @@ class IntegrationTests(unittest.TestCase):
                 bridge.Handler.do_POST(handler)
             # Calls on the Mac stay on until someone turns them off, so an app that doesn't know them leaves them on.
             self.assertEqual(json.loads(path.read_text()), {"messagesRead": True, "notes": False, "recaps": False, "macCalls": True,
-                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
+                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
 
     def test_calls_on_the_mac_are_on_until_turned_off(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -3780,10 +3782,10 @@ class SharedSwitchTests(unittest.TestCase):
     def test_an_app_changes_only_the_switch_it_names(self):
         saved = bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": False, "changed": ["notes"]}, "phone")
         # Calls on the Mac were never written, so they read as on.
-        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         # A sync that names nothing changes nothing, whatever that copy's own switches say.
         bridge.take_integrations({"messagesRead": False, "notes": True, "recaps": False, "macCalls": False, "changed": []}, "mac")
-        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
+        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         self.assertFalse(bridge.take_integrations({"macCalls": False, "changed": ["macCalls"]}, "mac")["macCalls"])
         self.assertFalse(bridge.mac_calls_on())
         self.assertTrue(bridge.take_integrations({"macCalls": True, "changed": ["macCalls"]}, "mac")["macCalls"])
@@ -3794,11 +3796,11 @@ class SharedSwitchTests(unittest.TestCase):
         for _ in range(3):
             bridge.take_integrations(dict(off), "old phone")
         self.assertEqual(bridge.integrations_view(), {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True,
-                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
+                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         # Its owner then switches Notes off there, and that is a change.
         bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": True}, "old mac")
         saved = bridge.take_integrations({"messagesRead": False, "notes": True}, "old phone")
-        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
         saved = bridge.take_integrations({"messagesRead": True, "notes": True}, "old phone")
         self.assertEqual(saved["messagesRead"], True)
         self.assertEqual(bridge.take_integrations({"messagesRead": True, "notes": False}, "old phone")["notes"], False)
@@ -8887,6 +8889,135 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(answers, [200] * 120)
 
 
+class AndroidPhoneTests(unittest.TestCase):
+    """The Android phone: what's asked of Google's programs, and what a bot is told is on the screen. None of
+    them runs here."""
+
+    def setUp(self):
+        self.phone = bridge.hermit_android
+        self.root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name, value in (("ROOT", self.root / "android"), ("SETTINGS", self.root / "android.json"), ("AVD_HOME", self.root / "avd"),
+                            ("job", {})):
+            self.enterContext(mock.patch.object(self.phone, name, value))
+        self.enterContext(mock.patch.object(self.phone, "serial", lambda fresh=False: "emulator-5554"))
+        self.asked = []
+
+        def run(command, timeout=20, data=None):
+            self.asked.append((command[3:] if command[1:2] == ["-s"] else command[1:], data))
+            return b""
+
+        self.enterContext(mock.patch.object(self.phone, "_run", run))
+        self.enterContext(mock.patch.object(self.phone, "_tool", lambda name: name))
+
+    LAYOUT = [
+        {"package": "com.android.systemui", "type": "SYSTEM", "bounds": "[0,0][1080,132]",
+         "content": [{"class": "android.widget.TextView", "text": "9:41", "bounds": "[42,45][167,88]"}]},
+        {"package": "com.example.shop", "type": "APPLICATION", "focused": True, "bounds": "[0,0][1080,2400]", "content": [
+            {"class": "android.view.ViewGroup", "bounds": "[0,200][1080,400]", "interactions": ["CLICKABLE"]},
+            {"class": "android.widget.TextView", "text": "Blue mug", "bounds": "[40,220][500,280]"},
+            {"class": "android.widget.TextView", "text": "$12", "bounds": "[40,300][200,360]"},
+            {"class": "android.widget.EditText", "resource-id": "com.example.shop:id/search_box", "bounds": "[0,500][1080,600]"},
+            {"class": "android.widget.Button", "text": "Buy now", "bounds": "[0,2200][1080,2300]", "interactions": ["CLICKABLE"]},
+            {"class": "android.view.View", "bounds": "[5,5][5,5]", "interactions": ["CLICKABLE"]}]},
+        {"package": "com.keys", "type": "INPUT_METHOD", "bounds": "[0,1500][1080,2400]",
+         "content": [{"class": "android.view.View", "text": "q", "bounds": "[0,1500][100,1600]", "interactions": ["CLICKABLE"]}]}]
+
+    def test_a_screen_reads_as_numbered_things_with_a_buttons_own_words(self):
+        screen = self.phone.read_layout(self.LAYOUT)
+        self.assertEqual(screen["app"], "com.example.shop")
+        self.assertEqual(self.phone.written(screen).splitlines(), [
+            "1. Blue mug · $12 [tap] @0.50,0.12", "2. search box [field] @0.50,0.23", "3. Buy now [tap] @0.50,0.94"])
+        self.assertEqual(self.phone.words_at(screen, 0.5, 0.94), "Buy now")
+        self.assertEqual(self.phone.words_at(screen, 0.5, 0.6), "")
+        self.assertIn("Ask for a picture", self.phone.written(self.phone.read_layout([])))
+
+    def test_only_listed_touches_reach_the_phone_and_they_stay_on_its_screen(self):
+        self.phone.act({"kind": "tap", "x": 0.5, "y": 7})
+        self.phone.act({"kind": "swipe", "x": 0.5, "y": 0.8, "x2": 0.5, "y2": 0.2, "ms": 99999})
+        self.phone.act({"kind": "key", "key": "back"})
+        self.assertEqual([words for words, _ in self.asked], [
+            ["shell", "input", "tap", "540", "2399"], ["shell", "input", "swipe", "540", "1919", "540", "480", "1500"],
+            ["shell", "input", "keyevent", "4"]])
+        for bad in ({"kind": "shell", "text": "ls"}, {"kind": "key", "key": "26; reboot"}, {}):
+            with self.assertRaises(self.phone.PhoneError):
+                self.phone.act(bad)
+
+    def test_typed_words_go_on_the_shells_input_and_never_its_command(self):
+        self.phone.act({"kind": "text", "text": "it's $(reboot)\x07\nok"})
+        said = [(words, data) for words, data in self.asked if data]
+        self.assertEqual([data for _, data in said], [b"it's $(reboot)\n", b"ok\n"])
+        self.assertTrue(all("reboot" not in " ".join(words) for words, _ in self.asked))
+        self.assertIn((["shell", "input", "keyevent", "66"], None), self.asked)
+        with self.assertRaises(self.phone.PhoneError):
+            self.phone.type_text("na\u00efve")
+
+    def test_an_app_is_opened_by_its_package_and_nothing_else(self):
+        for bad in ("com.example; reboot", "../x", "chrome", "", "com.example.app/.Main"):
+            with self.assertRaises(self.phone.PhoneError):
+                self.phone.open_app(bad)
+            with self.assertRaises(self.phone.PhoneError):
+                self.phone.open_store(bad)
+        self.assertEqual(self.asked, [])
+
+    def test_a_password_or_pin_field_is_told_from_the_rest(self):
+        for kind, secret in (("81", True), ("e1", True), ("12", True), ("1", False), ("21", False), ("2", False), ("0", False)):
+            with mock.patch.object(self.phone, "_adb", return_value=f"curEditorInfo:\n    inputType=0x{kind} imeOptions=0x0".encode()):
+                self.assertEqual(self.phone.secret_field(), secret, kind)
+
+    def test_google_gets_no_yes_the_owner_didnt_give(self):
+        with mock.patch.object(self.phone, "supported", return_value=None), mock.patch.object(self.phone, "sdk", return_value=None), \
+                mock.patch.object(self.phone, "_set_up") as going:
+            with self.assertRaisesRegex(self.phone.PhoneError, "agreement"):
+                self.phone.set_up(False)
+            with mock.patch.object(self.phone.shutil, "disk_usage", return_value=mock.Mock(free=1)), \
+                    self.assertRaisesRegex(self.phone.PhoneError, "GB free"):
+                self.phone.set_up(True)
+            going.assert_not_called()
+            with mock.patch.object(self.phone.shutil, "disk_usage", return_value=mock.Mock(free=10 ** 12)):
+                self.assertEqual(self.phone.set_up(True)["step"], "Getting ready")
+                self.phone.set_up(True)  # asked again while it's going: the same one
+            self.assertEqual(going.call_count, 1)
+
+    def test_googles_tools_are_picked_for_this_mac_with_their_checksum(self):
+        archive = lambda host, arch, name: (f"<archive><complete><size>7</size><checksum>{'a' * 40}</checksum><url>{name}</url></complete>"
+                                            f"<host-os>{host}</host-os>{arch}</archive>")
+        listed = ("<r><remotePackage path='cmdline-tools;9.0'><archives>" + archive("macosx", "", "old.zip") + "</archives></remotePackage>"
+                  "<remotePackage path='cmdline-tools;latest'><archives>" + archive("linux", "", "l.zip")
+                  + archive("macosx", "<host-arch>x64</host-arch>", "x.zip") + archive("macosx", "<host-arch>aarch64</host-arch>", "arm.zip")
+                  + "</archives></remotePackage></r>")
+        self.assertEqual(self.phone.newest_tools(listed.encode()), ("arm.zip", 7, "a" * 40))
+        with self.assertRaises(self.phone.PhoneError):
+            self.phone.newest_tools(listed.replace("arm.zip", "../../arm.zip").encode())
+
+    def test_only_a_phone_hermit_started_is_turned_off_for_being_idle(self):
+        with mock.patch.object(self.phone, "stop") as stop:
+            with mock.patch.object(self.phone, "_ours", return_value=None):
+                self.assertFalse(self.phone.rest(False))
+            with mock.patch.object(self.phone, "_ours", return_value=7):
+                self.phone.used()
+                self.assertFalse(self.phone.rest(True))
+                stop.assert_not_called()
+                self.assertTrue(self.phone.rest(False))  # switched off in Settings
+                old = time.time() - self.phone.IDLE - 5
+                os.utime(self.phone.ROOT / "used", (old, old))
+                self.assertTrue(self.phone.rest(True))
+
+    def test_the_bots_chosen_are_kept_and_others_arent_allowed(self):
+        self.assertFalse(self.phone.allowed("sales"))
+        self.assertEqual(self.phone.choose_bots(["sales", "ops", "sales", "../x", 4]), ["ops", "sales"])
+        self.assertEqual((self.phone.allowed("sales"), self.phone.allowed("default")), (True, False))
+
+    def test_the_phone_takes_its_switch_and_an_allowed_device(self):
+        with mock.patch.object(bridge, "key_device", return_value="phone"), \
+                mock.patch.object(bridge, "allowed_devices", return_value={"phone"}):
+            with mock.patch.object(bridge, "integration_on", return_value=False):
+                self.assertIn("Turn on Android phone", bridge.android_refusal("Bearer x"))
+            with mock.patch.object(bridge, "integration_on", return_value=True):
+                self.assertIsNone(bridge.android_refusal("Bearer x"))
+        self.assertIn("androidPhone", bridge.KEPT_INTEGRATIONS)
+        self.assertNotIn("androidPhone", bridge.ON_UNLESS_OFF)
+
+
 class AllowanceTests(unittest.TestCase):
     """A device key is easy to come by, so it alone opens neither the computer nor what guards it. Over real requests."""
 
@@ -8937,7 +9068,9 @@ class AllowanceTests(unittest.TestCase):
     GUARDED = (("/screen", None), ("/screen/frame", None), ("/screen/input", {"kind": "tap"}), ("/screen/ask", {}),
                ("/browser/tabs", None), ("/browser/frame?tab=t", None), ("/browser/open", {"url": "https://example.com"}),
                ("/browser/input", {"kind": "tap", "tab": "t"}), ("/browser/fill", {}), ("/browser/signin", {}),
-               ("/browser/login", {}), ("/browser/vault", None))
+               ("/browser/login", {}), ("/browser/vault", None), ("/android", None), ("/android/frame", None),
+               ("/android/input", {"kind": "tap"}), ("/android/setup", {"agreed": True}), ("/android/start", {}),
+               ("/android/stop", {}), ("/android/bots", {"bots": []}))
 
     def test_a_key_traded_for_a_bots_key_opens_none_of_it(self):
         made = self.traded()

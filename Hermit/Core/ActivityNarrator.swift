@@ -27,7 +27,7 @@ final class ActivityNarrator {
             (["linear", "github"], "Checking your tickets"),
             (["drive", "docs", "sheets", "slides"], "Looking through your documents"),
             (["web_search", "web_extract", "x_search"], "Looking that up"),
-            (["browser"], "Browsing"),
+            (["browser"], "Browsing"), (["hermit_phone"], "Using the phone"),
             (["memory", "session_search"], "Remembering"),
             (["message_agent", "delegate", "subagent"], "Asking a teammate"),
             (["image"], "Making an image"),

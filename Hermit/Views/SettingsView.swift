@@ -451,6 +451,7 @@ struct IntegrationsView: View {
     @AppStorage(Integrations.terminal) private var terminal = false
     @AppStorage(Integrations.botBrowser) private var botBrowser = false
     @AppStorage(Integrations.macScreen) private var macScreen = false
+    @AppStorage(Integrations.androidPhone) private var androidPhone = false
     @AppStorage(Integrations.browserLogins) private var browserLogins = true
     @AppStorage(BrowserPiP.autoKey) private var browserTile = true
     @AppStorage(BrowserPiP.outsideKey) private var browserOutside = true
@@ -588,6 +589,14 @@ struct IntegrationsView: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+        if Host.isMac, store.hasDeviceKey {
+            CardDivider()
+            NavigationLink { AndroidSettingsView() } label: {
+                SettingsRow(title: "Android phone", subtitle: "Beta: a phone on the \(Host.name) that your bots can use apps on",
+                            value: androidPhone ? "On" : nil)
+            }
+            .buttonStyle(.plain)
         }
         do {
             CardDivider()

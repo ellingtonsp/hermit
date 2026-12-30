@@ -214,7 +214,11 @@ final class BrowserTileView: UIView {
             label.text = caption
             plate.isHidden = caption.isEmpty && face == nil
             setNeedsLayout()
-            picture.accessibilityLabel = BrowserPiP.shared.tab == BrowserTile.macScreen ? "The \(caption)'s screen" : "Bot browser, \(caption)"
+            picture.accessibilityLabel = switch BrowserPiP.shared.tab {
+            case BrowserTile.macScreen: "The \(caption)'s screen"
+            case BrowserTile.androidPhone: "The Android phone's screen"
+            default: "Bot browser, \(caption)"
+            }
         }
     }
 
@@ -485,7 +489,11 @@ final class BrowserTileController: UIViewController {
 
     func open(tab: String) {
         guard presentedViewController == nil else { return }
-        let view = tab == BrowserTile.macScreen ? AnyView(MacScreenView()) : AnyView(BotBrowserView(preferredTab: tab))
+        let view = switch tab {
+        case BrowserTile.macScreen: AnyView(MacScreenView())
+        case BrowserTile.androidPhone: AnyView(AndroidPhoneView())
+        default: AnyView(BotBrowserView(preferredTab: tab))
+        }
         let page = BrowserLiveHost(rootView: AnyView(NavigationStack { view }
             .environment(AppStore.shared).environment(\.openURL, AppLinks.action).tint(Theme.primary)))
         page.modalPresentationStyle = .fullScreen
