@@ -99,8 +99,10 @@ enum DroppedItem {
     @MainActor
     private static func contents(of provider: NSItemProvider, as type: UTType, most: Int) async -> Result<(Data, String), Problem> {
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier), let url = await url(from: provider, .fileURL) {
-            let read = await Task.detached(priority: .userInitiated) { read(url, most: most) }.value
-            if case .failure(.unreadable) = read {} else { return read }
+            let inPlace: Result<(Data, String), Problem> = await Task.detached(priority: .userInitiated) {
+                Self.read(url, most: most)
+            }.value
+            if case .failure(.unreadable) = inPlace {} else { return inPlace }
         }
         let name = provider.suggestedName
         return await withCheckedContinuation { done in
