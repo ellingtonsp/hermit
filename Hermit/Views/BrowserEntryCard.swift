@@ -16,15 +16,18 @@ struct BrowserEntryCardBody: View {
     @State private var typing = false
 
     private var host: String { URL(string: entry.site)?.host() ?? entry.site }
+    /// The step is on the Android phone rather than on a page. The plugin names it with this address.
+    private var onPhone: Bool { entry.site == "android://phone" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if entry.takeover == true {
-                Label("Opens \(host) in the bot browser, for you to do yourself.", systemImage: "hand.tap.fill")
+                Label(onPhone ? "Opens the Android phone, for you to do yourself. Your bot waits."
+                      : "Opens \(host) in the bot browser, for you to do yourself.", systemImage: "hand.tap.fill")
                     .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
                 if !answered {
                     HStack(spacing: 10) {
-                        Button("Open the page") { showingPage = true }
+                        Button(onPhone ? "Open the phone" : "Open the page") { showingPage = true }
                             .buttonStyle(EntryButtonStyle(primary: true))
                         Button("Done") { onOutcome(.done) }
                             .buttonStyle(EntryButtonStyle(primary: false))
@@ -47,7 +50,10 @@ struct BrowserEntryCardBody: View {
         }
         .fullScreenCover(isPresented: $showingPage) {
             // The card's own tab: opening by site alone picked the first tab there, maybe another bot's.
-            NavigationStack { BotBrowserView(site: entry.site, preferredTab: entry.tab) }.environment(AppStore.shared)
+            NavigationStack {
+                if onPhone { AndroidPhoneView() } else { BotBrowserView(site: entry.site, preferredTab: entry.tab) }
+            }
+            .environment(AppStore.shared)
         }
         .sheet(isPresented: $typing) {
             BrowserEntrySheet(entry: entry, host: host, decision: decision, profile: profile, session: session, onOutcome: { outcome in
@@ -169,7 +175,7 @@ enum BrowserEntryOutcome {
 }
 
 /// The app's own pill buttons, as on other cards: white on dark, or a quiet fill for the second choice.
-private struct EntryButtonStyle: ButtonStyle {
+struct EntryButtonStyle: ButtonStyle {
     let primary: Bool
     @Environment(\.isEnabled) private var isEnabled
 

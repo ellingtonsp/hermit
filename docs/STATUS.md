@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-12-27. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-30. Update this when something is confirmed, breaks, or the plan changes.
 
 ## Feedback and crash reports (2026-12-28)
 
@@ -14,6 +14,21 @@ Last updated 2026-12-27. Update this when something is confirmed, breaks, or the
   twice, and the privacy page's paragraph on reports. The App Store's privacy answers still say nothing is collected, so they
   need updating before 1.5 goes to the App Store.
 - First in build 57 (1.5).
+
+## Android phone (2026-12-30, beta, unreleased, bridge 0.75.52)
+
+- A phone on the Mac that chosen bots can use through `hermit_phone`, with setup in Settings, a live view and a small
+  picture. See `docs/ANDROID-PHONE.md`.
+- **On a Mac with Apple silicon, for real:** the whole first-time download and setup, from nothing, in 71 seconds on a fast
+  connection. The phone came up in 36 seconds with no window. Shell characters typed into it arrived as typed. A PIN
+  field was recognized, and its page was black in a bot's picture and visible in the owner's.
+- **Sonnet, on a real app with the owner's sign-in, looking only:** two questions answered from the screen in 25 and 50
+  seconds, in 5 and 7 steps. The first showed that "Done" was being asked about, which it no longer is.
+- **Simulator, with a test bridge and a throwaway phone:** the setup page in three states, the live view, the small
+  picture, and a swipe, a tap, typing and Home from the app reaching the phone.
+- **Not tested:** a bot's turn through Hermes from start to finish, including the picture coming up by itself, the
+  question before a risky tap and the takeover card. Also a real iPhone, the Mac app and the system's picture in
+  picture with it.
 
 ## Set up my workspace (2026-12-29, unreleased, bridge 0.75.51)
 

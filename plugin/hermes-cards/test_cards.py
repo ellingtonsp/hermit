@@ -649,7 +649,8 @@ class CardTests(unittest.TestCase):
                                  ("hermit_status_config", "hermes_cards"),
                                  ("hermit_mini_app", "hermes_cards"), ("hermit_card_kind", "hermes_cards"),
                                  ("hermit_watch", "hermes_cards"), ("hermit_call", "hermes_cards"),
-                             ("hermit_project", "hermes_cards"), ("hermit_workspace", "hermes_cards"), ("hermit_device", "hermes_cards"), ("hermit_browser_help", "hermes_cards")])
+                             ("hermit_project", "hermes_cards"), ("hermit_workspace", "hermes_cards"), ("hermit_device", "hermes_cards"), ("hermit_browser_help", "hermes_cards"),
+                                 ("hermit_phone", "hermes_cards")])
         self.assertEqual(skills, [("mini-apps", True, True), ("card-designs", True, True),
                                   ("area-design", True, True), ("project-design", True, True),
                                   ("workspace-setup", True, True)])
@@ -675,6 +676,127 @@ class SubjectCardTests(unittest.TestCase):
 
     def test_no_subject_adds_nothing(self):
         self.assertNotIn("subject", cards.build_card({"app": "Travel", "title": "Flights"}))
+
+
+class PhoneToolTests(unittest.TestCase):
+    """The Android phone tool with a made-up phone: no emulator runs, and what it's asked to do is kept."""
+
+    SCREEN = {"app": "com.example.league", "items": [
+        {"box": (0, 0, 1080, 200), "words": "My team", "tap": True, "field": False, "scroll": False, "id": ""},
+        {"box": (0, 200, 1080, 400), "words": "Propose trade", "tap": True, "field": False, "scroll": False, "id": ""},
+        {"box": (0, 400, 1080, 600), "words": "Message", "tap": True, "field": True, "scroll": False, "id": "composer"},
+        {"box": (0, 600, 1080, 2000), "words": "Sam said they'd send the trade over tonight, once the game is done and scored",
+         "tap": True, "field": False, "scroll": False, "id": ""}]}
+
+    def setUp(self):
+        self.phone = cards._phone()
+        self.did = []
+        self.shown = self.SCREEN
+        note = lambda name: lambda *a, **k: self.did.append((name, *a))
+        for name, value in (("start", note("start")), ("look", lambda: self.shown), ("act", note("act")), ("press", note("press")),
+                            ("type_text", note("type")), ("open_app", note("open")), ("secret_field", lambda: False),
+                            ("allowed", lambda profile: profile == "sales")):
+            patcher = mock.patch.object(self.phone, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.object(cards, "_phone_seen", {}), mock.patch.object(cards.time, "sleep"),
+                        mock.patch.object(cards, "_bot_home", return_value=pathlib.Path("/x/profiles/sales")),
+                        mock.patch.object(cards, "_integrations", return_value={"androidPhone": True})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def do(self, **args):
+        return cards.handle_phone(args, session_id="s")
+
+    def asks(self, **args):
+        return cards.phone_approval(args, "s")
+
+    def test_only_a_chosen_bot_with_the_switch_on_gets_it(self):
+        self.assertTrue(cards.phone_allowed())
+        for patcher in (mock.patch.object(cards, "_integrations", return_value={}),
+                        mock.patch.object(cards, "_bot_home", return_value=pathlib.Path("/x/profiles/ops"))):
+            with patcher:
+                self.assertFalse(cards.phone_allowed())
+                self.assertIn("hasn't let you", self.do(action="look"))
+                self.assertIn("hasn't let you", cards.handle_browser_help({"url": "android://phone"}, session_id=None))
+        self.assertEqual(self.did, [])
+
+    def test_a_number_means_what_the_bot_was_last_shown(self):
+        self.assertIn("That number isn't", self.do(action="tap", item=1))
+        self.assertIn("1. My team [tap]", self.do(action="look"))
+        self.do(action="tap", item=1)
+        kind = self.did[-1][1]
+        self.assertEqual((kind["kind"], kind["x"], round(kind["y"], 3)), ("tap", 0.5, 0.042))
+        self.assertIn("isn't on the last screen", self.do(action="tap", item=40))
+        self.assertIn("say `what`", self.do(action="tap", x=0.5, y=0.5))
+
+    def test_the_owner_is_asked_before_what_cant_be_taken_back(self):
+        self.do(action="look")
+        self.assertIsNone(self.asks(action="tap", item=1))
+        asked = self.asks(action="tap", item=2)
+        self.assertIn("“Propose trade” in com.example.league", asked["message"])
+        # By place as well, whatever the bot calls it, and by what it calls it where the phone has no words.
+        self.assertIn("Propose trade", self.asks(action="tap", x=0.5, y=0.12, what="the menu")["message"])
+        self.assertIn("Buy button", self.asks(action="tap", x=0.5, y=0.99, what="Buy button")["message"])
+        # A post that mentions sending isn't a send button.
+        self.assertIsNone(self.asks(action="tap", item=4))
+        for words in ("Place bid", "Place your order", "Pay $12.00", "Checkout", "Check out", "Delete chat", "Install", "Log out", "Allow", "Drop player", "£5"):
+            self.assertTrue(cards.PHONE_RISKY.search(words), words)
+        for words in ("Scores", "Standings", "Search", "Back", "Settings", "Matchup", "Roster", "Replays", "Bookmarks", "Done", "9th place"):
+            self.assertFalse(cards.PHONE_RISKY.search(words), words)
+
+    def test_enter_is_asked_about_unless_its_a_search(self):
+        self.do(action="look")
+        self.assertIsNone(self.asks(action="type", item=3, text="hello"))
+        self.assertIn("enter “hello”", self.asks(action="type", item=3, text="hello", enter=True)["message"])
+        self.assertIsNotNone(self.asks(action="key", key="enter"))
+        self.assertIsNone(self.asks(action="key", key="back"))
+        search = {"box": (0, 0, 9, 9), "words": "Search players", "tap": True, "field": True, "scroll": False, "id": ""}
+        self.shown = {"app": "a.b", "items": [search]}
+        self.do(action="look")
+        self.assertIsNone(self.asks(action="type", item=1, text="kicker", enter=True))
+
+    def test_the_hook_asks_hermes_for_a_person(self):
+        self.do(action="look")
+        with mock.patch.object(cards, "_emit"):
+            answer = cards.on_pre_tool_call(cards.PHONE_TOOL, {"action": "tap", "item": 2}, session_id="s")
+            self.assertEqual(answer["action"], "approve")
+            self.assertIsNone(cards.on_pre_tool_call(cards.PHONE_TOOL, {"action": "tap", "item": 1}, session_id="s"))
+
+    def test_nothing_is_tapped_when_the_screen_moved_on_while_the_owner_was_asked(self):
+        self.do(action="look")
+        cards._phone_seen["s"]["at"] -= 60
+        self.shown = {"app": "com.example.league", "items": [dict(self.SCREEN["items"][1], words="Accept trade")]}
+        self.did.clear()
+        said = self.do(action="tap", item=2)
+        self.assertIn("nothing was tapped", said)
+        self.assertIn("Accept trade", said)
+        # The same for a place named by x and y, and for Enter once another app is in front.
+        for later, step in ((self.shown, {"action": "tap", "x": 0.5, "y": 0.12, "what": "Propose trade"}),
+                            (dict(self.SCREEN, app="com.example.chat"), {"action": "key", "key": "enter"})):
+            self.shown = self.SCREEN
+            self.do(action="look")
+            cards._phone_seen["s"]["at"] -= 60
+            self.shown = later
+            self.assertIn("nothing was tapped", self.do(**step))
+        self.assertEqual([one for one in self.did if one[0] in ("act", "press")], [])
+        # Still there after the wait: it goes ahead.
+        self.shown = self.SCREEN
+        self.do(action="look")
+        cards._phone_seen["s"]["at"] -= 60
+        self.do(action="tap", item=2)
+        self.assertEqual(self.did[-1][0], "act")
+
+    def test_a_password_is_never_typed_by_a_bot(self):
+        self.do(action="look")
+        with mock.patch.object(self.phone, "secret_field", lambda: True):
+            self.assertIn("hermit_browser_help", self.do(action="type", item=3, text="hunter2"))
+        self.assertNotIn("type", [one[0] for one in self.did])
+
+    def test_a_step_for_the_owner_is_a_card_that_opens_the_phone(self):
+        answer = json.loads(cards.handle_browser_help({"url": "android://phone", "why": "Signing in to the league"}, session_id=None))
+        self.assertEqual(answer["card"]["browser"], {"site": "android://phone", "takeover": True})
+        self.assertEqual(answer["card"]["title"], "Signing in to the league")
 
 
 class WorkspaceToolTests(unittest.TestCase):

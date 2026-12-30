@@ -17,6 +17,8 @@ final class BrowserPiP {
     static let shareKey = "botBrowser.sharePage"
     /// The computer's screen shows by itself while a bot uses the computer. On unless turned off.
     static let screenAutoKey = "macScreen.autoTile"
+    /// The Android phone shows by itself while a bot uses it. On unless turned off.
+    static let phoneAutoKey = "androidPhone.autoTile"
 
     static func isOn(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 
@@ -49,7 +51,17 @@ final class BrowserPiP {
         forced || (UserDefaults.standard.bool(forKey: Integrations.macScreen) && !AppStore.shared.isDemo)
     }
 
-    private func available(_ tab: String) -> Bool { tab == BrowserTile.macScreen ? Self.screenAvailable : available }
+    static var phoneAvailable: Bool {
+        forced || (UserDefaults.standard.bool(forKey: Integrations.androidPhone) && !AppStore.shared.isDemo)
+    }
+
+    private func available(_ tab: String) -> Bool {
+        switch tab {
+        case BrowserTile.macScreen: Self.screenAvailable
+        case BrowserTile.androidPhone: Self.phoneAvailable
+        default: available
+        }
+    }
 
     // MARK: Showing
 
@@ -130,10 +142,21 @@ final class BrowserPiP {
     /// A bot in an open chat took a step on the computer itself. Its screen comes up small, unless a page is
     /// already up.
     func botOnScreen(profile: String) {
-        guard Self.screenAvailable, Self.isOn(Self.screenAutoKey), fullViews == 0, !covered, !closedByHand.contains(profile) else { return }
+        guard Self.screenAvailable, Self.isOn(Self.screenAutoKey) else { return }
+        comeUp(BrowserTile.macScreen, for: profile)
+    }
+
+    /// A bot in an open chat took a step on the Android phone, which comes up small the same way.
+    func botOnPhone(profile: String) {
+        guard Self.phoneAvailable, Self.isOn(Self.phoneAutoKey) else { return }
+        comeUp(BrowserTile.androidPhone, for: profile)
+    }
+
+    private func comeUp(_ screen: String, for profile: String) {
+        guard fullViews == 0, !covered, !closedByHand.contains(profile) else { return }
         if watching == profile { closing?.cancel() }
         guard tab == nil, finding == nil else { return }
-        show(tab: BrowserTile.macScreen, watching: profile)
+        show(tab: screen, watching: profile)
     }
 
     // MARK: By itself, while a bot browses
@@ -175,18 +198,22 @@ final class BrowserPiP {
 
     // MARK: The picture
 
-    /// The computer's screen: no tabs to follow, and a small picture is asked for, since that's all that shows.
-    private func runScreen() async {
+    /// The computer's screen or its Android phone: no tabs to follow, and a small picture is asked for, since
+    /// that's all that shows.
+    private func runScreen(_ tab: String) async {
         guard let api = AppStore.shared.bridgeAPI else { return close() }
-        controller?.tile.caption = Host.isMac ? "Mac" : "Computer"
+        let phone = tab == BrowserTile.androidPhone
+        controller?.tile.caption = phone ? "Android" : Host.isMac ? "Mac" : "Computer"
         controller?.tile.show(bot: watching.flatMap { name in AppStore.shared.bots.first { $0.profile == name } })
         var seq = 0
         var failures = 0
+        // A bot's first step turns the phone on, which takes most of a minute, so its picture waits longer.
+        let patience = phone ? 45 : 4
         while !Task.isCancelled {
             do {
                 // Picture in picture over other apps is larger than the tile, so it gets the sharper picture.
                 let size = controller?.video.wanted == true ? 1920 : 640
-                if let frame = try await api.screenFrame(after: seq, size: size) {
+                if let frame = phone ? try await api.androidFrame(after: seq, size: size) : try await api.screenFrame(after: seq, size: size) {
                     seq = frame.seq
                     let picture = await BrowserPicture.make(frame.jpeg, video: controller?.video.wanted == true)
                     guard !Task.isCancelled else { return }
@@ -196,14 +223,15 @@ final class BrowserPiP {
             } catch {
                 if Task.isCancelled { return }
                 failures += 1
-                if failures >= 4 { return close() }
+                // Once it has shown something, a frozen picture would pass for a live one.
+                if failures >= (seq == 0 ? patience : 4) { return close() }
                 try? await Task.sleep(for: .seconds(2))
             }
         }
     }
 
     private func run(tab: String) async {
-        if tab == BrowserTile.macScreen { return await runScreen() }
+        if [BrowserTile.macScreen, BrowserTile.androidPhone].contains(tab) { return await runScreen(tab) }
         guard let api = AppStore.shared.bridgeAPI else { return close() }
         var seq = 0
         var checked = Date.distantPast
@@ -287,7 +315,7 @@ final class BrowserPiP {
     #if DEBUG
     /// `HERMES_SCREEN=browser-pip` shows the first tab's picture at launch, and `HERMES_BROWSER_PIP=1` lets a
     /// bot's browsing bring it up, both without Bot browser on.
-    static let forced = ["browser-pip", "mac-screen", "mac-pip"].contains(ProcessInfo.processInfo.environment["HERMES_SCREEN"] ?? "")
+    static let forced = ["browser-pip", "mac-screen", "mac-pip", "android-phone", "android-pip"].contains(ProcessInfo.processInfo.environment["HERMES_SCREEN"] ?? "")
         || ProcessInfo.processInfo.environment["HERMES_BROWSER_PIP"] != nil
 
     func showFirstTab() {

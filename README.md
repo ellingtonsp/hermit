@@ -713,6 +713,11 @@ send the crash report. Nothing leaves the device until someone taps Send.
 - **Computer screen** (preview): watch and use the Mac's own screen from the app, with no
   viewer and no password, full size or as a small picture that comes up while a bot uses the Mac. Off until
   turned on, and the Mac has to allow it too. See `docs/MAC-SCREEN.md`.
+- **Android phone** (beta): a phone that runs on the Mac, for what only an app can do. **Settings → Integrations →
+  Android phone** sets it up in four steps. The bots you choose can open its apps, read the screen and tap, a small
+  live picture comes up while they do, and you can take over at any time. They ask before a tap that buys, sends,
+  posts or deletes, and never type a password. Needs Apple silicon, about 15 GB of disk and 6 to 9 GB of memory while
+  it's on. See `docs/ANDROID-PHONE.md`.
 - **Devices:** **Settings → Connection → Devices** lists the devices that hold a key of their own, and
   removes one by itself, which is what to do if a phone is lost. A device paired by code gets its own key,
   one paired earlier can be given one there, and **Only these devices** makes the server refuse the keys
@@ -1309,7 +1314,9 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `GET /projects`, `POST /projects` | Any key | Every project with its counts; shape one by name: `state` (focus, active, quiet, archived), `order`, `rename`, `merge_into`, `forget`. `finder` (`on`, `bots`, `look`) sets whose chats are read to find projects. `new_project` (`text`, `area`, `anyway`) makes one from a brief and answers `made`, or `match` for one that exists. Empty or refused while Projects is off |
 | `GET /subject?name=` | Any key | Everything about one subject: cards naming it in any bot's chats, whether each still waits, and Tidings cards. Empty while Subjects is off |
 | `POST /presence` | Any key | Say a chat is on screen, so its pushes are skipped |
-| `POST /integrations` | Any key | Save which Mac integrations bots may use. Turning on Terminal, Computer screen, Bot browser or Saved logins takes a device allowed them |
+| `POST /integrations` | Any key | Save which Mac integrations bots may use. Turning on Terminal, Computer screen, Android phone, Bot browser or Saved logins takes a device allowed them |
+| `GET /android`, `/android/frame` | An allowed device | How the Android phone is, and its picture |
+| `POST /android/setup`, `/start`, `/stop`, `/input`, `/bots` | An allowed device | Set it up, turn it on or off, touch it, and choose which bots may use it |
 | `GET /links` | Any key | Rules that turn identifiers into links |
 | `POST /live/register` | That profile's key | Register a Live Activity's push token |
 | `POST /inbox/state` | Any key | Unread counts, working status and what needs you, for a list of chats |

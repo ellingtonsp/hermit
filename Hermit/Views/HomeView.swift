@@ -25,6 +25,8 @@ struct HomeView: View {
     @State private var showPlaces = false
     @State private var showBrowser = false
     @State private var showScreen = false
+    @State private var showPhone = false
+    @State private var showPhoneSetup = false
     @State private var showWatchGuide = false
     @State private var showBrief = false
     @State private var showReport = false
@@ -251,6 +253,9 @@ struct HomeView: View {
             if env["HERMES_SCREEN"] == "browser" { showBrowser = true }
             if env["HERMES_SCREEN"] == "browser-pip" { BrowserPiP.shared.showFirstTab() }
             if env["HERMES_SCREEN"] == "mac-screen" { showScreen = true }
+            if env["HERMES_SCREEN"] == "android-phone" { showPhone = true }
+            if env["HERMES_SCREEN"] == "android-setup" { showPhoneSetup = true }
+            if env["HERMES_SCREEN"] == "android-pip" { BrowserPiP.shared.show(tab: BrowserTile.androidPhone) }
             if env["HERMES_SCREEN"] == "mac-pip" { BrowserPiP.shared.show(tab: BrowserTile.macScreen) }
             if env["HERMES_SCREEN"] == "watch-guide" { showWatchGuide = true }
             if env["HERMES_SCREEN"] == "morning-brief" { showBrief = true }
@@ -417,6 +422,8 @@ struct HomeView: View {
         .sheet(isPresented: $showPlaces) { NavigationStack { PlacesView() }.environment(store).followsCall(always: true) }
         .fullScreenCover(isPresented: $showBrowser) { NavigationStack { BotBrowserView() }.environment(store) }
         .fullScreenCover(isPresented: $showScreen) { NavigationStack { MacScreenView() }.environment(store) }
+        .fullScreenCover(isPresented: $showPhone) { NavigationStack { AndroidPhoneView() }.environment(store) }
+        .fullScreenCover(isPresented: $showPhoneSetup) { NavigationStack { AndroidSettingsView() }.environment(store) }
         .sheet(isPresented: $showWatchGuide) { NavigationStack { WatchGuideView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showBrief) { NavigationStack { MorningBriefView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showReport) { NavigationStack { FeedbackView(afterCrash: reportsCrash) }.environment(store).followsCall(always: true) }
@@ -843,6 +850,8 @@ struct HomeView: View {
         showBrief = false
         showBrowser = false
         showScreen = false
+        showPhone = false
+        showPhoneSetup = false
         whatsNew = []
         editor = nil
         TerminalStore.shared.isPresented = false
@@ -864,6 +873,7 @@ struct HomeView: View {
             }
             ComputerButton()
             MacScreenButton()
+            AndroidPhoneButton()
             BotBrowserButton()
             if !isSplit {
             GlassCircleButton(systemName: "ellipsis", label: "Routines, tools, connectors and usage") { showHub = true }

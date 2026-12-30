@@ -101,7 +101,7 @@ extension HermesAPI {
         _ = try await browserPost("/browser/input", body)
     }
 
-    fileprivate func browserPost(_ path: String, _ fields: [String: any Sendable]) async throws -> Data {
+    func browserPost(_ path: String, _ fields: [String: any Sendable]) async throws -> Data {
         var request = try bridgeRequest(path)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -139,14 +139,19 @@ extension HermesAPI {
 
     /// Waits up to five seconds for a picture newer than `after`, no longer than `size` pixels on a side.
     func screenFrame(after: Int, size: Int) async throws -> BrowserFrame? {
-        var request = try bridgeRequest("/screen/frame?after=\(after)&size=\(size)")
+        try await livePicture("/screen/frame?after=\(after)&size=\(size)", after: after)
+    }
+
+    /// The next picture of a screen that's being watched, or nil when nothing on it moved.
+    func livePicture(_ path: String, after: Int) async throws -> BrowserFrame? {
+        var request = try bridgeRequest(path)
         request.timeoutInterval = 15
         let (data, response) = try await ServerTransport.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { return nil }
         if http.statusCode == 204 { return nil }
         guard http.statusCode == 200 else {
             let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-            throw APIError(status: http.statusCode, message: message ?? "The computer's screen didn't answer")
+            throw APIError(status: http.statusCode, message: message ?? "The screen didn't answer")
         }
         let seq = Int(http.value(forHTTPHeaderField: "X-Frame-Seq") ?? "") ?? after
         let parts = (http.value(forHTTPHeaderField: "X-Frame-Size") ?? "").split(separator: "x").compactMap { Double($0) }
