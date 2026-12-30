@@ -125,6 +125,7 @@ struct ChatView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .modifier(FileDrop { addDropped($0) })
         // Files named anywhere on this screen, or on a sheet it opens, are in this bot's folder.
         .environment(\.fileBot, chat.bot)
         .toolbar(.hidden, for: .navigationBar)
@@ -742,7 +743,7 @@ struct ChatView: View {
                           suggestion: suggestion, returnSends: returnSends, flows: dictation.isBusy, onTake: takeSuggestion,
                           onSend: { sendDraft() }) { image in
                 addImage(image, name: "Pasted.jpg")
-            }
+            } onDrop: { addDropped($0) }
             .padding(.vertical, 8)
             .background { NextMessageLoader(chat: chat) }
             if suggestion != nil {
@@ -1044,6 +1045,26 @@ struct ChatView: View {
         }
         photos = []
         unreadable(missed, "photo")
+    }
+
+    /// Files, pictures, links and words dragged in from another app.
+    private func addDropped(_ providers: [NSItemProvider]) {
+        let taken = providers.prefix(DroppedItem.mostItems)
+        let box = chat.composer
+        preparing += 1
+        Task {
+            var problems: [DroppedItem.Problem] = []
+            for provider in taken {
+                switch await DroppedItem.load(provider) {
+                case .file(let item): attach(item, to: box)
+                case .words(let words): box.draft += (box.draft.isEmpty || box.draft.last?.isWhitespace == true ? "" : " ") + words
+                case .failed(let problem): problems.append(problem)
+                }
+            }
+            preparing -= 1
+            if let said = DroppedItem.problems(problems, left: providers.count - taken.count) { chat.errorText = said }
+            composerFocused = true
+        }
     }
 
     /// Says so when something you chose couldn't be added, rather than leaving it out without a word.

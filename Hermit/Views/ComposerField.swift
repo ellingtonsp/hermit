@@ -15,6 +15,8 @@ struct ComposerField: UIViewRepresentable {
     var onTake: () -> Void = {}
     let onSend: () -> Void
     let onImage: (UIImage) -> Void
+    /// Files let go over the box itself, which would otherwise keep them from the chat around it.
+    var onDrop: (([NSItemProvider]) -> Void)?
 
     /// At the owner's text size as it was when the composer was made. A chat opened after a change has the new size.
     private static var font: UIFont { UIFont.systemFont(ofSize: scaled(17)) }
@@ -76,6 +78,7 @@ struct ComposerField: UIViewRepresentable {
     func makeUIView(context: Context) -> PastingTextView {
         let view = PastingTextView()
         view.delegate = context.coordinator
+        view.textDropDelegate = context.coordinator
         view.font = Self.font
         view.backgroundColor = .clear
         view.textContainerInset = .zero
@@ -148,10 +151,23 @@ struct ComposerField: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UITextDropDelegate {
         var parent: ComposerField
 
         init(_ parent: ComposerField) { self.parent = parent }
+
+        /// Words land where they're let go, as in any text box. Files go to the chat.
+        func textDroppableView(_ view: UIView & UITextDroppable, proposalForDrop drop: UITextDropRequest) -> UITextDropProposal {
+            guard parent.onDrop != nil, FileDrop.holdsFiles(drop.dropSession.items.map(\.itemProvider)) else { return drop.suggestedProposal }
+            let proposal = UITextDropProposal(operation: .copy)
+            proposal.dropPerformer = .delegate
+            return proposal
+        }
+
+        func textDroppableView(_ view: UIView & UITextDroppable, willPerformDrop drop: any UITextDropRequest) {
+            let providers = drop.dropSession.items.map(\.itemProvider)
+            if FileDrop.holdsFiles(providers) { parent.onDrop?(providers) }
+        }
 
         func textViewDidChange(_ view: UITextView) {
             // Typed mid-dictation: everything shows at once, so the caret and the letters are where they look.

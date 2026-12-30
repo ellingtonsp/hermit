@@ -15,6 +15,14 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
   need updating before 1.5 goes to the App Store.
 - First in build 57 (1.5).
 
+## Drag and drop on the Mac (2026-12-30, first in the Mac's build 58)
+
+- Pictures and files dragged onto a chat are attached, up to 20 at once and 25 MB each. Words and links go in the box.
+- **The Mac app (demo), with real drags from Finder made by a script:** a picture on the messages, a text file on the
+  message box, a folder, which is refused with a reason, and a picture on the chat list, which does nothing.
+- **Not tested:** dragging from a browser, Mail or Photos, several files at once, and sending what was dropped to a real bot.
+  iPad and iPhone don't have it.
+
 ## Android phone (2026-12-30, beta, unreleased, bridge 0.75.52)
 
 - A phone on the Mac that chosen bots can use through `hermit_phone`, with setup in Settings, a live view and a small
