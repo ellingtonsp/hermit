@@ -23,7 +23,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** dragging from a browser, Mail or Photos, several files at once, and sending what was dropped to a real bot.
   iPad and iPhone don't have it.
 
-## Mac: a mouse wheel could close the app (2026-12-30, not in a build yet)
+## Mac: a mouse wheel could close the app (2026-12-30, first in the Mac's build 59)
 
 - Build 58 closed on a Mac with macOS 27 after a few turns of the wheel. The cause is in UIKit (see `docs/ENGINEERING.md`),
   and `WheelScrollFix` works around it.
