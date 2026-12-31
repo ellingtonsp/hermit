@@ -32,12 +32,23 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
-## Signatures on card emails (2026-12-31, bridge 0.75.61)
+## Signatures on card emails (2026-12-31, bridge 0.75.62)
 
 - Mail cards and project drafts go out as plain text and HTML, with the Gmail signature of the address they're sent from.
 - **Tested:** the bridge's tests with `gog` faked, dry runs through the real `gog`, and reading real signatures, including
   an alias's and an address with none.
 - **Not tested:** a real email, so how the signature looks when it arrives hasn't been seen.
+
+## Sending takes an allowed device (2026-12-31, first in build 60, bridge 0.75.61)
+
+- Mail, invites and a project draft's Send are refused for a bot's key and for a device nobody allowed. Dashboard sign-in stops
+  when a bot reports an address that isn't the dashboard's own.
+- **Bridge, over HTTP with sending replaced:** each way to send, from a bot's key, a device key traded for one, an allowed device,
+  and one that lost it. The one-time step that keeps sending on for devices already paired ran on a copy of a real device list.
+- **iPhone simulator:** the Devices switches (demo), and a sign-in to a stand-in dashboard whose bot gave a stranger's address,
+  which stopped and asked.
+- **Not tested:** a real email or invitation since the change, `--mail` typed at a real computer, a real phone, and a real dashboard.
+- Group and inbox routes still take any bot's key, until every device is moved to a key of its own.
 
 ## The computer updates itself (2026-12-31, first in build 60, bridge 0.75.60)
 

@@ -1049,6 +1049,8 @@ struct DeviceKeys: Decodable, Equatable, Sendable {
         var terminal: Bool?
         /// Allowed the screen, bot browser, saved logins and turning on what Hermit watches. The terminal brings it.
         var computer: Bool?
+        /// Allowed to send mail and invites as the owner. The terminal and the computer bring it.
+        var mail: Bool?
     }
     /// True when the Mac refuses the profile keys, so only these devices get in.
     let only: Bool
@@ -1057,6 +1059,8 @@ struct DeviceKeys: Decodable, Equatable, Sendable {
     var terminalApproving: Bool?
     /// The same for the computer. Missing from an older bridge, which lets every device with a key use it.
     var computerApproving: Bool?
+    /// The same for sending. Missing from an older bridge, which lets any key send.
+    var mailApproving: Bool?
 
     /// No device is allowed the terminal and this one can't start it: the first is chosen at the computer.
     var terminalNeedsSetup: Bool {
@@ -1068,6 +1072,12 @@ struct DeviceKeys: Decodable, Equatable, Sendable {
         computerApproving == false && !devices.contains { $0.computer == true }
     }
 
+    /// The same for sending.
+    var mailNeedsSetup: Bool {
+        mailApproving == false && !devices.contains { $0.mail == true }
+    }
+
+    static let mailSetupCommand = "hermes hermit setup --mail"
     static let terminalSetupCommand = "hermes hermit setup --terminal"
     static let computerSetupCommand = "hermes hermit setup --computer"
 }

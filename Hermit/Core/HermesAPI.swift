@@ -331,6 +331,11 @@ struct HermesAPI: Sendable {
         try JSONDecoder().decode(DeviceKeys.self, from: await accessPost("/access/computer", ["id": id, "on": on]))
     }
 
+    /// The same for sending mail and invites.
+    func allowMail(device id: String, _ on: Bool) async throws -> DeviceKeys {
+        try JSONDecoder().decode(DeviceKeys.self, from: await accessPost("/access/mail", ["id": id, "on": on]))
+    }
+
     func onlyDeviceKeys(_ on: Bool) async throws -> DeviceKeys {
         try JSONDecoder().decode(DeviceKeys.self, from: await accessPost("/access/settings", ["only": on]))
     }

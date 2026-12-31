@@ -49,11 +49,16 @@ struct DashboardSignInView: View {
                 if let approval = setup.approval { approvalCard(approval) }
                 if let error = setup.errorText { Text(error).font(.system(size: scaled(13))).foregroundStyle(Theme.danger) }
                 if let found = setup.pendingPairing, let url = URL(string: found.address) {
-                    Text("Approve the server address").font(.headline)
-                    Text("Setup returned a different HTTP address. Approve it before Hermit sends the pairing code.")
+                    let isHTTP = url.scheme?.lowercased() == "http"
+                    let ready = !isHTTP || approvedPairingOrigin == ServerAddress.origin(url)
+                    Text("Is this your server?").font(.headline)
+                    Text(DashboardSetup.isSameServer(found.address, as: address)
+                         ? "Setup returned a different HTTP address. Approve it before Hermit sends the pairing code."
+                         : "Your bot gave an address that isn't your dashboard's. Connect only if you know it's yours, since your chats will go there.")
                         .foregroundStyle(Theme.secondary)
-                    Text(found.address).textSelection(.enabled)
-                    httpApproval(url, approved: $approvedPairingOrigin, sendsPassword: false)
+                    Text(url.host() ?? found.address).font(.system(size: scaled(18), weight: .semibold)).textSelection(.enabled)
+                    Text(found.address).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).textSelection(.enabled)
+                    if isHTTP { httpApproval(url, approved: $approvedPairingOrigin, sendsPassword: false) }
                     Button {
                         Task {
                             await setup.connectPending(store: store, approvedHTTPOrigin: approvedPairingOrigin)
@@ -65,10 +70,10 @@ struct DashboardSignInView: View {
                             .foregroundStyle(Theme.pillText)
                             .frame(maxWidth: .infinity)
                             .frame(height: 54)
-                            .background(Theme.pill.opacity(approvedPairingOrigin == ServerAddress.origin(url) ? 1 : 0.5), in: Capsule())
+                            .background(Theme.pill.opacity(ready ? 1 : 0.5), in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .disabled(setup.isWorking || approvedPairingOrigin != ServerAddress.origin(url))
+                    .disabled(setup.isWorking || !ready)
                 } else {
                     Button {
                         Task {

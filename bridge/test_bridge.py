@@ -5976,6 +5976,14 @@ class TerminalSetupTests(unittest.TestCase):
         self.assertEqual(run(True), 0)
         self.assertEqual((bridge.allowed_devices("computer"), bridge.terminal_devices()), ({phone}, set()))
 
+    def test_sending_is_allowed_the_same_way(self):
+        phone, _ = bridge.new_device("Phone")
+        run = lambda tty: hermit_setup.allow_device(bridge, "mail", ask=lambda _: "1", say=self.said.append, tty=tty)
+        self.assertEqual(run(False), 1)
+        self.assertIn("hermes hermit setup --mail", "\n".join(self.said))
+        self.assertEqual(run(True), 0)
+        self.assertEqual((bridge.allowed_devices("mail"), bridge.allowed_devices("computer")), ({phone}, set()))
+
     def test_a_wrong_answer_or_no_devices_changes_nothing(self):
         self.assertEqual(self.run_it([]), 1)
         self.assertIn("Pair", "\n".join(self.said))
@@ -9645,6 +9653,72 @@ class AllowanceTests(unittest.TestCase):
         self.assertEqual(self.ask(made["token"], "/screen")[0], 200)
         self.assertEqual(self.ask(phone_key, "/access/computer", {"id": made["device"], "on": False})[0], 200)
         self.assertEqual(self.ask(made["token"], "/screen")[0], 403)
+
+    SENDING = (("/mail/send", {"id": "c", "dry_run": True}), ("/calendar/invite", {"id": "c", "dry_run": True}),
+               ("/projects", {"name": "Acme deal", "draft": {"id": "d", "do": "send", "dry_run": True}}))
+
+    def test_only_an_allowed_device_sends_mail_or_invites(self):
+        """Every way to send as the owner, from a bot's key, from a key traded for one, and from an allowed device."""
+        sent = [self.enterContext(mock.patch.object(bridge, name, return_value={"sent": False}))
+                for name in ("send_mail", "send_invite", "answer_draft")]
+        self.enterContext(mock.patch.object(bridge, "subject_view", return_value={}))
+        phone, phone_key = bridge.new_device("Phone")
+        made = self.traded()
+        for path, fields in self.SENDING:
+            status, said = self.ask("default-key", path, fields)
+            self.assertEqual(status, 403, path)
+            self.assertIn("own key", said, path)
+            status, said = self.ask(made["token"], path, fields)
+            self.assertEqual(status, 403, path)
+            self.assertIn("hermes hermit setup --mail", said, path)
+            self.assertEqual(self.ask("wrong", path, fields)[0], 401, path)
+        for call in sent:
+            call.assert_not_called()
+        self.assertEqual(self.ask(made["token"], "/access/mail", {"id": made["device"], "on": True})[0], 403)
+        self.assertEqual(self.ask("default-key", "/access/mail", {"id": made["device"], "on": True})[0], 401)
+        bridge.allow_device_here(phone, "mail")
+        for path, fields in self.SENDING:
+            self.assertEqual(self.ask(phone_key, path, fields)[0], 200, path)
+            self.assertEqual(self.ask(made["token"], path, fields)[0], 403, path)
+        # Sending opens nothing else, and can be passed on and taken back.
+        self.assertEqual(self.ask(phone_key, "/screen")[0], 403)
+        self.assertEqual(self.ask(phone_key, "/access/computer", {"id": phone, "on": True})[0], 403)
+        view = self.ask(phone_key, "/access/mail", {"id": made["device"], "on": True})[1]
+        self.assertEqual((view["mailApproving"], [d["mail"] for d in view["devices"]]), (True, [True, True]))
+        self.assertEqual(self.ask(made["token"], "/mail/send", {})[0], 200)
+        self.ask(phone_key, "/access/mail", {"id": made["device"], "on": False})
+        self.assertEqual(self.ask(made["token"], "/mail/send", {})[0], 403)
+
+    def test_a_draft_can_be_turned_down_from_any_key(self):
+        self.enterContext(mock.patch.object(bridge, "subject_view", return_value={}))
+        with mock.patch.object(bridge, "answer_draft") as answer:
+            self.assertEqual(self.ask("default-key", "/projects", {"name": "Acme deal", "draft": {"id": "d", "do": "drop"}})[0], 200)
+        answer.assert_called_once()
+
+    def test_devices_from_before_keep_sending_once_and_later_ones_dont(self):
+        old, _ = bridge.new_device("Old phone")
+        self.assertEqual(bridge.allowed_devices("mail"), set())
+        bridge.settle_mail_allowance()
+        self.assertEqual(bridge.allowed_devices("mail"), {old})
+        bridge.new_device("Later")
+        bridge.settle_mail_allowance()
+        self.assertEqual(bridge.allowed_devices("mail"), {old})
+        # Other changes to the file keep the note that this was done, even with every device gone.
+        bridge.revoke_device(old)
+        bridge.settle_mail_allowance()
+        self.assertEqual(bridge.allowed_devices("mail"), set())
+
+    def test_a_new_install_gives_nobody_sending(self):
+        bridge.settle_mail_allowance()
+        bridge.new_device("First")
+        bridge.settle_mail_allowance()
+        self.assertEqual(bridge.allowed_devices("mail"), set())
+
+    def test_the_computer_and_the_terminal_bring_sending(self):
+        for what in ("computer", "terminal"):
+            device, _ = bridge.new_device(what)
+            bridge.allow_device_here(device, what)
+            self.assertIn(device, bridge.allowed_devices("mail"))
 
     def test_the_terminal_brings_the_computer_and_not_the_other_way_round(self):
         phone, phone_key = bridge.new_device("Phone")

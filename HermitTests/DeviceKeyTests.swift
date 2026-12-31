@@ -51,6 +51,16 @@ import Testing
         #expect(DeviceKeys.computerSetupCommand == "hermes hermit setup --computer")
     }
 
+    @Test func theFirstSendingDeviceIsChosenAtTheComputer() throws {
+        func keys(_ approving: String, _ allowed: Bool) throws -> DeviceKeys {
+            let json = #"{"only": false\#(approving), "devices": [{"id": "a", "this": true}, {"id": "b", "this": false, "mail": \#(allowed)}]}"#
+            return try JSONDecoder().decode(DeviceKeys.self, from: Data(json.utf8))
+        }
+        #expect(try keys(#", "mailApproving": false"#, false).mailNeedsSetup)
+        #expect(try !keys(#", "mailApproving": false"#, true).mailNeedsSetup)
+        #expect(try !keys("", false).mailNeedsSetup)
+    }
+
     @Test func aDevicesRequestsGoThroughTheBridge() async throws {
         // The demo's made-up Mac answers the same paths either way, so this only shows where a request goes.
         let direct = HermesAPI(baseURL: URL(string: "https://mac.example:8444")!, profile: "family", key: "k")

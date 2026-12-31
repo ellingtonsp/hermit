@@ -48,6 +48,12 @@ struct DevicesView: View {
                                                 .buttonStyle(.plain)
                                         }
                                     }
+                                    if keys.mailApproving != nil {
+                                        allowance("Send mail and invites", device, isOn: device.mail == true,
+                                                  enabled: keys.mailApproving == true && device.computer != true && device.terminal != true) { api, on in
+                                            try await api.allowMail(device: device.id, on)
+                                        }
+                                    }
                                     if keys.computerApproving != nil {
                                         // The terminal reaches all of this anyway, so it can't be taken away alone.
                                         allowance("Computer", device, isOn: device.computer == true,
@@ -74,6 +80,17 @@ struct DevicesView: View {
                 }
                 if let note {
                     Text(note).font(.system(size: scaled(14))).foregroundStyle(Theme.danger).padding(.horizontal, 4)
+                }
+                if let keys, keys.mailApproving != nil {
+                    Text("Send mail and invites lets Send work on a card, from your Google accounts. Bots' own keys can't. " + (
+                        keys.mailApproving == true
+                            ? "A newly paired device can't send until it's allowed here. One allowed the computer or the terminal can already."
+                            : keys.mailNeedsSetup
+                            ? "No device is allowed yet. The first is chosen on your \(Host.name): run \(DeviceKeys.mailSetupCommand) there. After that, it can allow the others here."
+                            : "Allow this one on a device that already has it, or run \(DeviceKeys.mailSetupCommand) on your \(Host.name)."))
+                        .font(.system(size: scaled(13)))
+                        .foregroundStyle(Theme.secondary)
+                        .textSelection(.enabled)
                 }
                 if let keys, keys.computerApproving != nil {
                     Text("Computer is your \(Host.name)'s screen, the bot browser, your saved logins, and turning on what Hermit watches. " + (
