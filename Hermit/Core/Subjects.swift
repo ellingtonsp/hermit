@@ -259,6 +259,8 @@ struct SubjectPage: Decodable, Sendable {
             /// "you", "them" or "bot", for actions.
             let who: String?
             let evidence: [Evidence]
+            /// What has to happen before it can be done. Nil when nothing does, or from an older bridge.
+            var waits_on: String?
         }
 
         struct Evidence: Decodable, Sendable, Hashable {

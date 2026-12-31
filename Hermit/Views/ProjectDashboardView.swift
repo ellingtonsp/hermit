@@ -388,7 +388,7 @@ struct StillOpenCard<Chips: View>: View {
         }
     }
 
-    /// Whose it is when it isn't yours, and what it came from.
+    /// Whose it is when it isn't yours, what it waits on, and what it came from.
     private func detail(_ item: SubjectPage.Brief.Item, _ who: String) -> String? {
         let whose = who == "them" ? "Waiting on them" : who == "bot" ? "With a bot" : nil
         let from = item.evidence.first.map { evidence in
@@ -402,7 +402,8 @@ struct StillOpenCard<Chips: View>: View {
             }
             return "\(kind), \(Date(timeIntervalSince1970: evidence.at).formatted(.dateTime.month(.abbreviated).day()))"
         }
-        let parts = [whose, from].compactMap(\.self)
+        let event = item.waits_on.map { "Waits on: \($0)" }
+        let parts = [whose, event, from].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

@@ -569,8 +569,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
 - `prepare_actions` runs after each brief in an area with `prepares`: the brief's "you" actions, less any whose
   evidence is a card already waiting, are sent to the project's bot (its most frequent area bot) in its main
   chat as one `[Note from Hermit]` turn, a prefix the app hides, so the chat shows the bot's cards and not the
-  instruction. Keyed by the evidence an item rests on, not its words, so a reworded brief doesn't prepare it
-  twice. 7:00 to 21:00 only, 10 a day per area. Enforced with Settings → Features → Prepared work (`prepareWork`).
+  instruction. Marked in `prepared` by the evidence an item rests on, not its words (`prepare_key`). 7:00 to 21:00 only, 10 a day per area. Enforced with Settings → Features → Prepared work (`prepareWork`).
 - An item with a day waits for it (`item_due`). The brief gives each action a `due`, kept only when the evidence it
   cites names that day or month (`due_said`), so a made-up date can't hide work. The row's next date stands in only
   for an item resting on the row and bots' cards about it, with no day in its words: a row's date is often for
@@ -579,6 +578,23 @@ Why things are built the way they are, and the traps already hit. Check here bef
   date moved later. `write_brief` prepares even when the brief stays as it is, and `pages_due` wakes a project that
   went quiet by itself when something in it comes due; without those, nothing would notice the day. Changing what
   briefs are asked for means raising `BRIEF_ASKS`, or kept ones go on without it for three days.
+- **Asked once (bridge 0.75.57).** The mark alone wasn't enough: a different mix of the same notes, or the bot's own "not ready"
+  cited back as talk, made a new key, and one item was asked for six times in four days. Now `asked` on the project keeps
+  the last 20 requests with what each rested on and the bot's last words in that run (`asked_reply` reads them from the
+  chat when the next brief is written, for up to two days). The brief reads them as "asked before", and an action can
+  name the one it repeats (`same_as`). Only ids from that project's log are kept.
+- `already_asked` decides: a repeat is asked for again only from its day, or with cited evidence newer than the last request.
+  Talk never counts as newer, nor does a card the bot made in that run (`bots_answer`). `since` on a source is when
+  its words last changed, since `at` moves every time it's read. Without `same_as` the mark decides, as before, except
+  that `same_as: null` lets a second thing from the same note through, unless its words are the same. Shared evidence is
+  never proof of a repeat by itself.
+- `waits_on` is an event, `due` is a day. `prepare_actions`, drafts and the next step all leave a waiting item alone.
+- `prepare_key` leaves talk out, and an item with only talk goes by its words. Marks made before still count (`evidence_key`),
+  and `start_asked` fills a new log from the brief that's there, or raising `BRIEF_ASKS` would have had everything reworded and
+  asked for again on the day of the update.
+- A card's status in the brief carries the button the owner chose (`closed_by`), in the button's words. A bot can close its own
+  card with a reason, which is kept as dismissed too: that shows as "its assistant closed it", never as the owner's answer. Whether that
+  settles it is the model's to read: nothing in code knows what "Discard" means.
 - **Finished stages and what's worth raising (bridge 0.75.43).** A lost deal's brief once took a meeting from a shared note
   about another deal and had a bot prepare it. The fix is in the prompt and the owner's settings: `prepare_actions` still
   follows the brief and has no rule by stage. `BRIEF_INSTRUCTIONS` asks whether an action still makes sense at this stage

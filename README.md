@@ -346,8 +346,10 @@ its subject, so they come back to the page.
 **Prepared work:** in an area with **Prepare drafts and updates** on (area editor), what's open on your side
 of each project is made ready by its bot in its main chat: a mail draft with Send, a CRM change showing the old
 and new values with Approve, an invite, or a question. An item with a date waits until the morning of that day ("in
-January" is January 1), and is prepared again if its date moves later; one without a date is prepared when it comes up. Each open item is otherwise
-prepared once, nothing at night, ten a day per area at most, and nothing is sent until you tap. **Settings → Features → Prepared work** turns it off
+January" is January 1), and is prepared again if its date moves later. One that can't be done until something happens, such as
+a contract being signed, shows what it **waits on** and is prepared once that has happened. Anything else is prepared when it comes up. Each open item is otherwise
+prepared once, however later briefs word it, and again only when something newer changes it. A draft you turned down stays down
+until then too. Nothing is prepared at night, ten a day per area at most, and nothing is sent until you tap. **Settings → Features → Prepared work** turns it off
 everywhere.
 
 **Working through a deck:** taps on project and area pages never wait. A card from a loaded chat goes the way
@@ -1550,7 +1552,8 @@ in five kept aside. Raise `TIDINGS_PROMPT` in the bridge whenever the ask or the
 
 **Project brief prompt work:** `scripts/brief-eval.py`, run with Hermes's Python, asks the model Hermit uses for briefs
 about made-up projects and counts what was raised wrongly and what was missed. `--against origin/main` compares with an
-older prompt, and `--show` prints every action.
+older prompt, and `--show` prints every action. `--repeats` writes one project's briefs in a row and counts how often a
+bot would be asked again for something it was already asked for.
 
 **Area and project design skills:** `scripts/design-check.py`, run with Hermes's Python, gives the model made-up work with
 and without the skill and checks the design it sends.
