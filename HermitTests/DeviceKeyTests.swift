@@ -61,6 +61,17 @@ import Testing
         #expect(try !keys("", false).mailNeedsSetup)
     }
 
+    @Test func theSwitchSaysWhetherAnythingStillUsesTheSharedKeys() throws {
+        func said(_ fields: String, now: Double = 1_000_000) throws -> String? {
+            try JSONDecoder().decode(DeviceKeys.self, from: Data(#"{"only": false, "devices": []\#(fields)}"#.utf8))
+                .sharedUse(now: Date(timeIntervalSince1970: now))
+        }
+        #expect(try said("") == nil)
+        #expect(try said(#", "sharedSince": 999000"#) == nil)
+        #expect(try said(#", "sharedSince": 500000"#)?.contains("safe to turn on") == true)
+        #expect(try said(#", "sharedSince": 500000, "sharedSeen": 900000"#)?.contains("last used the shared keys") == true)
+    }
+
     @Test func aDevicesRequestsGoThroughTheBridge() async throws {
         // The demo's made-up Mac answers the same paths either way, so this only shows where a request goes.
         let direct = HermesAPI(baseURL: URL(string: "https://mac.example:8444")!, profile: "family", key: "k")

@@ -299,6 +299,7 @@ struct HomeView: View {
             await store.refreshTidings()
             await store.refreshOverview()
             await store.refreshPluginUpdate()
+            await store.moveToOwnKey()
         }
         // Status every few seconds, which also reloads a row the moment it changes, and now and then all the rows
         // anyway, for anything the status can't show. Slower while nothing happens (see `HomePace`).
@@ -338,6 +339,7 @@ struct HomeView: View {
                 await store.refreshTidings()
                 await store.refreshOverview()
                 await store.refreshPluginUpdate()
+                await store.moveToOwnKey()
             }
         }
         .onChange(of: path.count) { _, depth in

@@ -2,6 +2,17 @@
 
 Last updated 2026-12-30. Update this when something is confirmed, breaks, or the plan changes.
 
+## Every device on a key of its own (2026-12-31, first in build 60, bridge 0.75.63)
+
+- A device paired before device keys moves to its own when Hermit opens. Pairing by code gives out only device keys. Removing a
+  device also ends its notifications, Live Activities and open connections, which it kept before. Devices says when the shared
+  keys were last used.
+- **Bridge tests, over HTTP:** all of those, and what a refused shared key is told.
+- **App tests, against a stand-in computer:** the move, a new key that fails, and a computer that refuses shared keys.
+- **iPhone simulator:** the app opened on a shared key against a scratch bridge, moved to its own, and used nothing else after.
+- **Not tested:** a real device moving, a removed phone no longer getting a real notification, and the Mac app.
+- Until **Only these devices** is on, any bot's key still opens the inbox and group routes.
+
 ## Feedback and crash reports (2026-12-28)
 
 - Settings → Send Feedback replaces Report a Problem: a problem, an idea or a question, sent from inside the app into a

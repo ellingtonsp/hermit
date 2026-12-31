@@ -731,8 +731,9 @@ send the crash report. Nothing leaves the device until someone taps Send.
   it's on. See `docs/ANDROID-PHONE.md`.
 - **Devices:** **Settings → Connection → Devices** lists the devices that hold a key of their own, and
   removes one by itself, which is what to do if a phone is lost. A device paired by code gets its own key,
-  one paired earlier can be given one there, and **Only these devices** makes the server refuse the keys
-  every device used to share. The others are told when a new device gets a key.
+  one paired earlier moves to its own by itself the next time Hermit opens, and **Only these devices** makes the server
+  refuse the keys every device used to share. The screen says when those were last used. Removing a device ends its
+  notifications and anything it has open. The others are told when a new device gets a key.
   **Disconnect** also removes saved chats, pinned cards and what the widgets show.
 - **The computer, device by device:** the **Computer** switch beside each device there allows it the Mac's
   screen, the bot browser, saved logins, and turning on what Hermit watches. The first device is chosen on the
@@ -958,7 +959,7 @@ Hermit** lists everything else, with what's on, what's ready to try and what nee
 
 The same screen has three other ways in: **Sign In with Hermes Dashboard**, which asks the bot there to
 install the plugin and then pairs, **Enter an API key instead** for one profile's address and key, and
-**Try a Demo**. The older long pairing code still works under manual entry:
+**Try a Demo**. If none of those work, the long pairing code is for recovery, under manual entry:
 
 ```bash
 scripts/pairing-code.py https://your-mac.your-tailnet.ts.net:8444 | pbcopy
@@ -1420,8 +1421,10 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   technically stopped from doing so.
 - **Device keys:** a device can hold a key of its own in place of the profile keys, which are the same on
   every device ever paired. The bridge keeps only its hash, passes that device's requests on to Hermes with
-  the real key, and can take one device's key away without touching the rest. Once every device has one,
-  profile keys can be refused at the bridge altogether.
+  the real key, and can take one device's key away without touching the rest. Pairing by code gives out nothing
+  else. A device still on profile keys trades them for its own when Hermit opens. Once every device has one, turn on
+  **Only these devices**: until then any bot's key opens the "Any key" routes and can be traded for a device key.
+  Hermes itself still takes profile keys at its own address, so put new `API_SERVER_KEY`s in place if one has leaked.
 - **A device key isn't enough for the computer.** The terminal, the screen, the bot browser, saved logins, their
   switches, and turning on what Hermit watches take a device that's been allowed, since a pairing code or a
   bot's key is all it takes to get a device key. The first is allowed on the Mac, by someone typing there.
@@ -1577,7 +1580,8 @@ and without the skill and checks the design it sends.
 **Tidying up:** `scripts/clean.sh` removes stale build folders, leftover `hermit-*` simulators and idle
 `idb` helpers. Builds go in `build/dev`, `build/tests` and `build/release`.
 
-**Pairing another device:** `scripts/pairing-code.py <tailnet URL>` prints a code holding every bot's key.
+**Pairing when setup can't:** `scripts/pairing-code.py <tailnet URL>` prints a code holding every bot's key. A bridge set to
+**Only these devices** refuses those keys, so use a code from `hermes hermit setup` where you can.
 Copy it with `| pbcopy`, or send it to another Mac with `tailscale file cp`, and never paste it into a chat.
 
 Debug builds accept launch settings through `SIMCTL_CHILD_*`, so keys never enter the repo:

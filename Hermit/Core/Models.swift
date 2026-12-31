@@ -1055,12 +1055,25 @@ struct DeviceKeys: Decodable, Equatable, Sendable {
     /// True when the Mac refuses the profile keys, so only these devices get in.
     let only: Bool
     let devices: [Device]
+    /// When an app last used a key every device shares, and since when the bridge has noted that.
+    var sharedSeen: Double?
+    var sharedSince: Double?
     /// Whether the device asking may allow the terminal on others, which takes being allowed itself.
     var terminalApproving: Bool?
     /// The same for the computer. Missing from an older bridge, which lets every device with a key use it.
     var computerApproving: Bool?
     /// The same for sending. Missing from an older bridge, which lets any key send.
     var mailApproving: Bool?
+
+    /// Whether anything still needs the shared keys, said beside the switch that refuses them.
+    func sharedUse(now: Date = .now) -> String? {
+        func ago(_ at: Double) -> String { Date(timeIntervalSince1970: at).formatted(.relative(presentation: .named)) }
+        if let sharedSeen {
+            return "A device last used the shared keys \(ago(sharedSeen)). If it isn't listed here, it would have to be paired again."
+        }
+        guard let sharedSince, now.timeIntervalSince1970 - sharedSince > 86_400 else { return nil }
+        return "No device has used the shared keys since Hermit began checking \(ago(sharedSince)), so this is safe to turn on."
+    }
 
     /// No device is allowed the terminal and this one can't start it: the first is chosen at the computer.
     var terminalNeedsSetup: Bool {

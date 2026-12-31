@@ -2015,9 +2015,18 @@ leaves routine runs out on purpose.
 - In the app a device key lives in the Keychain as `hermit.device-key`, shared with the share extension.
   With one, `store.api(for:)` builds a client with `viaBridge`, whose Hermes requests go to
   `/app/hermes/<profile>/...`, and the profile keys are deleted. Pairing by code asks for one by naming the
-  device (an older bridge ignores the name and hands over profile keys, which still works). A device
-  already paired trades up in Settings (`adoptDeviceKey`), and its old keys go only after the new one has
+  device (an older bridge ignores the name and hands over profile keys, which still works). An app that names none is
+  refused before the code is spent. A device already paired trades up when the app opens (`moveToOwnKey`, at most once a
+  day if it fails, since each try makes a key and tells the other devices), and its old keys go only after the new one has
   answered. Disconnecting hands the key back.
+- `moveToOwnKey` does nothing in a debug launch given `HERMES_KEY`, or every simulator check would add a device to a
+  real computer. `HERMES_OWN_KEY=1` allows it.
+- Routes can't be limited to device keys one by one: `/access/enroll` gives a device key to any bot's key. `only` closes that
+  too, so it's the switch that matters. `sharedSeen` in `access.json` notes when an app last used a profile key, counting
+  only requests that came through a proxy, so someone can tell whether `only` would shut a device out.
+- With `only` on, any 401 for a profile key carries `own_key_needed`, added in `Handler.json`, and the app says to pair again.
+- A key isn't all a device holds. `cut_off` also drops its push registration and Live Activity targets, which note the
+  device that made them, and closes its open connections, noted in `device_for` under the lock a key is revoked in.
 - Pairing with profile keys while a device key is held: on the same server the device key stays if it still
   works, and gives way if the server refuses it. On another server it's never tried or kept, and the old
   server is asked to take the device off its list.

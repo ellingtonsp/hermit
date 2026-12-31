@@ -324,6 +324,8 @@ enum WhatsNew {
                  text: "Type straight into your Mac, the bot browser or the Android phone, copy and paste, and turn your iPhone on its side. On a Mac, the mouse works directly too."),
             Item(symbol: "lock.shield.fill", tint: .red, title: "Choose which devices can send",
                  text: "Email and invites go out only from devices you allow, in Settings under Devices. Ones you've already paired keep it. Needs the latest Hermit on your computer."),
+            Item(symbol: "key.fill", tint: .orange, title: "A key for each device",
+                 text: "Older pairings move to a key of their own by themselves, and removing a lost device now ends its notifications too. Needs the latest Hermit on your computer."),
             Item(symbol: "arrow.triangle.2.circlepath", tint: .green, title: "Your computer can update itself",
                  text: "Turn on Update automatically in Settings, and new versions install while your bots are quiet. Needs the latest Hermit on your computer."),
         ]),

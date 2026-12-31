@@ -10030,9 +10030,56 @@ class HermesProxyTests(unittest.TestCase):
             self.assertNotIn("real-key", body.decode())
             self.assertEqual(paired["bots"], [{"profile": "default"}])
             self.assertEqual(self.ask("GET", "/access/devices", key=paired["token"])[0], 200)
-            # An older app, which doesn't name itself, still gets what it understands.
-            _, body, _ = self.ask("POST", "/pair/claim", key="none", body=json.dumps({"code": "ABCD-2345"}))
-            self.assertEqual(json.loads(body)["bots"][0]["key"], "real-key")
+
+    def test_an_app_that_doesnt_name_itself_gets_no_keys_and_spends_no_code(self):
+        with mock.patch.object(bridge, "claim_pair_code") as claim:
+            status, body, _ = self.ask("POST", "/pair/claim", key="none", body=json.dumps({"code": "ABCD-2345"}))
+        self.assertEqual(status, 426)
+        self.assertIn("Update it", json.loads(body)["error"]["message"])
+        claim.assert_not_called()
+
+    def test_removing_a_device_ends_its_notifications_and_open_streams(self):
+        self.enterContext(mock.patch.object(bridge, "DEVICES", self.root / "devices.json"))
+        self.enterContext(mock.patch.dict(bridge.live, {}, clear=True))
+        lost, lost_key = bridge.new_device("Lost phone")
+        for key, push in ((lost_key, "a" * 64), (self.token, "b" * 64)):
+            self.assertEqual(self.ask("POST", "/devices", key=key, body=json.dumps({"token": push}))[0], 200)
+            self.assertEqual(self.ask("POST", "/live/register", key=key,
+                                      body=json.dumps({"profile": "default", "session": "s1", "token": push}))[0], 200)
+        held = bridge.http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(held.close)
+        held.request("GET", "/access/devices", headers={"Authorization": f"Bearer {lost_key}"})
+        held.getresponse().read()
+        self.assertEqual(self.ask("POST", "/access/revoke", body=json.dumps({"id": lost}))[0], 200)
+        self.assertEqual([entry["token"] for entry in bridge.load_devices()], ["b" * 64])
+        self.assertEqual(list(bridge.live["s1"]["targets"]), ["b" * 64])
+        self.assertEqual(held.sock.recv(1), b"", "the open connection should have ended")
+        self.assertEqual(self.ask("GET", "/access/devices", key=lost_key)[0], 401)
+        self.assertNotIn(lost, bridge.device_connections)
+
+    def test_a_device_giving_its_own_key_back_hears_that_it_worked(self):
+        self.enterContext(mock.patch.object(bridge, "DEVICES", self.root / "devices.json"))
+        mine, key = bridge.new_device("Mine")
+        self.assertEqual(self.ask("POST", "/access/revoke", key=key, body=json.dumps({"id": mine}))[0], 200)
+
+    def test_when_the_shared_keys_were_last_used_is_noted_for_apps_only(self):
+        def seen():
+            return json.loads(self.ask("GET", "/access/devices")[1])["sharedSeen"]
+        bridge.start_noting_shared_keys()
+        self.assertEqual(self.ask("GET", "/access/devices", key="real-key")[0], 200)
+        self.assertIsNone(seen(), "something on this computer isn't a device")
+        self.assertEqual(self.ask("GET", "/access/devices", key="real-key", headers={"X-Forwarded-For": "203.0.113.9"})[0], 200)
+        self.assertAlmostEqual(seen(), time.time(), delta=30)
+        since = bridge.load_access()["sharedSince"]
+        bridge.start_noting_shared_keys()
+        self.assertEqual(bridge.load_access()["sharedSince"], since)
+
+    def test_a_refused_shared_key_says_what_to_do_and_a_wrong_one_doesnt(self):
+        self.ask("POST", "/access/settings", body=b'{"only": true}')
+        for method, path in (("GET", "/groups"), ("POST", "/inbox/state"), ("POST", "/access/enroll"), ("GET", "/hermes/default/v1/capabilities")):
+            status, body, _ = self.ask(method, path, key="real-key", body=b"{}" if method == "POST" else None)
+            self.assertEqual((status, json.loads(body)["error"]["code"]), (401, "own_key_needed"), path)
+        self.assertNotIn(b"own_key_needed", self.ask("GET", "/groups", key="wrong")[1])
 
     def test_card_designs_are_listed_turned_off_and_deleted(self):
         mine = self.root / "default" / "hermit" / "cards"
