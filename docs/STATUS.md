@@ -32,7 +32,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
-## Copy buttons on cards (2026-12-30, unreleased, bridge 0.75.58)
+## Copy buttons on cards (2026-12-30, first in build 60, bridge 0.75.58)
 
 - A card button can put exact text on the clipboard, says "Copied" for two seconds, and stays after the card is answered.
 - **iPhone simulator (demo), with a made-up message:** line breaks, an emoji and a link copied exactly, and Copy still
@@ -41,7 +41,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **The Mac app (demo)** builds with it and shows the card.
 - **Not tested:** tapping it in the Mac app, hearing it with VoiceOver, a real phone, an iPad, and a real bot choosing it.
 
-## Bots asked once for each open item (2026-12-30, unreleased, bridge 0.75.57)
+## Bots asked once for each open item (2026-12-30, first in build 60, bridge 0.75.57)
 
 - A reworded item isn't sent to a bot again, one that waits on something happening is held until it has, and a draft the owner
   turned down stays down until something newer comes in. A project's page says what an item waits on.
@@ -53,7 +53,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real bot's run from start to finish, how "Waits on" looks on a screen (only that the app reads it), and any
   model but Sonnet.
 
-## Why a card changed or closed (2026-12-30, unreleased, bridge 0.75.56)
+## Why a card changed or closed (2026-12-30, first in build 60, bridge 0.75.56)
 
 - A changed question says what changed, a closed or replaced card says why and leads to the new one, and dismissing one takes an
   optional reason that its bot is told.
@@ -64,7 +64,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real bot, a real phone, the Mac app and iPad, the hold menu on ×, and Hermit's largest text size.
 - Project briefs don't read the reasons yet. Changes made before this version have none.
 
-## Richer cards (2026-12-30, unreleased, bridge 0.75.54)
+## Richer cards (2026-12-30, first in build 60, bridge 0.75.54)
 
 - Bots can give a card its own icon, color and cover, and draw charts, bars, donuts, rings, timelines, heatmaps and callouts. The
   `card-designs` skill teaches when to use which.
@@ -75,7 +75,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** scrolling on a real phone, how it looks in the Mac app (it builds) or on an iPad, and a real bot making or
   changing a design.
 
-## Direct mouse, keyboard and landscape in the live views (2026-12-30, unreleased, bridge 0.75.53)
+## Direct mouse, keyboard and landscape in the live views (2026-12-30, first in build 60, bridge 0.75.53)
 
 - The computer's screen, the bot browser and the Android phone take a mouse and keyboard directly, a phone's keyboard types
   straight in, copy and paste go across, and an iPhone can be turned on its side.
@@ -89,7 +89,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** the Mac's real pointer, keys and clipboard through the bridge (checked only with the system calls faked), a
   real mouse's right button, a real phone, an iPad with a mouse, and the real Android phone.
 
-## Android phone (2026-12-30, beta, unreleased, bridge 0.75.52)
+## Android phone (2026-12-30, beta, first in build 58, bridge 0.75.52)
 
 - A phone on the Mac that chosen bots can use through `hermit_phone`, with setup in Settings, a live view and a small
   picture. See `docs/ANDROID-PHONE.md`.
@@ -104,7 +104,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
   question before a risky tap and the takeover card. Also a real iPhone, the Mac app and the system's picture in
   picture with it.
 
-## Set up my workspace (2026-12-29, unreleased, bridge 0.75.51)
+## Set up my workspace (2026-12-29, first in build 58, bridge 0.75.51)
 
 - A bot can look over the whole workspace, suggest a few things on one card with a switch each, and do the ones left on:
   the `hermit_workspace` tool, the `workspace-setup` skill, **Set up my workspace** in Get more from Hermit, and
@@ -118,7 +118,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real bot's turn from start to finish, a model other than Sonnet, a real phone, and the Mac app. A first-time setup step
   waits until this has been tried for real.
 
-## New Bot makes a full bot (2026-12-29, unreleased, bridge 0.75.49)
+## New Bot makes a full bot (2026-12-29, first in build 58, bridge 0.75.49)
 
 - **New Bot** makes a Hermes profile with its own settings, memory, model and key. **New Side Chat** is what it used to
   make: another conversation with a bot there already is.
@@ -128,7 +128,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - It keeps only the keys its model and voice use (bridge 0.75.50).
 - **Not tested:** a real phone, a device key, the Mac app, and a default bot signed in through `auth.json` rather than a key.
 
-## Dictation hears soft speech (2026-12-29, unreleased, bridge 0.75.48)
+## Dictation hears soft speech (2026-12-29, first in build 58, bridge 0.75.48)
 
 - Words went missing because the pause finder took soft speech for quiet and threw it away. Its bar is far lower, it
   learns a louder room as it goes, and sound over the room's level is never trimmed.
