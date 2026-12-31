@@ -926,6 +926,25 @@ struct Job: Decodable, Identifiable, Sendable {
     var lastError: String? = nil
     /// Where its result goes: "bot-chat" puts it in the bot's chat, which notifies; "local" keeps it in Hermes only.
     var deliver: String? = nil
+    var `repeat`: Repeat? = nil
+
+    /// How many times it runs. Hermes leaves `times` empty for one that never ends.
+    struct Repeat: Decodable, Sendable {
+        var times: Int? = nil
+
+        private enum CodingKeys: String, CodingKey { case times }
+
+        init(times: Int? = nil) { self.times = times }
+
+        /// Read loosely: a shape this app doesn't know must not lose the whole list of routines.
+        init(from decoder: Decoder) throws {
+            times = (try? decoder.container(keyedBy: CodingKeys.self))
+                .flatMap { try? $0.decodeIfPresent(Int.self, forKey: .times) }
+        }
+    }
+
+    /// Repeats with no end, so its results arrive quietly. One with an end is a check somebody asked for.
+    var keepsRunning: Bool { schedule?.kind != "once" && (self.repeat?.times ?? 0) == 0 }
 
     /// How Hermes stores when it runs: a cron line, a repeat in minutes, or one date.
     struct Schedule: Decodable, Sendable {
@@ -949,7 +968,7 @@ struct Job: Decodable, Identifiable, Sendable {
     var failed: Bool { !(lastStatus ?? "ok").lowercased().hasPrefix("ok") && lastStatus != nil }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, enabled, state, prompt, schedule
+        case id, name, enabled, state, prompt, schedule, deliver, `repeat`
         case lastRunAt = "last_run_at"
         case lastError = "last_error"
         case scheduleDisplay = "schedule_display"

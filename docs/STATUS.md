@@ -2,6 +2,14 @@
 
 Last updated 2026-12-30. Update this when something is confirmed, breaks, or the plan changes.
 
+## Routines arrive quietly (2026-12-31, bridge 0.75.65, build 60)
+
+- A routine that keeps running posts to its chat with no notification, unless its result ends on a question with choices.
+  The morning brief and checks with an end still notify. Settings → Notifications turns any routine on or off.
+- Needs both the new app and the new bridge. An older app is told as before.
+- **Why:** on one real computer, routines posted 155 results in 14 days that said something, and about 45 of them asked anything.
+- **Tested:** bridge and app tests. **Not tested:** a real routine finishing with the new app on a phone.
+
 ## Bots keep a promise to check back (2026-12-31, bridge 0.75.64)
 
 - Asked to check on something later, a bot schedules it in the same turn, to its Bot Chat, with an end. Not asked, it doesn't

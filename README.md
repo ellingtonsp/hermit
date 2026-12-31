@@ -187,8 +187,9 @@ window is, and the readout turns red at 85%.
 ### Notifications
 
 A finished Bot Chat reply sends a push that shows the bot's face, using the same message style as iOS
-Messages. Tapping it opens that bot. Routine results alert too, with the routine's name under the bot's,
-and each routine can be turned off in **Settings → Notifications**. Silent replies never alert, chats you
+Messages. Tapping it opens that bot. A routine that keeps running posts to its chat without an alert,
+unless its result asks you to choose something. Turn alerts on for any routine in **Settings → Notifications**. The
+morning brief, and a check with an end that you asked a bot for, do alert. Silent replies never alert, chats you
 have open don't alert, and each bot can be muted. The app tells the Mac which chat is on screen, so
 a reply you're watching doesn't also buzz, and a locked phone always gets the push.
 

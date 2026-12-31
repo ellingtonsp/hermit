@@ -315,6 +315,11 @@ Why things are built the way they are, and the traps already hit. Check here bef
   description alone, "All 42 checks passed" became a card). A reply that ends on a question card already puts
   its choices on the notification (`reply_push`), so a routine's decision can be answered from the lock screen.
   Cards a routine sends inside its own run are untouched: with `deliver: local` only waiting ones surface.
+- Routines that keep running are quiet (`keeps_running`, `arrives_quietly`). The bridge reads the routine's job when its
+  result arrives: no end means no push, and a one-off or a set number of runs does push, since somebody asked for it.
+  Hermes removes a job after its last run, so a name with no job counts as one with an end. A question card pushes
+  without the routine's name (`reply_push`), so it always gets through. The device sends `loud_routines`, the ones to
+  push anyway. An app too old to send it says in its Settings that routines notify, so for it they still do.
 - Tuning the guide: `scripts/card-reach-check.py --against <commit>`. What moved the numbers: "three or more
   bullets of facts is a card" (a person's details kept coming back as bullets), "don't only advise in prose"
   for a choice (a model asked "should we" gives its opinion and stops), and "send kind only for a saved design

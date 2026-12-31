@@ -7292,6 +7292,60 @@ class MeetingPrepTests(unittest.TestCase):
         self.assertEqual(bridge.change_tidings({"prepMinutes": 30})["prepMinutes"], 30)
 
 
+class QuietRoutineTests(unittest.TestCase):
+    """A routine that keeps running lands in its chat without a notification, unless this device wants one."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = pathlib.Path(folder.name)
+        (self.home / "cron").mkdir()
+        never = {"times": None, "completed": 4}
+        self.write({"jobs": [
+            {"name": "Inbox sweep", "schedule": {"kind": "interval", "minutes": 30}, "repeat": never},
+            {"name": "Daily numbers", "schedule": {"kind": "cron", "expr": "0 8 * * *"}, "repeat": never},
+            {"name": bridge.BRIEF_ROUTINE, "schedule": {"kind": "cron", "expr": "0 7 * * *"}, "repeat": never},
+            {"name": "Fare watch", "schedule": {"kind": "interval", "minutes": 360}, "repeat": {"times": 20, "completed": 1}},
+            {"name": "Deploy check", "schedule": {"kind": "once"}, "repeat": {"times": 1, "completed": 0}}]})
+
+    def write(self, held):
+        (self.home / "cron/jobs.json").write_text(json.dumps(held))
+
+    def test_only_a_routine_with_no_end_keeps_running(self):
+        running = [name for name in ("Inbox sweep", "Daily numbers", "Fare watch", "Deploy check", "Finished and removed", None)
+                   if bridge.keeps_running(self.home, name)]
+        self.assertEqual(running, ["Inbox sweep", "Daily numbers"])
+        (self.home / "cron/jobs.json").write_text("{broken")
+        self.assertFalse(bridge.keeps_running(self.home, "Inbox sweep"))
+        self.assertFalse(bridge.keeps_running(None, "Inbox sweep"))
+
+    def sent(self, routine, **device):
+        reached = []
+        with mock.patch.object(bridge, "use_relay", return_value=True), \
+                mock.patch.object(bridge, "homes", return_value={"family": self.home}), \
+                mock.patch.object(bridge, "about_private", return_value=False), \
+                mock.patch.object(bridge, "bot_info", return_value={"title": "Family"}), \
+                mock.patch.object(bridge, "badge_count", return_value=0), \
+                mock.patch.object(bridge, "small_avatar", return_value=None), \
+                mock.patch.object(bridge, "sealed_alert", return_value={}), \
+                mock.patch.object(bridge, "settle_devices"), \
+                mock.patch.object(bridge, "load_devices", return_value=[{"token": "a", "relay_token": "r", **device}]), \
+                mock.patch.object(bridge, "relay_send", side_effect=lambda *args: reached.append(1) or "200"):
+            bridge.push("family", "All fine.", {"session": "s1"}, "hermit.reply", routine)
+        return bool(reached)
+
+    def test_what_notifies(self):
+        self.assertFalse(self.sent("Inbox sweep", loud_routines=[]))
+        self.assertFalse(self.sent("Daily numbers", loud_routines=["family/Inbox sweep"]))
+        self.assertTrue(self.sent("Inbox sweep", loud_routines=["family/Inbox sweep"]))
+        for asked_for in ("Fare watch", "Deploy check", "Finished and removed", bridge.BRIEF_ROUTINE, None):
+            self.assertTrue(self.sent(asked_for, loud_routines=[]), asked_for)
+        self.assertFalse(self.sent("Deploy check", loud_routines=[], muted_routines=["family/Deploy check"]))
+
+    def test_an_app_from_before_this_is_told_as_it_was(self):
+        self.assertTrue(self.sent("Inbox sweep"))
+
+
 class MorningBriefPushTests(unittest.TestCase):
     def pushed(self, routine):
         sent = []

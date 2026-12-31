@@ -314,6 +314,8 @@ enum WhatsNew {
                  text: "Scrolling with a mouse wheel could close the app on macOS 27, and no longer should.", macOnly: true),
         ]),
         Release(build: 60, items: [
+            Item(symbol: "bell.slash.fill", tint: .gray, title: "Quieter routines",
+                 text: "Routines that keep running now post to their chat without a notification, unless they ask you to choose. Turn any back on in Settings, under Notifications. Needs the latest Hermit on your computer."),
             Item(symbol: "paintpalette.fill", tint: .purple, title: "Cards with more personality",
                  text: "Bots can give a card its own icon, color and cover, and draw charts, goals and timelines. Needs the latest Hermit on your computer."),
             Item(symbol: "doc.on.doc.fill", tint: .blue, title: "Copy from a card",

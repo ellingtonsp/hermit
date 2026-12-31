@@ -1210,15 +1210,22 @@ final class AppStore {
         groupPrefs = (try? JSONDecoder().decode([String: GroupPrefs].self, from: data)) ?? [:]
     }
 
-    /// A routine's results notify you unless you've turned it off. Keyed as `profile/Routine name`.
-    func isRoutineMuted(_ profile: String, _ routine: String) -> Bool {
-        (defaults.stringArray(forKey: "mutedRoutines") ?? []).contains("\(profile)/\(routine)")
+    /// Whether a routine's results notify you. One that keeps running is quiet until you turn it on; the morning
+    /// brief, and a check with an end, notify until you turn them off. Keyed as `profile/Routine name`. The bridge
+    /// decides the same way (`arrives_quietly`).
+    func routineNotifies(_ profile: String, _ routine: String, keepsRunning: Bool) -> Bool {
+        let key = "\(profile)/\(routine)"
+        if (defaults.stringArray(forKey: "mutedRoutines") ?? []).contains(key) { return false }
+        return !keepsRunning || routine == MorningBriefView.name || (defaults.stringArray(forKey: "loudRoutines") ?? []).contains(key)
     }
 
-    func setRoutineMuted(_ muted: Bool, profile: String, routine: String) {
-        var list = Set(defaults.stringArray(forKey: "mutedRoutines") ?? [])
-        if muted { list.insert("\(profile)/\(routine)") } else { list.remove("\(profile)/\(routine)") }
-        defaults.set(Array(list), forKey: "mutedRoutines")
+    func setRoutineNotifies(_ on: Bool, profile: String, routine: String) {
+        let key = "\(profile)/\(routine)"
+        var muted = Set(defaults.stringArray(forKey: "mutedRoutines") ?? [])
+        var loud = Set(defaults.stringArray(forKey: "loudRoutines") ?? [])
+        if on { muted.remove(key); loud.insert(key) } else { muted.insert(key); loud.remove(key) }
+        defaults.set(muted.sorted(), forKey: "mutedRoutines")
+        defaults.set(loud.sorted(), forKey: "loudRoutines")
         Task { await syncDevice() }
     }
 
@@ -1274,6 +1281,7 @@ final class AppStore {
                                       mutedRoutines: defaults.stringArray(forKey: "mutedRoutines") ?? [],
                                       mutedUntil: mutedUntil, callToken: callToken, botsCanCall: botsCanCall,
                                       ringingRoutines: defaults.stringArray(forKey: "ringingRoutines") ?? [],
+                                      loudRoutines: defaults.stringArray(forKey: "loudRoutines") ?? [],
                                       liveToken: LiveActivities.startToken)
     }
 
