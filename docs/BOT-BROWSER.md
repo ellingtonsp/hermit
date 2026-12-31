@@ -30,6 +30,11 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
   types a key at a time, so a code split over six boxes that move along as you type fills them all. With
   nowhere that fits, it types nothing and says so. `scripts/browser-fill-check.py` checks all of this
   against a fake sign-in site in the sandbox.
+- **A mouse and a keyboard** go straight to the page, and on a phone the keyboard button types straight into it, as on the
+  computer's screen (`docs/MAC-SCREEN.md`, which also covers copy and paste and turning a phone on its side). Letters are
+  sent as key presses, so a page's own shortcuts hear them. The browser is Chrome on Linux, so Mac habits are translated
+  (`LiveKey.onLinux`): Command becomes Control, and Command or Option with an arrow goes to the line's end or over a word.
+  Chrome's own shortcuts, such as a new tab, never reach it.
 - **Two ways to touch the page.** Touch: a tap clicks where you tap, a swipe scrolls. Trackpad: a finger
   moves a cursor (the page sees it hover), a tap clicks under it, two fingers scroll. In both, touch, hold
   and move drags, for sliders. The choice is kept.

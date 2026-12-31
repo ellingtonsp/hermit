@@ -12,6 +12,29 @@ struct MacScreenTests {
         #expect(MacScreen.shown(picture: .zero, in: view, zoom: 1) == .zero)
     }
 
+    @Test func onItsSideThePhoneShowsTheWholeScreenInTheMiddle() {
+        let wide = CGSize(width: 800, height: 360)
+        let shown = MacScreen.shown(picture: picture, in: wide, zoom: 1)
+        #expect(shown == CGSize(width: 640, height: 360))
+        #expect(MacScreen.origin(cursor: CGPoint(x: 1, y: 1), shown: shown, in: wide) == CGPoint(x: 80, y: 0))
+    }
+
+    @Test func aMouseReachesEveryEdgeOfAZoomedScreen() {
+        let shown = MacScreen.shown(picture: picture, in: view, zoom: 4)
+        for corner in [CGPoint(x: 0, y: 0), CGPoint(x: 400, y: 600), CGPoint(x: 200, y: 300)] {
+            let origin = MacScreen.origin(under: corner, shown: shown, in: view)
+            #expect(MacScreen.nearest(to: corner, origin: origin, shown: shown) == CGPoint(x: corner.x / 400, y: corner.y / 600))
+        }
+        // Off the picture is its nearest edge, so a drag that leaves it goes on.
+        #expect(MacScreen.nearest(to: CGPoint(x: -50, y: 9999), origin: .zero, shown: shown) == CGPoint(x: 0, y: 1))
+    }
+
+    @Test func theZoomButtonGoesOnFromAPinch() {
+        #expect(MacScreen.next(after: 1) == 2)
+        #expect(MacScreen.next(after: 2.4) == 3)
+        #expect(MacScreen.next(after: 4.7) == 1)
+    }
+
     @Test func atNoZoomThePictureStaysPut() {
         let shown = MacScreen.shown(picture: picture, in: view, zoom: 1)
         #expect(MacScreen.origin(cursor: CGPoint(x: 0.9, y: 0.9), shown: shown, in: view) == .zero)

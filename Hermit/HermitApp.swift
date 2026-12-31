@@ -67,7 +67,7 @@ struct HermitApp: App {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { store.wantsSettings = true }
                     .keyboardShortcut(",", modifiers: .command)
-                    .disabled(!store.isPaired)
+                    .disabled(!store.isPaired || LiveFocus.shared.taken)
             }
             #if targetEnvironment(macCatalyst)
             CommandGroup(after: .appInfo) {

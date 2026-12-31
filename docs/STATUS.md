@@ -32,6 +32,18 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
+## Direct mouse, keyboard and landscape in the live views (2026-12-30, unreleased, bridge 0.75.53)
+
+- The computer's screen, the bot browser and the Android phone take a mouse and keyboard directly, a phone's keyboard types
+  straight in, copy and paste go across, and an iPhone can be turned on its side.
+- **Mac app, debug build, against a stand-in bridge, with made-up events inside the app:** hover, click, double-click, drag,
+  Control-click, scrolling, typing, arrows, Escape, Tab, function keys, Command shortcuts, copy, cut and paste, in all three views.
+- **iPhone simulator, same stand-in:** typing from both keyboards, the held Command key, taps, a moved pointer, copy, and
+  landscape with and without the keyboard, back upright on closing.
+- **The bridge's page input on a real Chrome (headless, a page made for it):** all of it, and a held button let go in silence.
+- **Not tested:** the Mac's real pointer, keys and clipboard through the bridge (checked only with the system calls faked), a
+  real mouse's right button, a real phone, an iPad with a mouse, and the real Android phone.
+
 ## Android phone (2026-12-30, beta, unreleased, bridge 0.75.52)
 
 - A phone on the Mac that chosen bots can use through `hermit_phone`, with setup in Settings, a live view and a small

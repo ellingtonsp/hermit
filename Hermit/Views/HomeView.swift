@@ -241,6 +241,8 @@ struct HomeView: View {
             await checkAchievements()
             #if DEBUG
             let env = ProcessInfo.processInfo.environment
+            // The chat opened at launch closes whatever is over it, so a screen asked for by name waits its turn.
+            if env["HERMES_SCREEN"] != nil { try? await Task.sleep(for: .seconds(1.5)) }
             if let name = env["HERMES_OPEN"], let bot = store.bots.first(where: { $0.name == name }) { show(bot) }
             #if DEBUG && !targetEnvironment(macCatalyst)
             LiveActivities.debugShow()

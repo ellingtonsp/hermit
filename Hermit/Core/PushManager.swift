@@ -2,7 +2,7 @@ import UIKit
 import UserNotifications
 
 /// Registers for push and routes a tapped notification to its bot.
-final class PushManager: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+final class PushManager: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         #if canImport(MetricKit)
@@ -24,6 +24,21 @@ final class PushManager: NSObject, UIApplicationDelegate, UNUserNotificationCent
         Task { @MainActor in await AppStore.shared.startDeviceSources() }
         return true
     }
+
+    /// Upright on an iPhone, but for a live view, which can be turned on its side.
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        LiveRotation.allowed
+    }
+
+    #if targetEnvironment(macCatalyst)
+    /// While a live view has the keyboard, the menus whose shortcuts belong to the screen it shows step out of the
+    /// way: Command-W closes a window over there, not Hermit's. Quit, Hide and Minimize stay.
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main, LiveFocus.shared.taken else { return }
+        [UIMenu.Identifier.file, .format, .find, .sidebar].forEach { builder.remove(menu: $0) }
+    }
+    #endif
 
     /// The prompt shows once. After that this only refreshes the device token.
     @MainActor

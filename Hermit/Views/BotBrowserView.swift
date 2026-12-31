@@ -8,6 +8,7 @@ import UIKit
 struct BotBrowserView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var height
     @AppStorage("botBrowser.trackpad") private var trackpad = false
     /// The tab you last watched, opened again from Home rather than whatever tab a bot opened last.
     @AppStorage("botBrowser.lastTab") private var lastWatched = ""
@@ -17,15 +18,15 @@ struct BotBrowserView: View {
     @State private var tab: String?
     @State private var image: UIImage?
     @State private var pageSize: CGSize = .zero
-    @State private var text = ""
+    @State private var control = LiveControl(.page)
     @State private var address = ""
     @State private var errorText: String?
     @State private var area: CGSize = .zero
     /// The trackpad's cursor, as fractions of the page.
     @State private var cursor = CGPoint(x: 0.5, y: 0.4)
-    @State private var stroke: [CGPoint] = []
-    @State private var scrollDebt: CGFloat = 0
-    @State private var lastMove = Date.distantPast
+    /// A mouse is over the page, so no cursor is drawn.
+    @State private var mouse = false
+    @State private var scrollDebt: CGSize = .zero
     @State private var lastTap: (time: Date, at: CGPoint) = (.distantPast, .zero)
     @State private var signingIn = false
     @State private var notice: String?
@@ -47,29 +48,43 @@ struct BotBrowserView: View {
         return ["passkey", "fingerprint, face", "screen lock", "security key"].contains { title.contains($0) }
     }
 
+    private var sideways: Bool { height == .compact }
+
+    private var close: some View {
+        GlassCircleButton(systemName: "xmark", label: "Close the bot browser") { dismiss() }
+    }
+
+    @ViewBuilder private var shrink: some View {
+        if let tab {
+            // The page goes on small in a corner, over the chats, while you do something else.
+            GlassCircleButton(systemName: "pip.enter", label: "Shrink to a small picture") {
+                Haptics.tap()
+                BrowserPiP.shared.show(tab: tab)
+                dismiss()
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                GlassCircleButton(systemName: "xmark", label: "Close the bot browser") { dismiss() }
-                Text(current?.title.isEmpty == false ? current!.title : "Bot browser")
-                    .font(.system(size: scaled(16), weight: .semibold)).lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let tab {
-                    // The page goes on small in a corner, over the chats, while you do something else.
-                    GlassCircleButton(systemName: "pip.enter", label: "Shrink to a small picture") {
-                        Haptics.tap()
-                        BrowserPiP.shared.show(tab: tab)
-                        dismiss()
+            if !sideways {
+                HStack(spacing: 12) {
+                    close
+                    Text(current?.title.isEmpty == false ? current!.title : "Bot browser")
+                        .font(.system(size: scaled(16), weight: .semibold)).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    shrink
+                    if !Device.isMac {
+                        Picker("Navigation", selection: $trackpad) {
+                            Image(systemName: "hand.tap").tag(false).accessibilityLabel("Touch")
+                            Image(systemName: "rectangle.and.hand.point.up.left").tag(true).accessibilityLabel("Trackpad")
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 104)
                     }
                 }
-                Picker("Navigation", selection: $trackpad) {
-                    Image(systemName: "hand.tap").tag(false).accessibilityLabel("Touch")
-                    Image(systemName: "rectangle.and.hand.point.up.left").tag(true).accessibilityLabel("Trackpad")
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 104)
+                .padding(.horizontal, 16).padding(.vertical, 10)
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
 
             if wantsPasskey {
                 HStack(spacing: 10) {
@@ -84,149 +99,80 @@ struct BotBrowserView: View {
                 .background(Theme.surfaceRaised)
             }
 
-            GeometryReader { geometry in
-                ZStack(alignment: .top) {
-                    Color.black
-                    if let image {
-                        let shown = CGSize(width: geometry.size.width,
-                                           height: geometry.size.width * image.size.height / max(image.size.width, 1))
-                        ZStack(alignment: .topLeading) {
-                            Image(uiImage: image).resizable().interpolation(.medium)
-                            TouchSurface { handle($0, in: shown) }
-                            if trackpad {
-                                Circle().fill(.white).frame(width: 14, height: 14)
-                                    .overlay(Circle().stroke(.black, lineWidth: 2))
-                                    .shadow(radius: 2)
-                                    .offset(x: cursor.x * shown.width - 7, y: cursor.y * shown.height - 7)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .frame(width: shown.width, height: shown.height)
-                    } else if let errorText {
-                        // On the page's black, in both modes: Theme.secondary was dark grey on black in light mode.
-                        VStack(spacing: 14) {
-                            Text(errorText).font(.system(size: scaled(15))).foregroundStyle(.white.opacity(0.8))
-                                .multilineTextAlignment(.center)
-                            Button("Try again") {
-                                self.errorText = nil
-                                Task { await loadTabs() }
-                            }
-                            .font(.system(size: scaled(15), weight: .semibold))
-                            .foregroundStyle(.white)
-                        }
-                        .padding(24)
-                        .frame(maxHeight: .infinity)
-                    } else {
-                        ProgressView().tint(.white).frame(maxHeight: .infinity)
-                    }
-                }
-                .clipped()
-                .onAppear { area = geometry.size }
-                .onChange(of: geometry.size) { _, size in area = size }
-            }
-            .onChange(of: area) { _, size in fit(size) }
-
-            HStack(spacing: 8) {
-                TextField("Type into the page", text: $text)
-                    .font(.system(size: scaled(16)))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .submitLabel(.send)
-                    .onSubmit { typeText() }
-                // The system's own paste button: tapping it is the permission, so iOS hands over the clipboard
-                // with no prompt. Reading UIPasteboard from a plain button could come back empty, silently.
-                PasteButton(payloadType: String.self) { strings in
-                    Task { @MainActor in paste(strings.joined(separator: "\n")) }
-                }
-                .labelStyle(.iconOnly)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                .tint(Theme.fill)
-                Button { copy() } label: { Image(systemName: "doc.on.doc") }
-                    .accessibilityLabel("Copy what's selected on the page")
-                Button { signingIn = true } label: { Image(systemName: "key.fill") }
-                    .accessibilityLabel("Sign in with your passwords")
-                    .disabled(current == nil)
-                Button { key("Backspace") } label: { Image(systemName: "delete.left") }
-                    .accessibilityLabel("Delete")
-                Button { if text.isEmpty { key("Enter") } else { typeText(thenEnter: true) } } label: { Image(systemName: "return") }
-                    .accessibilityLabel("Return")
-            }
-            .font(.system(size: scaled(18)))
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(Theme.surfaceRaised)
-
-            // The browser's own controls: back, forward, reload, the address, a new tab, and the tabs.
-            HStack(spacing: 14) {
-                Button { navigate("back") } label: { Image(systemName: "chevron.backward") }
-                    .accessibilityLabel("Back")
-                Button { navigate("forward") } label: { Image(systemName: "chevron.forward") }
-                    .accessibilityLabel("Forward")
-                Button { navigate("reload") } label: { Image(systemName: "arrow.clockwise") }
-                    .accessibilityLabel("Reload")
-                TextField(newTab ? "New tab: an address" : (current?.url ?? "Address"), text: $address)
-                    .font(.system(size: scaled(14)))
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .focused($editingAddress)
-                    .onSubmit { go() }
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(Theme.fill, in: Capsule())
-                Button { newTab = true; address = ""; editingAddress = true } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("New tab")
-                // The actions come first and the menu keeps them nearest the button, so a long list of tabs
-                // doesn't push them out of reach.
-                Menu {
-                    Section {
-                        Button("Close this tab", systemImage: "xmark", role: .destructive) { closeTab() }
-                            .disabled(tab == nil)
-                        Button("Close Chrome's prompt", systemImage: "xmark.rectangle") { closePrompt() }
-                    }
-                    Section("Tabs") {
-                        ForEach(tabs) { item in
-                            // The title, and the site underneath: two "Example Domain" rows read the same.
-                            Button { tab = item.id } label: {
-                                if item.id == tab {
-                                    Label(item.title.isEmpty ? item.url : item.title, systemImage: "checkmark")
-                                } else {
-                                    Text(item.title.isEmpty ? item.url : item.title)
+            HStack(spacing: 0) {
+                GeometryReader { geometry in
+                    ZStack(alignment: .top) {
+                        Color.black
+                        if let image {
+                            let shown = CGSize(width: geometry.size.width,
+                                               height: geometry.size.width * image.size.height / max(image.size.width, 1))
+                            ZStack(alignment: .topLeading) {
+                                Image(uiImage: image).resizable().interpolation(.medium)
+                                LiveSurface(control: control) { handle($0, in: shown) }
+                                if trackpad, !mouse, !Device.isMac {
+                                    Circle().fill(.white).frame(width: 14, height: 14)
+                                        .overlay(Circle().stroke(.black, lineWidth: 2))
+                                        .shadow(radius: 2)
+                                        .offset(x: cursor.x * shown.width - 7, y: cursor.y * shown.height - 7)
+                                        .allowsHitTesting(false)
                                 }
-                                // And the bot that's on it, so it's plain which tab a bot is working in.
-                                Text([URL(string: item.url)?.host() ?? item.url, botLine(item)].compactMap { $0 }.joined(separator: " · "))
                             }
+                            .frame(width: shown.width, height: shown.height)
+                        } else if let errorText {
+                            // On the page's black, in both modes: Theme.secondary was dark grey on black in light mode.
+                            VStack(spacing: 14) {
+                                Text(errorText).font(.system(size: scaled(15))).foregroundStyle(.white.opacity(0.8))
+                                    .multilineTextAlignment(.center)
+                                Button("Try again") {
+                                    self.errorText = nil
+                                    Task { await loadTabs() }
+                                }
+                                .font(.system(size: scaled(15), weight: .semibold))
+                                .foregroundStyle(.white)
+                            }
+                            .padding(24)
+                            .frame(maxHeight: .infinity)
+                        } else {
+                            ProgressView().tint(.white).frame(maxHeight: .infinity)
                         }
                     }
-                } label: {
-                    Text("\(min(tabs.count, 99))")
-                        .font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
-                        .frame(minWidth: 22, minHeight: 22)
-                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.primary, lineWidth: 1.6))
+                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+                    .clipped()
+                    .onAppear { area = geometry.size }
+                    .onChange(of: geometry.size) { _, size in area = size }
                 }
-                .menuOrder(.priority)
-                .accessibilityLabel("Tabs")
+                .onChange(of: area) { _, size in fit(size) }
+                if sideways {
+                    VStack(spacing: 8) {
+                        close
+                        GlassCircleButton(systemName: control.typing ? "keyboard.chevron.compact.down" : "keyboard",
+                                          label: control.typing ? "Hide the keyboard" : "Keyboard") { control.typing.toggle() }
+                        if !control.typing {
+                            GlassCircleButton(systemName: "chevron.backward", label: "Back") { navigate("back") }
+                            GlassCircleButton(systemName: trackpad ? "rectangle.and.hand.point.up.left" : "hand.tap",
+                                              label: trackpad ? "Click where you tap" : "Use as a trackpad") { trackpad.toggle() }
+                            shrink
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8).padding(.top, 10)
+                }
             }
-            .font(.system(size: scaled(17), weight: .medium))
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            // The bar shows where the tab is. Editing starts empty, with that address faintly behind, so what's
-            // typed replaces it; leaving puts it back.
-            .onChange(of: current?.url) { _, url in if !editingAddress { address = url ?? "" } }
-            .onChange(of: editingAddress) { _, editing in
-                if editing { address = "" } else { newTab = false; address = current?.url ?? "" }
+
+            if !sideways || control.typing {
+                LiveKeyBar(control: control) {
+                    Button { signingIn = true } label: { LiveKeyCap { Image(systemName: "key.fill") } }
+                        .accessibilityLabel("Sign in with your passwords")
+                        .disabled(current == nil)
+                }
             }
+
+            if !sideways { addressBar }
         }
         .foregroundStyle(Theme.primary)
         .background(Theme.surface)
         .toolbar(.hidden, for: .navigationBar)
-        .overlay(alignment: .top) {
-            if let notice {
-                // Solid, so it reads over a white page as well as a dark one.
-                Text(notice).font(.system(size: scaled(14), weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16).padding(.vertical, 9)
-                    .background(.black.opacity(0.82), in: Capsule())
-                    .padding(.top, wantsPasskey ? 140 : 70)
-                    .transition(.opacity)
-            }
-        }
+        .liveNotice(notice, top: sideways ? 14 : wantsPasskey ? 140 : 70)
         .sheet(isPresented: $signingIn) {
             if let current {
                 BrowserSignInSheet(tab: current) { said in signingIn = false; show(said) }
@@ -242,11 +188,76 @@ struct BotBrowserView: View {
             // The tab left behind goes back to its own size, for the bot that's using it.
             if let old, old != new { send(old, ["kind": "unfit"]) }
             if let new { lastWatched = new }
+            control.tab = new
         }
-        .onDisappear { if let tab { send(tab, ["kind": "unfit"]) } }
+        .onDisappear {
+            control.up(at: cursor)
+            if let tab { send(tab, ["kind": "unfit"]) }
+        }
         // One picture of the browser at a time: the small one steps aside for this.
         .onAppear { BrowserPiP.shared.fullViewOpened() }
         .onDisappear { BrowserPiP.shared.fullViewClosed() }
+        .rotates()
+    }
+
+    /// The browser's own controls: back, forward, reload, the address, a new tab, and the tabs.
+    private var addressBar: some View {
+        HStack(spacing: 14) {
+            Button { navigate("back") } label: { Image(systemName: "chevron.backward") }
+                .accessibilityLabel("Back")
+            Button { navigate("forward") } label: { Image(systemName: "chevron.forward") }
+                .accessibilityLabel("Forward")
+            Button { navigate("reload") } label: { Image(systemName: "arrow.clockwise") }
+                .accessibilityLabel("Reload")
+            TextField(newTab ? "New tab: an address" : (current?.url ?? "Address"), text: $address)
+                .font(.system(size: scaled(14)))
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.go)
+                .focused($editingAddress)
+                .onSubmit { go() }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Theme.fill, in: Capsule())
+            Button { newTab = true; address = ""; editingAddress = true } label: { Image(systemName: "plus") }
+                .accessibilityLabel("New tab")
+            // The actions come first and the menu keeps them nearest the button, so a long list of tabs
+            // doesn't push them out of reach.
+            Menu {
+                Section {
+                    Button("Close this tab", systemImage: "xmark", role: .destructive) { closeTab() }
+                        .disabled(tab == nil)
+                    Button("Close Chrome's prompt", systemImage: "xmark.rectangle") { closePrompt() }
+                }
+                Section("Tabs") {
+                    ForEach(tabs) { item in
+                        // The title, and the site underneath: two "Example Domain" rows read the same.
+                        Button { tab = item.id } label: {
+                            if item.id == tab {
+                                Label(item.title.isEmpty ? item.url : item.title, systemImage: "checkmark")
+                            } else {
+                                Text(item.title.isEmpty ? item.url : item.title)
+                            }
+                            // And the bot that's on it, so it's plain which tab a bot is working in.
+                            Text([URL(string: item.url)?.host() ?? item.url, botLine(item)].compactMap { $0 }.joined(separator: " · "))
+                        }
+                    }
+                }
+            } label: {
+                Text("\(min(tabs.count, 99))")
+                    .font(.system(size: scaled(12), weight: .bold)).monospacedDigit()
+                    .frame(minWidth: 22, minHeight: 22)
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.primary, lineWidth: 1.6))
+            }
+            .menuOrder(.priority)
+            .accessibilityLabel("Tabs")
+        }
+        .font(.system(size: scaled(17), weight: .medium))
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        // The bar shows where the tab is. Editing starts empty, with that address faintly behind, so what's
+        // typed replaces it; leaving puts it back.
+        .onChange(of: current?.url) { _, url in if !editingAddress { address = url ?? "" } }
+        .onChange(of: editingAddress) { _, editing in
+            if editing { address = "" } else { newTab = false; address = current?.url ?? "" }
+        }
     }
 
     private var current: BrowserTab? { tabs.first { $0.id == tab } }
@@ -262,12 +273,28 @@ struct BotBrowserView: View {
     /// A finger on the trackpad moves the cursor this much faster than it moves itself.
     private static let speed: CGFloat = 1.6
 
-    private func handle(_ touch: TouchSurface.Touch, in size: CGSize) {
-        guard let tab, size.width > 0, size.height > 0 else { return }
-        let fraction = { (point: CGPoint) in CGPoint(x: point.x / size.width, y: point.y / size.height) }
-        // Moving the page puts the keyboard away, as scrolling does in Safari; a tap keeps it for typing.
-        if case .pan = touch {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    private func handle(_ touch: LiveSurface.Touch, in size: CGSize) {
+        guard tab != nil, size.width > 0, size.height > 0 else { return }
+        let fraction = { (point: CGPoint) in MacScreen.nearest(to: point, origin: .zero, shown: size) }
+        switch touch {
+        case .hover(let point):
+            mouse = true
+            cursor = fraction(point)
+            return control.move(to: cursor)
+        case .mouse(let point, let phase, let secondary, let clicks, let modifiers):
+            mouse = true
+            cursor = fraction(point)
+            switch phase {
+            case .began: control.down(at: cursor, secondary: secondary, clicks: clicks, modifiers: modifiers)
+            case .changed: control.move(to: cursor)
+            case .ended: control.up(at: cursor, clicks: clicks)
+            }
+            return
+        case .wheel(let point, let delta, let ended, let modifiers):
+            mouse = true
+            cursor = fraction(point)
+            return scroll(by: delta, at: cursor, in: size, ended: ended, modifiers: modifiers)
+        default: mouse = false
         }
         switch touch {
         case .tap(let point):
@@ -276,17 +303,13 @@ struct BotBrowserView: View {
             let double = Date.now.timeIntervalSince(lastTap.time) < 0.35
                 && abs(at.x - lastTap.at.x) * size.width < 24 && abs(at.y - lastTap.at.y) * size.height < 24
             lastTap = double ? (.distantPast, .zero) : (.now, at)
-            send(tab, ["kind": "tap", "x": Double(at.x), "y": Double(at.y), "clicks": double ? 2 : 1])
+            control.click(at: at, clicks: double ? 2 : 1)
         case .secondaryTap(let point):
-            let at = trackpad ? cursor : fraction(point)
-            send(tab, ["kind": "rightclick", "x": Double(at.x), "y": Double(at.y)])
+            control.click(at: trackpad ? cursor : fraction(point), secondary: true)
         case .pan(let point, let delta, let fingers, let ended):
             if trackpad && fingers == 1 {
                 moveCursor(by: delta, in: size)
-                if ended || Date.now.timeIntervalSince(lastMove) > 0.06 {
-                    lastMove = .now
-                    send(tab, ["kind": "move", "x": Double(cursor.x), "y": Double(cursor.y)])
-                }
+                control.move(to: cursor)
             } else {
                 scroll(by: delta, at: trackpad ? cursor : fraction(point), in: size, ended: ended)
             }
@@ -294,17 +317,13 @@ struct BotBrowserView: View {
             if trackpad { moveCursor(by: delta, in: size) }
             let at = trackpad ? cursor : fraction(point)
             switch phase {
-            case .began: stroke = [at]
-            case .changed: stroke.append(at)
-            case .ended:
-                stroke.append(at)
-                if stroke.count > 1 {
-                    send(tab, ["kind": "drag", "points": stroke.map { [Double($0.x), Double($0.y)] }])
-                } else {
-                    send(tab, ["kind": "tap", "x": Double(at.x), "y": Double(at.y)])
-                }
-                stroke = []
+            case .began:
+                Haptics.tap()
+                control.down(at: at)
+            case .changed: control.move(to: at)
+            case .ended: control.up(at: at)
             }
+        default: break
         }
     }
 
@@ -313,14 +332,14 @@ struct BotBrowserView: View {
                          y: min(1, max(0, cursor.y + delta.height * Self.speed / size.height)))
     }
 
-    /// Scrolls as the fingers move, in page pixels, a step at a time so requests don't pile up.
-    private func scroll(by delta: CGSize, at point: CGPoint, in size: CGSize, ended: Bool) {
-        guard let tab else { return }
+    /// Scrolls as the fingers or the wheel move, in page pixels.
+    private func scroll(by delta: CGSize, at point: CGPoint, in size: CGSize, ended: Bool, modifiers: [String] = []) {
         let scale = pageSize.width > 0 ? pageSize.width / size.width : 1
-        scrollDebt -= delta.height * scale
-        guard abs(scrollDebt) > 20 || (ended && scrollDebt != 0) else { return }
-        send(tab, ["kind": "scroll", "x": Double(point.x), "y": Double(point.y), "dx": 0, "dy": Double(scrollDebt)])
-        scrollDebt = 0
+        scrollDebt.width += delta.width * scale
+        scrollDebt.height += delta.height * scale
+        guard abs(scrollDebt.width) > 4 || abs(scrollDebt.height) > 4 || ended else { return }
+        control.scroll(at: point, by: scrollDebt, modifiers: modifiers)
+        scrollDebt = .zero
     }
 
     // MARK: The page
@@ -334,7 +353,14 @@ struct BotBrowserView: View {
     private func loadTabs() async {
         guard let api else { return errorText = "Pair Hermes first." }
         do {
-            tabs = try await api.browserTabs()
+            let state = try await api.browserState()
+            tabs = state.tabs
+            control.api = api
+            control.level = state.input ?? 0
+            control.say = { said in
+                // With the trackpad, a tap clicks where the pointer is, not under the finger.
+                show(trackpad && !mouse && said.hasPrefix("Tap a field") ? "Move the pointer onto a field and tap first" : said)
+            }
             if tab == nil, let preferredTab, tabs.contains(where: { $0.id == preferredTab }) { tab = preferredTab }
             // A card named a tab that has closed: say so rather than opening some other page as if it were it.
             if tab == nil, let preferredTab, !tabs.contains(where: { $0.id == preferredTab }) {
@@ -405,39 +431,6 @@ struct BotBrowserView: View {
         }
     }
 
-    private func typeText(thenEnter: Bool = false) {
-        guard let tab, !text.isEmpty else { return }
-        let typed = text
-        text = ""
-        Task {
-            do {
-                // As a paste is: typing with nothing on the page focused went nowhere, without a word.
-                guard let api else { return }
-                _ = try await api.browserPaste(tab: tab, text: typed)
-                if thenEnter { try await api.browserInput(tab: tab, ["kind": "key", "key": "Enter"]) }
-            } catch {
-                text = typed
-                let message = AppStore.friendly(error)
-                show(trackpad && message.hasPrefix("Tap a field") ? "Move the pointer onto a field and tap first" : message)
-            }
-        }
-    }
-
-    private func paste(_ clip: String) {
-        guard let tab, !clip.isEmpty else { return show("Nothing to paste") }
-        Task {
-            do {
-                guard let api else { return }
-                let into = try await api.browserPaste(tab: tab, text: String(clip.prefix(2000)))
-                show("Pasted into \(into)")
-            } catch {
-                let message = AppStore.friendly(error)
-                // With the trackpad, a tap clicks where the pointer is, not under the finger.
-                show(trackpad && message.hasPrefix("Tap a field") ? "Move the pointer onto a field and tap first" : message)
-            }
-        }
-    }
-
     /// Escape in the browser's own window, for a prompt Chrome draws outside the page (a passkey's).
     private func closePrompt() {
         guard let tab else { return }
@@ -451,27 +444,12 @@ struct BotBrowserView: View {
         }
     }
 
-    private func copy() {
-        guard let tab, let api else { return }
-        Task {
-            let text = (try? await api.browserCopy(tab: tab)) ?? ""
-            if text.isEmpty { return show("Select something on the page first") }
-            UIPasteboard.general.string = text
-            show("Copied")
-        }
-    }
-
     private func show(_ text: String) {
         withAnimation { notice = text }
         Task {
             try? await Task.sleep(for: .seconds(1.6))
             withAnimation { if notice == text { notice = nil } }
         }
-    }
-
-    private func key(_ name: String) {
-        guard let tab else { return }
-        send(tab, ["kind": "key", "key": name])
     }
 
     /// Back, forward or reload on the tab shown.
@@ -540,85 +518,6 @@ struct BotBrowserView: View {
 
     private func send(_ tab: String, _ fields: [String: any Sendable]) {
         Task { try? await api?.browserInput(tab: tab, fields) }
-    }
-}
-
-/// The page's touches, through UIKit so one finger, two fingers and a held finger can be told apart.
-struct TouchSurface: UIViewRepresentable {
-    enum Phase { case began, changed, ended }
-
-    enum Touch {
-        case tap(CGPoint)
-        /// Two fingers tapped together: a right-click.
-        case secondaryTap(CGPoint)
-        /// Movement since the last report, with how many fingers are down.
-        case pan(CGPoint, CGSize, fingers: Int, ended: Bool)
-        /// A finger held still, then moved: a drag.
-        case hold(CGPoint, CGSize, Phase)
-    }
-
-    let report: (Touch) -> Void
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.backgroundColor = .clear
-        let coordinator = context.coordinator
-        let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped))
-        let secondary = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.secondaryTapped))
-        secondary.numberOfTouchesRequired = 2
-        let one = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.panned))
-        one.maximumNumberOfTouches = 1
-        let two = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.panned))
-        two.minimumNumberOfTouches = 2
-        let hold = UILongPressGestureRecognizer(target: coordinator, action: #selector(Coordinator.held))
-        hold.minimumPressDuration = 0.35
-        // A quick swipe fails the hold at once and pans; a finger kept still first becomes a drag.
-        one.require(toFail: hold)
-        tap.require(toFail: hold)
-        [tap, secondary, one, two, hold].forEach(view.addGestureRecognizer)
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) {
-        context.coordinator.report = report
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(report: report) }
-
-    final class Coordinator: NSObject {
-        var report: (Touch) -> Void
-        private var lastHold: CGPoint = .zero
-
-        init(report: @escaping (Touch) -> Void) { self.report = report }
-
-        @objc func tapped(_ recognizer: UITapGestureRecognizer) {
-            report(.tap(recognizer.location(in: recognizer.view)))
-        }
-
-        @objc func secondaryTapped(_ recognizer: UITapGestureRecognizer) {
-            report(.secondaryTap(recognizer.location(in: recognizer.view)))
-        }
-
-        @objc func panned(_ recognizer: UIPanGestureRecognizer) {
-            let moved = recognizer.translation(in: recognizer.view)
-            recognizer.setTranslation(.zero, in: recognizer.view)
-            let ended = recognizer.state == .ended || recognizer.state == .cancelled
-            report(.pan(recognizer.location(in: recognizer.view), CGSize(width: moved.x, height: moved.y),
-                        fingers: recognizer.numberOfTouches == 0 ? (recognizer.minimumNumberOfTouches > 1 ? 2 : 1)
-                            : recognizer.numberOfTouches, ended: ended))
-        }
-
-        @objc func held(_ recognizer: UILongPressGestureRecognizer) {
-            let point = recognizer.location(in: recognizer.view)
-            let delta = CGSize(width: point.x - lastHold.x, height: point.y - lastHold.y)
-            lastHold = point
-            switch recognizer.state {
-            case .began: report(.hold(point, .zero, .began))
-            case .changed: report(.hold(point, delta, .changed))
-            case .ended, .cancelled: report(.hold(point, delta, .ended))
-            default: break
-            }
-        }
     }
 }
 
