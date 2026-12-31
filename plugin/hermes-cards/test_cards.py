@@ -172,6 +172,57 @@ class BlockAndKindTests(unittest.TestCase):
         self.assertEqual([i["bot"] for i in shown["blocks"][0]["items"]], ["chief-of-staff", "sales-lead"])
         self.assertEqual(shown["blocks"][1]["bot"], "sales-lead")
 
+    def test_a_card_keeps_its_icon_color_and_cover(self):
+        card = cards.build_card({"app": "Trips", "title": "Lisbon", "icon": {"symbol": "airplane", "extra": 1}, "tint": "Teal",
+                                 "cover": {"style": "waves", "emoji": "\u2708\ufe0f"}})
+        self.assertEqual(card["icon"], {"symbol": "airplane"})
+        self.assertEqual(card["tint"], "teal")
+        self.assertEqual(card["cover"], {"style": "waves", "emoji": "\u2708\ufe0f"})
+        short = cards.build_card({"app": "X", "title": "T", "icon": "\U0001f680", "cover": "https://example.com/a.jpg", "tint": "mauve"})
+        self.assertEqual((short["icon"], short["cover"]), ({"emoji": "\U0001f680"}, {"url": "https://example.com/a.jpg"}))
+        self.assertNotIn("tint", short)
+        self.assertEqual(cards.build_icon({"site": "https://Stripe.com/pay"}), {"site": "stripe.com"})
+        for bad in ({"icon": {"site": "10.0.0.1"}}, {"icon": {"site": "x" * 45 + ".com"}}, {"icon": {"emoji": "hello"}},
+                    {"cover": {"style": "lasers"}}, {"cover": {"url": "http://example.com/a.jpg"}}):
+            self.assertIn("needs", json.loads(cards.handle({"app": "X", "title": "T", **bad}))["error"], bad)
+
+    def test_drawn_blocks_travel_as_the_plain_block_an_older_app_can_show(self):
+        blocks = {b["look"]: b for b in cards.build_card({"app": "X", "title": "T", "blocks": [
+            {"type": "chart", "label": "Sales", "labels": ["Jan", "Feb"], "values": [3, "4"], "unit": "$", "target": 5},
+            {"type": "bars", "items": [{"label": "Acme", "value": 12, "detail": "$12k"}, {"label": "Globex", "value": 3}]},
+            {"type": "donut", "center": "$8k", "items": [{"label": "Rent", "value": 6}, {"label": "Food", "value": 2}]},
+            {"type": "rings", "items": [{"label": "Steps", "value": 1.4, "detail": "14,000"}]},
+            {"type": "timeline", "items": [{"time": "9:00", "title": "Standup", "done": True}, {"title": "Lunch", "now": True}]},
+            {"type": "heatmap", "label": "Runs", "values": [0, 1, 0, 2, 0, 0, 3]},
+            {"type": "callout", "label": "Heads up", "text": "The gate changed."}]})["blocks"]}
+        self.assertEqual({look: b["type"] for look, b in blocks.items()}, {
+            "chart": "sparkline", "bars": "list", "donut": "list", "rings": "list", "timeline": "list",
+            "heatmap": "sparkline", "callout": "text"})
+        self.assertEqual(blocks["chart"]["values"], [3.0, 4.0])
+        self.assertEqual(blocks["chart"]["series"], [{"values": [3.0, 4.0]}])
+        self.assertEqual([i["trailing"] for i in blocks["bars"]["items"]], ["$12k", "3"])
+        self.assertEqual([i["trailing"] for i in blocks["donut"]["items"]], ["75%", "25%"])
+        self.assertEqual(blocks["donut"]["text"], "$8k")
+        self.assertEqual(blocks["rings"]["items"][0]["amount"], 1.0)
+        self.assertEqual(blocks["timeline"]["items"][0]["trailing"], "9:00")
+        self.assertTrue(blocks["timeline"]["items"][1]["now"])
+        # A bot that copies a card back out of the chat gets the same card.
+        for block in blocks.values():
+            self.assertEqual(cards.build_block(block), block)
+
+    def test_drawn_blocks_that_would_mislead_are_refused(self):
+        for bad, words in (({"type": "chart", "values": [1]}, "at least two"),
+                           ({"type": "chart", "values": [1, 2], "labels": ["a"]}, "one for each"),
+                           ({"type": "chart", "series": [{"values": [1, 2]}, {"values": [1, 2, 3]}]}, "same number"),
+                           ({"type": "chart", "style": "pie", "values": [1, 2]}, "bar, line or area"),
+                           ({"type": "donut", "items": [{"label": "A", "value": -1}]}, "negative"),
+                           ({"type": "bars", "items": [{"label": "A", "value": "$12k"}]}, "plain number"),
+                           ({"type": "heatmap", "values": [1, 2]}, "seven")):
+            self.assertIn(words, json.loads(cards.handle({"app": "X", "title": "T", "blocks": [bad]}))["error"])
+
+    def test_a_design_keeps_its_look_and_that_it_only_tells(self):
+        self.assertLessEqual({"icon", "tint", "cover", "info"}, set(cards.KIND_KEYS))
+
     def test_blocks_the_phone_cant_draw_are_refused_with_a_reason(self):
         for bad, words in (({"type": "video"}, "unknown block"), ({"type": "image", "url": "http://x"}, "https"),
                            ({"type": "progress"}, "value"), ({"type": "sparkline", "values": [1]}, "two numbers")):

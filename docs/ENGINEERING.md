@@ -355,6 +355,24 @@ Why things are built the way they are, and the traps already hit. Check here bef
   reloads and shows on older apps. The kind's preview runs through the same `build_card` as a real card, so a
   kind that saves is a kind that shows.
 
+### A card's look and its drawings
+
+- `icon`, `tint` and `cover` are a few words from the bot that the app draws (`CardLook`, `CardCoverView`). Settings → Cards →
+  Card covers and colors turns them off on a device. The drawn blocks stay, since they carry the content.
+- **A drawn block travels as a plain one** (`build_look`): `type` is the nearest block every app knows and `look` says how to draw
+  it, so a chart is a trend line and a timeline a list on an app from before 0.75.54. A new look should do the same.
+- **No Swift Charts.** `CardDrawingView` uses `Canvas` and shapes with a height known before they're drawn, one path per color, and
+  nothing that moves. Timed in an optimized simulator build, laying out and drawing took about 4 ms per 100 points of
+  height for a plain card and a rich one alike (that includes taking a picture of it), so a card costs by its length.
+- Pictures on cards come from `MediaStore`, like the ones in messages. `AsyncImage` decoded them at full size and fetched
+  them again each time the card scrolled back. A cover has a fixed height, so its picture never moves the chat.
+- Bots guess at SF Symbol names. `CardLook.symbol` drops one that doesn't exist, which used to leave an empty space.
+- **Where the asking goes.** Told in the guide to give every information card an icon and a color, Sonnet did so on one card in
+  five, however it was worded. Said in the tool's own descriptions of `icon`, `tint` and `info`, it was 11 of 11, and mail drafts
+  stayed plain. Made-up questions, three tries.
+- `KIND_KEYS` is what a saved design keeps. `info` was missing from it, so a dashboard made from a design with
+  `"info": true`, as the skill says to write it, still waited on the owner. A design saved before has to be saved again.
+
 ## Links
 
 - `AutoLinks` runs at display time on any text in `MarkdownText`, so transcripts stay unchanged. Models don't

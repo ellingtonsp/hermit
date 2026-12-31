@@ -113,6 +113,9 @@ enum CardTint {
         case "blue": .blue
         case "purple": .purple
         case "gray": .gray
+        case "teal": .teal
+        case "pink": .pink
+        case "indigo": .indigo
         default: nil
         }
     }
@@ -159,8 +162,17 @@ struct MetricTiles: View {
 
 private struct CardBlockView: View {
     let block: CardBlock
+    @Environment(\.cardTint) private var cardTint
 
     var body: some View {
+        if let look = block.look, CardDrawingView.looks.contains(look) {
+            CardDrawingView(block: block, look: look)
+        } else {
+            plain
+        }
+    }
+
+    @ViewBuilder private var plain: some View {
         switch block.type {
         case "text": text
         case "fields": fields
@@ -222,7 +234,7 @@ private struct CardBlockView: View {
                 Text(block.detail ?? "\(Int(((block.value ?? 0) * 100).rounded()))%")
                     .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
             }
-            ProgressView(value: block.value ?? 0).tint(CardTint.color(block.tint) ?? Theme.primary)
+            ProgressView(value: block.value ?? 0).tint(CardTint.color(block.tint) ?? cardTint ?? Theme.primary)
         }
         .accessibilityElement(children: .combine)
     }
@@ -236,7 +248,7 @@ private struct CardBlockView: View {
                             .foregroundStyle(done ? (CardTint.color(item.tint) ?? .green) : Theme.tertiary)
                     } else if let bot = item.bot {
                         CardBotFace(profile: bot, symbol: item.symbol, tint: CardTint.color(item.tint), size: 28)
-                    } else if let symbol = item.symbol {
+                    } else if let symbol = CardLook.symbol(item.symbol) {
                         Image(systemName: symbol).foregroundStyle(CardTint.color(item.tint) ?? Theme.secondary)
                     }
                     VStack(alignment: .leading, spacing: 2) {
@@ -280,7 +292,7 @@ private struct CardBlockView: View {
 
     private var sparkline: some View {
         let values = block.values ?? []
-        let tint = CardTint.color(block.tint) ?? Theme.primary
+        let tint = CardTint.color(block.tint) ?? cardTint ?? Theme.primary
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 if let label = block.label { Text(label).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary) }
@@ -311,12 +323,9 @@ private struct CardBlockView: View {
 private struct CardPicture: View {
     let url: URL
     let alt: String?
-    /// Bumped when a tap lets a site's pictures load, here or in a message.
-    @State private var allowed = 0
 
     var body: some View {
-        let _ = allowed
-        Group {
+        CardWebPicture(url: url) {
             if PictureGate.holds(url) {
                 Button { PictureGate.allow(url) } label: {
                     Text("Tap to load picture from \(PictureGate.site(url))")
@@ -328,19 +337,14 @@ private struct CardPicture: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                AsyncImage(url: url) { phase in
-                    if let picture = phase.image {
-                        picture.resizable().scaledToFit()
-                    } else {
-                        Theme.fill.frame(height: 120)
-                    }
-                }
+                Theme.fill.frame(height: 120)
+            }
+        } picture: { image in
+            Image(uiImage: image).resizable().scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: 240)
                 .accessibilityLabel(alt ?? "Image")
-            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .onReceive(NotificationCenter.default.publisher(for: PictureGate.allowed)) { _ in allowed += 1 }
     }
 }
 

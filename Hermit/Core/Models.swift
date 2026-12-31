@@ -91,6 +91,10 @@ struct CardBlock: Codable, Equatable, Hashable, Sendable {
         /// A bot's profile name: its face leads the list item, in place of the symbol.
         var bot: String?
         var done: Bool?
+        /// For bars, a donut and rings: how much, as a plain number.
+        var amount: Double?
+        /// The step of a timeline that's under way.
+        var now: Bool?
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -101,6 +105,7 @@ struct CardBlock: Codable, Equatable, Hashable, Sendable {
             delta = string(.delta); trend = string(.trend); title = string(.title); detail = string(.detail)
             trailing = string(.trailing); symbol = string(.symbol); bot = string(.bot)
             done = try? c.decode(Bool.self, forKey: .done)
+            amount = try? c.decode(Double.self, forKey: .amount); now = try? c.decode(Bool.self, forKey: .now)
         }
     }
 
@@ -119,6 +124,18 @@ struct CardBlock: Codable, Equatable, Hashable, Sendable {
     var columns: [String]?
     var rows: [[String]]?
     var values: [Double]?
+    /// How to draw it: a chart, a donut and so on. `type` is the plain block nearest to it, which is what an app
+    /// that doesn't know the look shows. See `CardDrawingView`.
+    var look: String?
+    var symbol, unit: String?
+    var target: Double?
+    var labels: [String]?
+    var series: [Series]?
+
+    struct Series: Codable, Equatable, Hashable, Sendable {
+        var name, tint: String?
+        var values: [Double]
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -142,6 +159,12 @@ struct CardBlock: Codable, Equatable, Hashable, Sendable {
         columns = try? c.decode([String].self, forKey: .columns)
         rows = try? c.decode([[String]].self, forKey: .rows)
         values = try? c.decode([Double].self, forKey: .values)
+        look = try? c.decode(String.self, forKey: .look)
+        symbol = try? c.decode(String.self, forKey: .symbol)
+        unit = try? c.decode(String.self, forKey: .unit)
+        target = try? c.decode(Double.self, forKey: .target)
+        labels = try? c.decode([String].self, forKey: .labels)
+        series = try? c.decode([Series].self, forKey: .series)
     }
 }
 
@@ -210,6 +233,19 @@ struct RichCard: Codable, Equatable, Sendable {
     }
     /// Set by a bot on a card that tells rather than asks. Its buttons are offers, so it never waits on you.
     var info: Bool?
+    /// The card's own look, when the bot gave it one. See `CardLook`.
+    var icon: Icon?
+    var tint: String?
+    var cover: Cover?
+
+    struct Icon: Codable, Equatable, Sendable {
+        var symbol, emoji, bot, site, tint: String?
+    }
+
+    /// Across the top: a drawn pattern, or a picture from the web.
+    struct Cover: Codable, Equatable, Sendable {
+        var style, url, alt, symbol, emoji, tint: String?
+    }
 
     /// Part of a conversation a bot read from Messages.
     struct Thread: Codable, Equatable, Sendable {
@@ -257,6 +293,7 @@ struct RichCard: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case app, title, subtitle, fields, body, status, url, actions, mail, event, reminders, message, thread, blocks, id, browser, subject, info
+        case icon, tint, cover
         case reminderList = "reminder_list"
     }
 

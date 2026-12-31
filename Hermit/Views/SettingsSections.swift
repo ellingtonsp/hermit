@@ -41,6 +41,7 @@ struct CardsSettingsCard: View {
     @AppStorage(Integrations.cardHelpers) private var cardHelpers = true
     @AppStorage(Integrations.cardActions) private var cardActions = false
     @AppStorage(Integrations.infoCards) private var infoCards = true
+    @AppStorage(CardLook.key) private var look = true
     @Environment(AppStore.self) private var store
 
     var body: some View {
@@ -51,6 +52,9 @@ struct CardsSettingsCard: View {
             NavigationLink { CardDesignsView() } label: {
                 SettingsRow(title: "Card designs", subtitle: "Layouts your bots made for their cards")
             }
+            CardDivider()
+            ToggleRow(title: "Card covers and colors", subtitle: "Covers, icons and colors your bots pick for their cards. Turn off for plain cards on this device.",
+                      isOn: $look)
             CardDivider()
             NavigationLink { BarAndAppsSettingsView() } label: {
                 SettingsRow(title: "Status bars and mini apps", subtitle: "What each bot pins and runs for you")
