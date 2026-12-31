@@ -22,6 +22,8 @@ Why things are built the way they are, and the traps already hit. Check here bef
 - Dashboard setup uses the same private-host validation and origin-scoped HTTP consent. Password and
   ticket requests use a fresh ephemeral session that rejects all redirects. HTTP maps to `ws`, HTTPS to
   `wss`, preserving the dashboard path prefix. RPC requests are text JSON frames, as Hermes expects.
+- The address a bot reports is only its word, and the pairing code and every later chat go there. `isSameServer` lets it through when
+  it's the dashboard's own host or the same tailnet. Any `.ts.net` name isn't enough, since Funnel makes one public.
 - Returned HTTP pairing addresses are validated before any claim. A different origin requires separate
   consent; the UI only dismisses after pairing succeeds, not when setup pauses for that consent. Every
   retry clears the prior output, session ID, approvals and dashboard cookies. Socket errors point to
@@ -105,6 +107,10 @@ Why things are built the way they are, and the traps already hit. Check here bef
   used to take a device key alone, which is as easy to come by as above. They take the "computer" allowance now
   (`computer_refusal`), set by `/access/computer` or `hermes hermit setup --computer`. A device allowed the
   terminal has it too, since a shell reaches all of it, so an owner with the terminal set up notices nothing.
+  - "mail" is the third allowance: every way to send as the owner (`/mail/send`, `/calendar/invite` and a project draft's Send)
+    asks `sending_refusal` first, and a new way has to as well. A device key alone isn't enough, since any bot's key can be
+    traded for one at `/access/enroll`. `settle_mail_allowance` gave it once to devices that already had keys, so an update
+    took nothing away. A new install starts with none.
   - The switches in `GUARDED_INTEGRATIONS` are turned on only by a device allowed what they open, or any key
     could undo the owner's choice. The rest of that request is saved before the 403. Off works from any key.
   - The allowance is checked before the switch, since a device that isn't allowed can't turn the switch on, and

@@ -32,6 +32,17 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
+## Sending takes an allowed device (2026-12-31, first in build 60, bridge 0.75.61)
+
+- Mail, invites and a project draft's Send are refused for a bot's key and for a device nobody allowed. Dashboard sign-in stops
+  when a bot reports an address that isn't the dashboard's own.
+- **Bridge, over HTTP with sending replaced:** each way to send, from a bot's key, a device key traded for one, an allowed device,
+  and one that lost it. The one-time step that keeps sending on for devices already paired ran on a copy of a real device list.
+- **iPhone simulator:** the Devices switches (demo), and a sign-in to a stand-in dashboard whose bot gave a stranger's address,
+  which stopped and asked.
+- **Not tested:** a real email or invitation since the change, `--mail` typed at a real computer, a real phone, and a real dashboard.
+- Group and inbox routes still take any bot's key, until every device is moved to a key of its own.
+
 ## The computer updates itself (2026-12-31, first in build 60, bridge 0.75.60)
 
 - **Update automatically** in Settings, off to begin with, installs new plugin versions while nothing is running. The app also

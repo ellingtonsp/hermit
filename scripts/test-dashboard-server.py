@@ -70,6 +70,8 @@ async def handle(request):
                 address = f'http://127.0.0.1:{args.port}'
                 if mode == 'different':
                     address = f'http://127.0.0.1:{args.port + 1}'
+                if mode == 'foreign':
+                    address = 'https://hermes.example.com:8444'
                 if mode == 'public':
                     address = 'http://example.com'
                 await ws.send_json({'params': {'type': 'output', 'payload': {'text': f'Address: {address}\nCode: AB23-CD45\n'}}})
