@@ -1089,6 +1089,23 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   stop after Cancel. On the Mac it's still an overlay, and the app isn't covered for merely being behind
   another window.
 
+### Mouse and keyboard in the live views
+
+`LiveSurface` is the one place input comes in for the computer's screen, the bot browser and the Android phone.
+`docs/MAC-SCREEN.md` says what it does. The traps:
+
+- UIKit keeps the right button's touches from a view's `touchesBegan`. Only a gesture with `buttonMaskRequired` gets
+  them, and that gesture also takes a plain finger tap unless its `allowedTouchTypes` leaves fingers out: every tap on
+  an iPhone was a right-click.
+- A scroll gesture's own location drifts by as much as it scrolls. The place to scroll is where the pointer last was.
+- Letters are left to `insertText`, which knows the layout, the accents and key repeat. Only keys that type nothing, and
+  shortcuts, are taken from `pressesBegan`, which never repeats, so held arrows repeat here. Not with Command, since a Mac
+  doesn't say when that key comes up.
+- The Mac's menus see a shortcut before the view does. `PushManager.buildMenu` takes out the ones that clash while a
+  live view has the keyboard (`LiveFocus`), or Command-W closed Hermit's own window.
+- To test without touching the real pointer, make events inside the app and hand them to its `UINSInputView`. Posted
+  events go to whatever window is in front. Made-up right clicks reach no gesture in any app, so they prove nothing.
+
 ## Swift 6
 
 Closures that iOS calls on background queues must be defined outside `@MainActor` types. Inside one, they

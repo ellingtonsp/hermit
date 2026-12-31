@@ -9699,7 +9699,7 @@ class BotBrowserTests(unittest.TestCase):
                                    "Emulation.setDeviceMetricsOverride", "Page.stopScreencast", "Page.startScreencast",
                                    "Emulation.clearDeviceMetricsOverride"])
         self.assertEqual(view.sent[1][1]["text"], "\r")
-        for fields in ({"kind": "key", "key": "F12"}, {"kind": "fit", "width": 50, "height": 50}, {"kind": "eval"}):
+        for fields in ({"kind": "key", "key": "F13"}, {"kind": "fit", "width": 50, "height": 50}, {"kind": "eval"}):
             with self.assertRaises(bridge.BrowserError):
                 view.act(fields)
 
@@ -10051,6 +10051,77 @@ class BotBrowserTests(unittest.TestCase):
             # A finger's travel down the picture turns the wheel the other way, as a trackpad does.
             screen.act({"kind": "scroll", "x": 0.5, "y": 0.5, "dy": 40})
             self.assertEqual(cg.CGEventCreateScrollWheelEvent2.call_args.args[3], -40)
+
+    def test_a_button_pressed_from_the_app_drags_and_is_let_go_if_the_app_goes_quiet(self):
+        screen = bridge.hermit_screen
+        cg, cf, ax = mock.Mock(), mock.Mock(), mock.Mock()
+        cg.CGDisplayBounds.return_value = screen.CGRect(screen.CGPoint(0, 0), screen.CGSize(1001, 501))
+        kinds = lambda: [call.args[1] for call in cg.CGEventCreateMouseEvent.call_args_list]
+        with mock.patch.object(screen, "libraries", return_value=(cg, cf, mock.Mock(), ax)), mock.patch.object(screen, "HELD_FOR", 0.15):
+            screen.act({"kind": "down", "x": 0.1, "y": 0.1, "clicks": 3, "modifiers": ["shift"]})
+            screen.act({"kind": "move", "x": 0.2, "y": 0.2})
+            screen.act({"kind": "up", "x": 0.2, "y": 0.2})
+            screen.act({"kind": "move", "x": 0.3, "y": 0.3})
+            self.assertEqual(kinds(), [screen.MOVED, screen.LEFT_DOWN, screen.LEFT_DRAGGED, screen.LEFT_UP, screen.MOVED])
+            self.assertIn(mock.call(mock.ANY, 1, 3), cg.CGEventSetIntegerValueField.call_args_list)
+            self.assertEqual(cg.CGEventSetFlags.call_args.args[1], 1 << 17)
+            cg.reset_mock()
+            screen.act({"kind": "down", "x": 0.1, "y": 0.1, "button": "right"})
+            screen.act({"kind": "move", "x": 0.5, "y": 0.5})
+            time.sleep(0.5)
+            self.assertEqual(kinds(), [screen.MOVED, screen.RIGHT_DOWN, screen.RIGHT_DRAGGED, screen.RIGHT_UP])
+            # Where it was last, not back where it was pressed.
+            self.assertEqual(cg.CGEventCreateMouseEvent.call_args.args[2].x, 500.0)
+            self.assertIsNone(screen.held.button)
+
+    def test_a_copy_hands_back_only_what_it_copied_and_a_paste_goes_by_the_clipboard(self):
+        screen = bridge.hermit_screen
+        cg, cf, ax = mock.Mock(), mock.Mock(), mock.Mock()
+        cg.CGDisplayBounds.return_value = screen.CGRect(screen.CGPoint(0, 0), screen.CGSize(1000, 500))
+        with mock.patch.object(screen, "libraries", return_value=(cg, cf, mock.Mock(), ax)), \
+                mock.patch.object(screen, "pasteboard", return_value="words") as board:
+            with mock.patch.object(screen, "pasteboard_count", side_effect=[4, 4, 5]):
+                self.assertEqual(screen.act({"kind": "copy"}), {"text": "words"})
+            self.assertEqual(cg.CGEventCreateKeyboardEvent.call_args_list[0].args[1:], (8, True))
+            board.reset_mock()
+            # Nothing was selected, so nothing was copied: what was there before stays there.
+            with mock.patch.object(screen, "pasteboard_count", return_value=4):
+                self.assertEqual(screen.copied(lambda: None, wait=0.05), "")
+            with mock.patch.object(screen, "pasteboard_count", return_value=None):
+                self.assertEqual(screen.copied(lambda: None, wait=0.05), "")
+            board.assert_not_called()
+            screen.act({"kind": "paste", "text": "hello"})
+            board.assert_called_once_with("hello")
+            self.assertEqual(cg.CGEventCreateKeyboardEvent.call_args.args[1], 9)
+
+    def test_a_page_hears_a_drag_as_it_happens_and_typing_as_keys(self):
+        view = self.view()
+        view.act({"kind": "down", "x": 0.5, "y": 0.5, "clicks": 2, "modifiers": ["command"]})
+        view.act({"kind": "move", "x": 0.6, "y": 0.5})
+        view.act({"kind": "up", "x": 0.6, "y": 0.5})
+        view.act({"kind": "move", "x": 0.7, "y": 0.5})
+        self.assertEqual([p["type"] for _, p in view.sent],
+                         ["mouseMoved", "mousePressed", "mouseMoved", "mouseReleased", "mouseMoved"])
+        self.assertEqual((view.sent[1][1]["clickCount"], view.sent[1][1]["modifiers"]), (2, 2))
+        self.assertEqual(view.sent[2][1]["buttons"], 1)
+        self.assertNotIn("buttons", view.sent[4][1])
+        view.sent.clear()
+        view.act({"kind": "text", "text": "Hi", "keys": True})
+        self.assertEqual([(p["type"], p["key"]) for _, p in view.sent],
+                         [("keyDown", "H"), ("keyUp", "H"), ("keyDown", "i"), ("keyUp", "i")])
+        view.sent.clear()
+        view.act({"kind": "text", "text": "aé👩‍💻", "keys": True})
+        self.assertEqual([m for m, _ in view.sent], ["Input.dispatchKeyEvent", "Input.dispatchKeyEvent", "Input.insertText"])
+        self.assertEqual(view.sent[2][1]["text"], "é👩‍💻")
+        view.sent.clear()
+        view.act({"kind": "key", "key": "a", "modifiers": ["command"]})
+        view.act({"kind": "key", "key": "Left", "modifiers": ["shift"]})
+        self.assertEqual([(p["type"], p["key"], p["modifiers"]) for _, p in view.sent],
+                         [("rawKeyDown", "a", 2), ("keyUp", "a", 2), ("keyDown", "ArrowLeft", 8), ("keyUp", "ArrowLeft", 8)])
+        # A letter alone is typing, not a key, and nothing outside the list gets through.
+        for refused in ({"kind": "key", "key": "a"}, {"kind": "key", "key": "Power"}):
+            with self.assertRaises(bridge.BrowserError):
+                view.act(refused)
 
     def test_only_bots_set_to_the_bot_browser_are_named(self):
         with tempfile.TemporaryDirectory() as folder:

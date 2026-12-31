@@ -2,108 +2,118 @@ import SwiftUI
 import UIKit
 
 /// The Android phone on the computer, live and in your hands: a tap taps, a finger swipes, and holding holds.
+/// A mouse is a finger that also scrolls, and a keyboard types straight into it.
 /// Opening it turns the phone on. See docs/ANDROID-PHONE.md.
 struct AndroidPhoneView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var height
     @State private var image: UIImage?
     @State private var errorText: String?
-    @State private var text = ""
+    @State private var control = LiveControl(.phone)
+    /// Scrolling so far, sent as one swipe when it pauses.
+    @State private var wheel: (at: CGPoint, by: CGSize)?
+    @State private var wheelEnd: Task<Void, Never>?
     @State private var path: (from: CGPoint, to: CGPoint, began: Date)?
     @State private var notice: String?
 
     private var api: HermesAPI? { store.bridgeAPI }
 
+    private var sideways: Bool { height == .compact }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                GlassCircleButton(systemName: "xmark", label: "Close the phone") { dismiss() }
-                Text("Android phone").font(.system(size: scaled(16), weight: .semibold)).lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if image != nil {
-                    GlassCircleButton(systemName: "pip.enter", label: "Shrink to a small picture") {
-                        Haptics.tap()
-                        BrowserPiP.shared.show(tab: BrowserTile.androidPhone)
-                        dismiss()
-                    }
+            if !sideways {
+                HStack(spacing: 12) {
+                    close
+                    Text("Android phone").font(.system(size: scaled(16), weight: .semibold)).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    shrink
                 }
+                .padding(.horizontal, 16).padding(.vertical, 10)
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-
-            GeometryReader { geometry in
-                ZStack {
-                    Color.black
-                    if let image {
-                        let shown = BrowserTile.fitted(image.size, in: geometry.size)
-                        Image(uiImage: image).resizable().interpolation(.medium)
-                            .frame(width: shown.width, height: shown.height)
-                            .accessibilityLabel("The Android phone's screen")
-                            .overlay { TouchSurface { handle($0, shown: shown) } }
-                    } else if let errorText {
-                        VStack(spacing: 14) {
-                            Text(errorText).font(.system(size: scaled(15))).foregroundStyle(.white.opacity(0.8))
-                                .multilineTextAlignment(.center)
-                            Button("Try again") { self.errorText = nil }
-                                .font(.system(size: scaled(15), weight: .semibold)).foregroundStyle(.white)
-                        }
-                        .padding(24)
-                    } else {
-                        VStack(spacing: 14) {
-                            ProgressView().tint(.white)
-                            Text("Turning the phone on. This can take a minute.")
-                                .font(.system(size: scaled(15))).foregroundStyle(.white.opacity(0.8))
-                        }
-                        .padding(24)
-                    }
-                }
-            }
-
             HStack(spacing: 0) {
-                button("Back", "chevron.backward") { key("back") }
-                button("Home", "circle") { key("home") }
-                button("Recent apps", "square.on.square") { key("recents") }
-            }
-            .padding(.top, 6)
-            .background(Theme.surfaceRaised)
-
-            HStack(spacing: 10) {
-                TextField("Type on the phone", text: $text)
-                    .font(.system(size: scaled(16)))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .submitLabel(.send)
-                    .onSubmit { typeText() }
-                PasteButton(payloadType: String.self) { strings in
-                    Task { @MainActor in send(["kind": "text", "text": strings.joined(separator: "\n")]) }
+                picture
+                if sideways {
+                    VStack(spacing: 8) {
+                        close
+                        GlassCircleButton(systemName: control.typing ? "keyboard.chevron.compact.down" : "keyboard",
+                                          label: control.typing ? "Hide the keyboard" : "Keyboard") { control.typing.toggle() }
+                        if !control.typing {
+                            GlassCircleButton(systemName: "chevron.backward", label: "Back") { key("back") }
+                            GlassCircleButton(systemName: "circle", label: "Home") { key("home") }
+                            GlassCircleButton(systemName: "square.on.square", label: "Recent apps") { key("recents") }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8).padding(.top, 10)
                 }
-                .labelStyle(.iconOnly)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                .tint(Theme.fill)
-                Button { key("delete") } label: { Image(systemName: "delete.left") }
-                    .accessibilityLabel("Delete")
-                Button { if text.isEmpty { key("enter") } else { typeText(thenEnter: true) } } label: { Image(systemName: "return") }
-                    .accessibilityLabel("Return")
             }
-            .font(.system(size: scaled(18)))
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(Theme.surfaceRaised)
+            if !sideways {
+                HStack(spacing: 0) {
+                    button("Back", "chevron.backward") { key("back") }
+                    button("Home", "circle") { key("home") }
+                    button("Recent apps", "square.on.square") { key("recents") }
+                }
+                .padding(.top, 6)
+                .background(Theme.surfaceRaised)
+            }
+            // On a Mac every key it has is on the keyboard.
+            if !Device.isMac, !sideways || control.typing { LiveKeyBar(control: control) { EmptyView() } }
         }
         .foregroundStyle(Theme.primary)
         .background(Theme.surface)
         .toolbar(.hidden, for: .navigationBar)
-        .overlay(alignment: .top) {
-            if let notice {
-                Text(notice).font(.system(size: scaled(14), weight: .medium)).foregroundStyle(.white)
-                    .padding(.horizontal, 16).padding(.vertical, 9)
-                    .background(.black.opacity(0.82), in: Capsule())
-                    .padding(.top, 70)
-                    .transition(.opacity)
-            }
-        }
+        .liveNotice(notice, top: sideways ? 14 : 70)
         .task(id: errorText == nil) { await stream() }
         // One picture at a time: the small one steps aside for this.
         .onAppear { BrowserPiP.shared.fullViewOpened() }
         .onDisappear { BrowserPiP.shared.fullViewClosed() }
+        .rotates()
+    }
+
+    private var close: some View {
+        GlassCircleButton(systemName: "xmark", label: "Close the phone") { dismiss() }
+    }
+
+    @ViewBuilder private var shrink: some View {
+        if image != nil {
+            GlassCircleButton(systemName: "pip.enter", label: "Shrink to a small picture") {
+                Haptics.tap()
+                BrowserPiP.shared.show(tab: BrowserTile.androidPhone)
+                dismiss()
+            }
+        }
+    }
+
+    private var picture: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color.black
+                if let image {
+                    let shown = BrowserTile.fitted(image.size, in: geometry.size)
+                    Image(uiImage: image).resizable().interpolation(.medium)
+                        .frame(width: shown.width, height: shown.height)
+                        .accessibilityLabel("The Android phone's screen")
+                        .overlay { LiveSurface(control: control) { handle($0, shown: shown) } }
+                } else if let errorText {
+                    VStack(spacing: 14) {
+                        Text(errorText).font(.system(size: scaled(15))).foregroundStyle(.white.opacity(0.8))
+                            .multilineTextAlignment(.center)
+                        Button("Try again") { self.errorText = nil }
+                            .font(.system(size: scaled(15), weight: .semibold)).foregroundStyle(.white)
+                    }
+                    .padding(24)
+                } else {
+                    VStack(spacing: 14) {
+                        ProgressView().tint(.white)
+                        Text("Turning the phone on. This can take a minute.")
+                            .font(.system(size: scaled(15))).foregroundStyle(.white.opacity(0.8))
+                    }
+                    .padding(24)
+                }
+            }
+        }
     }
 
     private func button(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -114,7 +124,7 @@ struct AndroidPhoneView: View {
         .accessibilityLabel(label)
     }
 
-    private func handle(_ touched: TouchSurface.Touch, shown: CGSize) {
+    private func handle(_ touched: LiveSurface.Touch, shown: CGSize) {
         func at(_ point: CGPoint) -> CGPoint {
             CGPoint(x: min(1, max(0, point.x / shown.width)), y: min(1, max(0, point.y / shown.height)))
         }
@@ -139,7 +149,38 @@ struct AndroidPhoneView: View {
                     finish()
                 }
             }
+        case .mouse(let point, let phase, _, _, _):
+            switch phase {
+            case .began: path = (at(point), at(point), .now)
+            case .changed: path?.to = at(point)
+            case .ended:
+                guard let done = path else { return }
+                path?.to = at(point)
+                let seconds = Date.now.timeIntervalSince(done.began)
+                if AndroidSwipe(from: done.from, to: at(point), seconds: seconds).fields != nil { return finish() }
+                path = nil
+                send(["kind": seconds > 0.45 ? "hold" : "tap", "x": Double(done.from.x), "y": Double(done.from.y)])
+            }
+        case .wheel(let point, let delta, _, _):
+            var going = wheel ?? (at(point), .zero)
+            going.by.width += delta.width / shown.width
+            going.by.height += delta.height / shown.height
+            wheel = going
+            wheelEnd?.cancel()
+            // The phone takes whole swipes, so scrolling goes as one each time it pauses or has gone far.
+            if hypot(going.by.width, going.by.height) > 0.3 { return scroll() }
+            wheelEnd = Task {
+                try? await Task.sleep(for: .milliseconds(90))
+                if !Task.isCancelled { scroll() }
+            }
+        case .hover, .pinch: break
         }
+    }
+
+    private func scroll() {
+        guard let going = wheel else { return }
+        wheel = nil
+        if let fields = AndroidSwipe.scrolling(at: going.at, by: going.by).fields { send(fields) }
     }
 
     private func finish() {
@@ -151,6 +192,8 @@ struct AndroidPhoneView: View {
     private func stream() async {
         guard errorText == nil else { return }
         guard let api else { return errorText = "Pair Hermes first." }
+        control.api = api
+        control.say = { show($0) }
         do {
             var state = try await api.androidState()
             if !state.ready { return errorText = "The phone isn't set up yet. Do that in Settings, under Integrations." }
@@ -176,28 +219,9 @@ struct AndroidPhoneView: View {
         }
     }
 
-    private func typeText(thenEnter: Bool = false) {
-        guard !text.isEmpty else { return }
-        let typed = text
-        text = ""
-        Task {
-            do {
-                try await api?.androidInput(["kind": "text", "text": typed])
-                if thenEnter { try await api?.androidInput(["kind": "key", "key": "enter"]) }
-            } catch {
-                text = typed
-                show(AppStore.friendly(error))
-            }
-        }
-    }
-
     private func key(_ name: String) { send(["kind": "key", "key": name]) }
 
-    private func send(_ fields: [String: any Sendable]) {
-        Task {
-            do { try await api?.androidInput(fields) } catch { show(AppStore.friendly(error)) }
-        }
-    }
+    private func send(_ fields: [String: any Sendable]) { control.send(fields) }
 
     private func show(_ text: String) {
         withAnimation { notice = text }

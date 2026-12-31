@@ -32,6 +32,8 @@ extension HermesAPI {
     struct BrowserState: Decodable, Sendable {
         let tabs: [BrowserTab]
         var bots: [String]?
+        /// What the bridge takes from a live view. See `LiveControl.level`.
+        var input: Int?
     }
 
     func browserState() async throws -> BrowserState {
@@ -73,26 +75,12 @@ extension HermesAPI {
         _ = try await browserPost("/browser/fill", fields)
     }
 
-    /// What's selected on the page, for the phone's clipboard. Never a password field's text.
-    func browserCopy(tab: String) async throws -> String {
-        struct Copied: Decodable { let text: String? }
-        let data = try await browserPost("/browser/input", ["tab": tab, "kind": "copy"])
-        return (try? JSONDecoder().decode(Copied.self, from: data))?.text ?? ""
-    }
-
     /// A login from the phone's password manager: the username, then the password and Enter, into the tab,
     /// and only while it's on `site`.
     /// One request, so the Mac can wait out a two-step sign-in (Google's): the username and Enter, then the
     /// password when its page shows it.
     func browserSignIn(site: String, tab: String, username: String, password: String) async throws {
         _ = try await browserPost("/browser/signin", ["site": site, "tab": tab, "username": username, "password": password])
-    }
-
-    /// Pastes into the field focused on the page, and says which. Throws when nothing there takes typing.
-    func browserPaste(tab: String, text: String) async throws -> String {
-        struct Pasted: Decodable { let into: String? }
-        let data = try await browserPost("/browser/input", ["tab": tab, "kind": "text", "text": text, "paste": true])
-        return (try? JSONDecoder().decode(Pasted.self, from: data))?.into ?? "the page"
     }
 
     func browserInput(tab: String, _ fields: [String: any Sendable]) async throws {
@@ -122,6 +110,10 @@ struct ScreenState: Decodable, Sendable, Equatable {
     /// Screen Recording was allowed after the bridge started, which only a bridge started since then can use.
     /// One kept running by the system restarts by itself. Nil from a bridge too old to say.
     var restart: Bool?
+    /// What the bridge takes from a live view. See `LiveControl.level`.
+    var input: Int?
+    /// This start of the computer, which tells the app on that very Mac from one on another.
+    var boot: String?
 
     var ready: Bool { capture && control }
 }
@@ -156,10 +148,6 @@ extension HermesAPI {
         let seq = Int(http.value(forHTTPHeaderField: "X-Frame-Seq") ?? "") ?? after
         let parts = (http.value(forHTTPHeaderField: "X-Frame-Size") ?? "").split(separator: "x").compactMap { Double($0) }
         return BrowserFrame(seq: seq, jpeg: data, size: parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : .zero)
-    }
-
-    func screenInput(_ fields: [String: any Sendable]) async throws {
-        _ = try await browserPost("/screen/input", fields)
     }
 }
 

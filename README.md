@@ -715,6 +715,9 @@ send the crash report. Nothing leaves the device until someone taps Send.
 - **Computer screen** (preview): watch and use the Mac's own screen from the app, with no
   viewer and no password, full size or as a small picture that comes up while a bot uses the Mac. Off until
   turned on, and the Mac has to allow it too. See `docs/MAC-SCREEN.md`.
+  A mouse and keyboard work on it directly, in the Mac app or connected to an iPad or iPhone, and a phone's own
+  keyboard types straight in. Copy and paste words between the two, and turn an iPhone on its side for a bigger
+  picture. The bot browser and the Android phone work the same way.
 - **Android phone** (beta): a phone that runs on the Mac, for what only an app can do. **Settings → Integrations →
   Android phone** sets it up in four steps. The bots you choose can open its apps, read the screen and tap, a small
   live picture comes up while they do, and you can take over at any time. They ask before a tap that buys, sends,

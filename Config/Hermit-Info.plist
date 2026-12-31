@@ -64,6 +64,8 @@
         <string>voip</string>
         <string>remote-notification</string>
     </array>
+    <key>UIApplicationSupportsIndirectInputEvents</key>
+    <true/>
     <key>NSFaceIDUsageDescription</key>
     <string>Hermit can ask for Face ID before it opens the terminal.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>

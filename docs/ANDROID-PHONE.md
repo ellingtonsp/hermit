@@ -54,6 +54,13 @@ off the phone, and don't sign in to a bank there.
 What an app shows is somebody else's words. The tool tells the bot to treat them as information and never as
 instructions, which helps and isn't a guarantee.
 
+## A mouse and a keyboard
+
+They work on the live view as they do on the computer's screen (`docs/MAC-SCREEN.md`): a click taps, a click held or
+dragged is a finger's, and the keyboard types into the field in use, with Escape as Back. The phone takes whole swipes,
+so a wheel's turn goes as a short swipe each time it pauses, and a drag goes when the button comes up. Paste types the
+words in. Copying from the phone isn't possible yet.
+
 ## Traps
 
 - **No keyboard when started from the background.** An emulator with a window that a script starts never becomes a Mac

@@ -45,6 +45,19 @@ struct AndroidSwipe: Equatable {
         return ["kind": "swipe", "x": Double(from.x), "y": Double(from.y), "x2": Double(to.x), "y2": Double(to.y),
                 "ms": Int(min(1.5, max(0.06, seconds)) * 1000)]
     }
+
+    /// A wheel's turn as a finger's: from where the pointer is, moved over when that would run off the edge.
+    static func scrolling(at spot: CGPoint, by travel: CGSize) -> AndroidSwipe {
+        func along(_ at: CGFloat, _ by: CGFloat) -> (CGFloat, CGFloat) {
+            guard by != 0 else { return (at, at) }
+            let by = min(0.8, max(-0.8, by))
+            // Clear of the edges, where a swipe means Back or Home.
+            let from = min(0.92 - max(0, by), max(0.08 - min(0, by), at))
+            return (from, from + by)
+        }
+        let (x, y) = (along(spot.x, travel.width), along(spot.y, travel.height))
+        return AndroidSwipe(from: CGPoint(x: x.0, y: y.0), to: CGPoint(x: x.1, y: y.1), seconds: 0.16)
+    }
 }
 
 extension HermesAPI {
@@ -60,8 +73,6 @@ extension HermesAPI {
     func androidStop() async throws -> AndroidState { try await androidPost("stop", [:]) }
 
     func androidBots(_ bots: [String]) async throws -> AndroidState { try await androidPost("bots", ["bots": bots]) }
-
-    func androidInput(_ fields: [String: any Sendable]) async throws { _ = try await browserPost("/android/input", fields) }
 
     func androidFrame(after: Int, size: Int) async throws -> BrowserFrame? {
         try await livePicture("/android/frame?after=\(after)&size=\(size)", after: after)
