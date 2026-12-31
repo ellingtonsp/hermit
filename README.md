@@ -1034,8 +1034,9 @@ Each action has a `label`, a `style` and a target: a `message` sent as the user'
 
 A `copy` button is for words you paste somewhere yourself, such as a LinkedIn message. The text has to be shown on the
 card, in its body or a text block, and can be up to 4,000 characters. Copying doesn't answer the card or reach the bot, and
-the button stays after the card is answered. Mail and Messages cards don't take one. Bots can use it once every
-copy of Hermit that gets your notifications is new enough. Until then they're told to use a code block.
+the button stays after the card is answered. Mail and Messages cards don't take one. Bots can use it once a
+copy of Hermit that gets your notifications is new enough. Until then they're told to use a code block. In an older copy the
+button does nothing.
 
 ![A card with a Copy button: before, just after copying, and still there once the card is answered](docs/images/copy-button-light.png)
 
