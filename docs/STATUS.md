@@ -36,10 +36,12 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 
 - Bots can give a card its own icon, color and cover, and draw charts, bars, donuts, rings, timelines, heatmaps and callouts. The
   `card-designs` skill teaches when to use which.
-- **iPhone simulator (demo), from cards the plugin built:** four cards in light and dark. Layout and drawing timed against a plain card
+- **iPhone simulator (demo), from cards the plugin built:** four cards in light and dark and at the largest text size, a cover
+  picture from the web, and the look turned off. Layout and drawing timed against a plain card
   (see `docs/ENGINEERING.md`).
-- **Not tested:** scrolling on a real phone, the Mac app, an iPad, and a
-  real bot making or changing a design.
+- **Sonnet, on made-up questions:** all 11 information cards got a fitting icon and color, and drafts stayed plain.
+- **Not tested:** scrolling on a real phone, how it looks in the Mac app (it builds) or on an iPad, and a real bot making or
+  changing a design.
 
 ## Direct mouse, keyboard and landscape in the live views (2026-12-30, unreleased, bridge 0.75.53)
 
