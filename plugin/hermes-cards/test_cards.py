@@ -112,6 +112,9 @@ class BlockAndKindTests(unittest.TestCase):
         self.assertIn(cards.CARD_GUIDE, context({"infoCards": True}))
         self.assertNotIn(cards.CARD_GUIDE, context({"infoCards": False}))
         self.assertIn("info: true", cards.CARD_GUIDE)
+        # Keeping a promise isn't about cards, so that switch leaves it alone.
+        self.assertIn(cards.PROMISE_GUIDE, context({"infoCards": False}))
+        self.assertIn("'bot-chat'", cards.PROMISE_GUIDE)
 
     def test_a_card_id_is_kept_for_updating_in_place(self):
         self.assertEqual(cards.build_card({"app": "GitHub", "title": "Deploy", "id": "deploy-142"})["id"], "deploy-142")

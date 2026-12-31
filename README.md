@@ -236,6 +236,9 @@ is answered right there and the bot carries on in its own chat, tapping a card o
 and **×** clears one after confirmation (unless disabled in Settings), including a card too far back for the view to show. Home, the tray and this view use
 the same rule, and the Mac keeps the answered and dismissed cards, so every device agrees.
 
+Ask a bot to check back, such as "tell me if Dana hasn't replied by Thursday", and it sets up a routine for it in the same
+reply, whose result comes to its chat and your phone. It shouldn't promise a check it hasn't set up.
+
 A card can be for a later day. The bot says which when it sends one, such as a follow-up agreed for January 4, and the
 clock on a card puts any card off to a day you pick. Until 7:00 that morning it sits under **Upcoming**, at the end of
 the page, with no count. Then it joins the rest, and one notification says what came due. The clock on an upcoming card

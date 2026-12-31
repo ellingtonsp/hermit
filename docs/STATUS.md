@@ -2,6 +2,17 @@
 
 Last updated 2026-12-30. Update this when something is confirmed, breaks, or the plan changes.
 
+## Bots keep a promise to check back (2026-12-31, bridge 0.75.64)
+
+- Asked to check on something later, a bot schedules it in the same turn, to its Bot Chat, with an end. Not asked, it doesn't
+  promise. `PROMISE_GUIDE` in the plugin.
+- **Measured on Sonnet, made-up chats, two runs:** before, it scheduled what was asked but left out where the result goes in all
+  27 replies that scheduled one, so the phone would never have heard. After, none of the 25 answers to the same requests had anything wrong, and
+  nothing was scheduled that wasn't asked for.
+- **Not shown:** fewer empty promises. The made-up chats drew none before or after, though a count by phrase on one real computer
+  found about three a week from Hermit. Longer chats may be where they happen.
+- **Not tested:** a real bot scheduling one, and its result reaching a phone.
+
 ## Every device on a key of its own (2026-12-31, first in build 60, bridge 0.75.63)
 
 - A device paired before device keys moves to its own when Hermit opens. Pairing by code gives out only device keys. Removing a

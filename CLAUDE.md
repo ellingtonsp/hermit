@@ -97,6 +97,9 @@ scripts/release-mac.sh "What changed"   # notarizes, publishes to hermit-bridge 
 # Do bots reach for a card? Sonnet answers made-up questions with and without the information-card guide.
 ~/.hermes/hermes-agent/venv/bin/python3 scripts/card-reach-check.py        # add --routines, --replay <bot>, --against main, --tries 3
 
+# Do bots keep a promise to check back? Made-up chats with and without the promise guide. Schedules nothing
+~/.hermes/hermes-agent/venv/bin/python3 scripts/promise-check.py           # add --show for the replies that got it wrong
+
 # Tidings: how each prompt version scored, and a replay of saved runs against the current prompt
 ~/.hermes/hermes-agent/venv/bin/python3 scripts/tidings-eval.py            # add --replay, then --replay --holdout
 
@@ -170,7 +173,7 @@ Card designs (kinds) live in each bot's `hermit/cards/` and in `~/.hermes/hermit
 a card button's `call` runs inside the bot's own turn through the plugin's `pre_llm_call`. A bot deep in a long
 session can hold a stale description of `hermes_card`; the phone guidance tells it to look the tool up again.
 
-Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.63). Run `scripts/fetch-webrtc.sh`
+Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.64). Run `scripts/fetch-webrtc.sh`
 once on a fresh clone, since `Vendor/` is gitignored and Xcode's package resolver hung on WebRTC.
 
 ## Connection facts
