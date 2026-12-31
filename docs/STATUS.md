@@ -32,6 +32,13 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
+## Signatures on card emails (2026-12-31, bridge 0.75.61)
+
+- Mail cards and project drafts go out as plain text and HTML, with the Gmail signature of the address they're sent from.
+- **Tested:** the bridge's tests with `gog` faked, dry runs through the real `gog`, and reading real signatures, including
+  an alias's and an address with none.
+- **Not tested:** a real email, so how the signature looks when it arrives hasn't been seen.
+
 ## The computer updates itself (2026-12-31, first in build 60, bridge 0.75.60)
 
 - **Update automatically** in Settings, off to begin with, installs new plugin versions while nothing is running. The app also
@@ -1531,7 +1538,7 @@ A security review found two ways for a device nobody allowed to give itself the 
   200 to 2,400 letters takes 0.2 to 0.6 ms on this Mac, against a frame of 8 to 16, so it was left alone.
 - Opening a chat for the first time since launch still downloads its whole transcript (the Mac's newest
   500 rows, about 930 KB for Family). Later reloads ask for the newest 60.
-- Mail cards send plain text only, with no attachments, HTML or signature.
+- Mail cards send no attachments.
 - The owner's personal Gmail isn't signed in to `gog`, so it can't be chosen as From.
 - `devices.json` still holds two registrations for one install from before 0.33.4. The older one goes
   when Apple refuses it, or when that copy of the app next registers.

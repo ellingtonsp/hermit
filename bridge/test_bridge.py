@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import plistlib
+import re
 import shutil
 import socket
 import sqlite3
@@ -181,9 +182,39 @@ class MailTests(unittest.TestCase):
                         mock.patch.object(bridge, "mail_accounts", return_value=ACCOUNTS)):
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = mock.patch.object(bridge, "run_gog", return_value=finished())
-        self.gog = patcher.start()
+        # `gog` stands for sends and dry runs alone. Reading a signature is answered beside it.
+        self.gog, self.signature, self.looked, self.pages = mock.Mock(return_value=finished()), finished(stdout="{}"), [], []
+        patcher = mock.patch.object(bridge, "run_gog", side_effect=self.run_gog)
+        patcher.start()
         self.addCleanup(patcher.stop)
+
+    def run_gog(self, arguments, stdin=None, timeout=45):
+        if "sendas" in arguments:
+            self.looked.append(arguments)
+            if isinstance(self.signature, Exception):
+                raise self.signature
+            return self.signature
+        page = pathlib.Path(self.flag("--body-html-file", arguments))
+        self.pages.append((page, page.stat().st_mode & 0o777, page.read_text(encoding="utf-8")))
+        return self.gog(arguments, stdin=stdin)
+
+    def flag(self, name, arguments=None):
+        [value] = [a.split("=", 1)[1] for a in arguments or self.arguments() if a.startswith(name + "=")]
+        return value
+
+    def html(self, body):
+        """The HTML a card's text goes out as, checked to say what the plain text does."""
+        self.sent.unlink(missing_ok=True)
+        bridge.send_mail(draft(body=body))
+        page = self.pages[-1][2]
+        self.assertEqual(self.words(page), self.words(bridge.html.escape(self.gog.call_args.kwargs["stdin"])))
+        return page
+
+    def words(self, page):
+        """What a reader sees, without list markers and with a link's address after its words, as in plain text."""
+        page = re.sub(r'<a href="([^"]*)">(.*?)</a>', r"\2 (\1)", page, flags=re.S)
+        text = bridge.html.unescape(re.sub(r"<[^>]+>", "", page))
+        return re.sub(r"(?m)^[ \t]*(?:[-*•]|\d+\.)[ \t]+", "", text).split()
 
     def test_durable_mail_rejects_stale_revision_before_sending(self):
         home = self.sent.parent
@@ -283,6 +314,109 @@ class MailTests(unittest.TestCase):
     def test_markdown_links_become_plain_text(self):
         bridge.send_mail(draft(body="See [the lease](https://example.com/a) today"))
         self.assertEqual(self.gog.call_args.kwargs["stdin"], "See the lease (https://example.com/a) today")
+
+    def test_the_signature_is_the_chosen_addresss_own(self):
+        for sender in ("me@example.com", "alias@example.com"):
+            bridge.send_mail(draft(id=sender, **{"from": sender}))
+            self.assertEqual((self.flag("--from"), self.flag("--signature-from")), (sender, sender))
+            self.assertEqual(self.looked[-1], ["--readonly", "gmail", "sendas", "get", sender, "-a", "me@example.com"])
+
+    def test_the_message_is_in_no_argument_and_its_file_is_private(self):
+        bridge.send_mail(draft(body="Quite secret words"))
+        self.assertNotIn("secret", " ".join(self.arguments()))
+        self.assertEqual((self.flag("--body-file"), self.gog.call_args.kwargs["stdin"]), ("-", "Quite secret words"))
+        [(page, mode, text)] = self.pages
+        self.assertEqual((mode, text), (0o600, "<p>Quite secret words</p>"))
+        self.assertFalse(page.exists())
+
+    def test_the_file_is_gone_after_a_failure_a_timeout_and_a_dry_run(self):
+        for outcome in (finished(1, ""), subprocess.TimeoutExpired("gog", 45), OSError("no bash")):
+            self.gog.side_effect = [outcome]
+            with self.assertRaises((ValueError, OSError)):
+                bridge.send_mail(draft(id=str(outcome)))
+        self.gog.side_effect = [finished(0, "{}")]
+        bridge.send_mail(draft(dry_run=True))
+        self.assertEqual(len(self.pages), 4)
+        self.assertEqual([page for page, _, _ in self.pages if page.exists()], [])
+
+    def test_html_typed_into_a_card_shows_as_text(self):
+        self.assertEqual(self.html('Use <b>bold</b> & "quotes" <script>alert(1)</script>'),
+                         "<p>Use &lt;b&gt;bold&lt;/b&gt; &amp; &quot;quotes&quot; &lt;script&gt;alert(1)&lt;/script&gt;</p>")
+        page = self.html('[a <i>b</i>](https://example.com/?a=1&b="onclick=x) and [this](javascript:alert(1))')
+        self.assertEqual(page, '<p><a href="https://example.com/?a=1&amp;b=&quot;onclick=x">a &lt;i&gt;b&lt;/i&gt;</a> '
+                               "and [this](javascript:alert(1))</p>")
+
+    def test_paragraphs_breaks_accents_and_emoji_survive(self):
+        self.assertEqual(self.html("\n\nHola José,\r\n\r\nNos vemos mañana 🎉👩‍💻\r\na las 10.\n \n\nSaludos\n"),
+                         "<p>Hola José,</p>\n<p>Nos vemos mañana 🎉👩‍💻<br>\na las 10.</p>\n<p>Saludos</p>")
+
+    def test_links_are_real_links(self):
+        self.assertEqual(self.html("See [the lease](https://example.com/a?b=1&c=2), [two\nlines](http://example.com)\n"
+                                   "or [this](https://example.com/wiki/A_(b))."),
+                         '<p>See <a href="https://example.com/a?b=1&amp;c=2">the lease</a>, <a href="http://example.com">two<br>\n'
+                         'lines</a><br>\nor <a href="https://example.com/wiki/A_(b)">this</a>.</p>')
+
+    def test_lists_are_lists(self):
+        self.assertEqual(self.html("To bring:\n- the [form](https://example.com/f)\n- a pen\n  or two\nThanks"),
+                         '<p>To bring:</p>\n<ul>\n<li>the <a href="https://example.com/f">form</a></li>\n'
+                         "<li>a pen<br>\nor two</li>\n</ul>\n<p>Thanks</p>")
+        self.assertEqual(self.html("1. One\n   - a\n   - b\n2. Two\n5. Five"),
+                         "<ol>\n<li>One\n<ul>\n<li>a</li>\n<li>b</li>\n</ul></li>\n<li>Two</li>\n<li value=\"5\">Five</li>\n</ol>")
+        self.assertEqual(self.html("Hi\n\n  • a\n  • b"), "<p>Hi</p>\n<ul>\n<li>a</li>\n<li>b</li>\n</ul>")
+
+    def test_a_lone_dash_or_number_stays_as_typed(self):
+        for text in ("See you then\n- Kim", "3. That one", "-5 degrees\n-6 degrees", "2026. A good year\n2027. Better"):
+            self.assertEqual(self.html(text), f"<p>{text}</p>".replace("\n", "<br>\n"))
+
+    def test_a_reply_keeps_its_thread_and_copies(self):
+        bridge.send_mail(draft(cc="pat@example.com", reply_to_message_id="r1"))
+        self.assertEqual([self.flag(name) for name in ("--reply-to-message-id", "--cc", "--signature-from")],
+                         ["r1", "pat@example.com", "me@example.com"])
+
+    def test_no_saved_signature_still_sends(self):
+        self.signature = finished(stdout='{"sendAs": {"sendAsEmail": "me@example.com"}}')
+        self.gog.return_value = subprocess.CompletedProcess(
+            [], 0, stdout='{"messageId": "m1"}', stderr="Warning: no signature configured for me@example.com")
+        self.assertEqual(bridge.send_mail(draft()), {"sent": True, "id": "m1"})
+
+    def test_an_unreadable_signature_sends_nothing_and_can_be_tried_again(self):
+        for problem in (finished(5, ""), subprocess.TimeoutExpired("gog", 12)):
+            self.signature = problem
+            with self.assertRaisesRegex(ValueError, "signature for me@example.com couldn't be read. Nothing went out"):
+                bridge.send_mail(draft())
+        self.gog.assert_not_called()
+        self.assertFalse(self.sent.exists())
+        # Read once, then lost as gog sent: it stops there too, and says what failed.
+        self.signature = finished(stdout="{}")
+        self.gog.return_value = subprocess.CompletedProcess([], 1, stdout="", stderr="fetch signature for me@example.com: EOF")
+        with self.assertRaisesRegex(ValueError, "signature for me@example.com couldn't be read"):
+            bridge.send_mail(draft())
+        self.gog.return_value = finished()
+        self.assertTrue(bridge.send_mail(draft())["sent"])
+        # A card that went out says so, whatever its signature does now.
+        self.signature = finished(5, "")
+        self.assertTrue(bridge.send_mail(draft())["repeat"])
+
+    def test_an_unreadable_signature_leaves_a_durable_card_open(self):
+        home = self.sent.parent
+        store = bridge.DecisionStore(home)
+        card = store.publish("s", {"id": "draft", "app": "Mail", "title": "Draft", "body": "Hi"})
+        fields = draft(profile="bot", session="s", decision=card["decision"]["token"])
+        with mock.patch.object(bridge, "homes", return_value={"bot": home}):
+            self.signature = finished(5, "")
+            with self.assertRaisesRegex(ValueError, "couldn't be read"):
+                bridge.send_mail(fields)
+            self.signature = finished(stdout="{}")
+            self.assertTrue(bridge.send_mail(fields)["sent"])
+
+    def test_a_dry_run_reads_no_signature(self):
+        self.gog.return_value = finished(0, "{}")
+        bridge.send_mail(draft(dry_run=True))
+        self.assertEqual(self.looked, [])
+
+    def test_a_prepared_reply_isnt_asked_for_a_name(self):
+        self.assertNotIn("signed", bridge.MAIL_NOTE_INSTRUCTIONS)
+        self.assertIn("no\n   sign-off or name", bridge.MAIL_NOTE_INSTRUCTIONS)
 
 
 class InboxTests(unittest.TestCase):
@@ -2479,7 +2613,7 @@ class DecisionTests(BuildTests):
 
     def setUp(self):
         super().setUp()
-        self.ran, self.events, self.sent = [], [], []
+        self.ran, self.events, self.sent, self.pages = [], [], [], []
         self.newest = {"id": "a1", "from": "Dana <dana@acme.io>", "to": "me@own.io, lee@acme.io", "sent": False,
                        "at": time.time() - 3600, "says": "Can you do 60 days?"}
         for name, value in (("MAIL_SENT", "sent.json"), ("INVITES_SENT", "invites.json")):
@@ -2506,6 +2640,7 @@ class DecisionTests(BuildTests):
             out = {"body": "Can you do 60 days?\n\nDana"}
         elif args[:2] in (["gmail", "send"], ["calendar", "create"]):
             self.sent.append((args, stdin))
+            self.pages += [pathlib.Path(a.split("=", 1)[1]).read_text() for a in args if a.startswith("--body-html-file=")]
             out = {"id": "x9"}
         return subprocess.CompletedProcess(args, 0, stdout=json.dumps(out), stderr="")
 
@@ -2580,6 +2715,19 @@ class DecisionTests(BuildTests):
                          (1, [], [], "done", self.DANA))
         # The next brief still thinks it's open: the same message isn't answered twice.
         self.assertEqual(self.write(name, [self.LETTER], actions=[{**self.REPLY, "text": "Reply to Dana"}])["drafts"], [])
+
+    def test_a_draft_goes_out_with_the_signature_and_isnt_signed_twice(self):
+        name = self.project()
+        [draft] = self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]
+        told = self.wrote[1][0]
+        self.assertIn("no sign-off or name", told)
+        self.assertNotIn("signed", told)
+        self.send(name, draft, body="Hi Dana,\n\n60 days <works>: [terms](https://acme.io/t)")
+        [(args, plain)] = self.sent
+        self.assertIn(f"--signature-from={self.ME}", args)
+        self.assertIn("--reply-to-message-id=a1", args)
+        self.assertEqual(plain, "Hi Dana,\n\n60 days <works>: terms (https://acme.io/t)")
+        self.assertEqual(self.pages, ['<p>Hi Dana,</p>\n<p>60 days &lt;works&gt;: <a href="https://acme.io/t">terms</a></p>'])
 
     def test_a_failed_send_leaves_the_draft_there(self):
         name = self.project()
