@@ -299,6 +299,10 @@ Why things are built the way they are, and the traps already hit. Check here bef
   send and a browser entry. Dropped quietly, since refusing cost a second model turn for a card that was
   otherwise right. An older app ignores `info` and reads the Mac's waiting list, so it agrees while the Mac is
   reachable.
+- Promises (`PROMISE_GUIDE`): nothing wakes a bot after its reply, so a check it offers has to be scheduled in that turn.
+  Left alone, a bot omits `deliver`, and Hermes then writes the result into the chat's history as a note: no turn, no push
+  (`deliver_to_local_chat`). The guide asks for `bot-chat`, which is a real message, and for a repeat count, or a watch on
+  a price ran for ever. It's sent whether or not Information cards is on. `scripts/promise-check.py` measures it.
 - Routine results (`ROUTINE_GUIDE`): a routine's output is handed to the bot's chat with no app marker, so it
   got no guide at all. Over two weeks of the owner's bots, 60 of 322 such turns answered with a card and 128
   with three or more bullets. The guide rides on `routine_name(user_message)`, after the morning brief's veto,
