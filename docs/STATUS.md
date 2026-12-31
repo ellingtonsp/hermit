@@ -32,6 +32,17 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
+## Why a card changed or closed (2026-12-30, unreleased, bridge 0.75.56)
+
+- A changed question says what changed, a closed or replaced card says why and leads to the new one, and dismissing one takes an
+  optional reason that its bot is told.
+- **iPhone simulator (demo), with made-up reasons:** all of these in a chat, the first in Waiting on You, dark mode, giving a
+  reason, and the link to the new card.
+- **Sonnet, on made-up cards:** it said why on 15 of 15 changed cards. Told why an offer was dismissed, it brought the same
+  one back in 0 of 6 tries, against 6 of 6 without the reason, and still raised the other request each time.
+- **Not tested:** a real bot, a real phone, the Mac app and iPad, the hold menu on ×, and Hermit's largest text size.
+- Project briefs don't read the reasons yet. Changes made before this version have none.
+
 ## Richer cards (2026-12-30, unreleased, bridge 0.75.54)
 
 - Bots can give a card its own icon, color and cover, and draw charts, bars, donuts, rings, timelines, heatmaps and callouts. The

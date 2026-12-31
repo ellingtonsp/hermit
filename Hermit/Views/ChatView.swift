@@ -458,6 +458,7 @@ struct ChatView: View {
                             withAnimation(.snappy) { replyingTo = text }
                             composerFocused = true
                         })
+                        .environment(\.showCard, ReplyAction { jump(to: $0) })
                 },
                 live: { TranscriptLive(chat: chat, voice: voice, dictation: dictation, call: call).environment(store).environment(\.openURL, OpenURLAction { url in
                     open(url)

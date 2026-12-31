@@ -160,7 +160,7 @@ struct DecisionDeck: View {
                 .accessibilityLabel("Open in \(bot(card)?.name ?? "its chat")")
                 MoveCardButton { day in put(off: card, until: day) }.padding(.trailing, -12)
                 // Any card can go: not relevant, nothing to do.
-                RequestDismissButton { dismiss(card) }
+                RequestDismissButton { why in dismiss(card, why: why) }
             }
             if let bot = bot(card), let shown = fullCard(card, in: store.chat(for: bot)) ?? card.card, MailNote.about(shown) != nil {
                 // A notice that someone wrote: the email itself, and the reply ready to send.
@@ -235,12 +235,12 @@ struct DecisionDeck: View {
     }
 
     /// Not relevant: it stops waiting everywhere, and its own chat shows it as not needed.
-    private func dismiss(_ card: DeckCard) {
+    private func dismiss(_ card: DeckCard, why: String?) {
         guard let bot = bot(card) else { return }
         Haptics.tap()
         withAnimation(.snappy) {
             handled[card.id] = "Not needed"
-            store.chat(for: bot).close(card: card.message, dismissed: true, session: card.session)
+            store.chat(for: bot).close(card: card.message, dismissed: true, session: card.session, why: why)
         }
         tray.add(card, label: "Dismissed", note: "Not needed")
     }

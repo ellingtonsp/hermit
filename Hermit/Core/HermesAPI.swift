@@ -412,9 +412,11 @@ struct HermesAPI: Sendable {
 
     /// Stops a card waiting on you everywhere: Home, Needs You and other devices.
     /// `label` is what was chosen, kept on the Mac so the card shows it in its own chat wherever it was answered.
-    func closeCard(session: String, card: String, dismissed: Bool, label: String? = nil) async throws {
+    /// `why` is your reason for dismissing it, which its bot is told.
+    func closeCard(session: String, card: String, dismissed: Bool, label: String? = nil, why: String? = nil) async throws {
         var fields: [String: Any] = ["profile": profile, "session": session, "card": card, "dismissed": dismissed]
         if let label { fields["label"] = label }
+        if let why { fields["why"] = why }
         try await bridgePost("/inbox/close", body: JSONSerialization.data(withJSONObject: fields))
     }
 
@@ -425,12 +427,17 @@ struct HermesAPI: Sendable {
         try await bridgePost("/inbox/move", body: JSONSerialization.data(withJSONObject: fields))
     }
 
-    /// What was chosen on this chat's answered cards, from any device or page. Empty from an older Mac.
-    func cardAnswers(session: String) async throws -> [String: String] {
-        struct Answers: Decodable { let answers: [String: String] }
+    struct CardAnswers: Decodable {
+        let answers: [String: String]
+        /// Nil from an older Mac.
+        var history: [String: CardHistory]?
+    }
+
+    /// What was chosen on this chat's answered cards, from any device or page, and why cards changed or closed.
+    func cardAnswers(session: String) async throws -> CardAnswers {
         var parts = URLComponents()
         parts.queryItems = [URLQueryItem(name: "profile", value: profile), URLQueryItem(name: "session", value: session)]
-        return try JSONDecoder().decode(Answers.self, from: await send(bridgeRequest("/inbox/answers?" + (parts.percentEncodedQuery ?? "")))).answers
+        return try JSONDecoder().decode(CardAnswers.self, from: await send(bridgeRequest("/inbox/answers?" + (parts.percentEncodedQuery ?? ""))))
     }
 
     func markInbox(session: String, unread: Bool) async throws {

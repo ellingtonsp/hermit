@@ -48,6 +48,18 @@ Browser entry text is never stored in the decision registry. Native device-only 
 Apple's message composer and local calendar/reminder writes) retain their existing app handling;
 this change does not add a distributed transaction around those operating-system interfaces.
 
+## Why a card changed or closed
+
+The `notes` table keeps short reasons beside the cards, one of each kind for a revision, and the first one said stays:
+
+- `revised`: the bot's `change` on `hermes_card`, for the revision it made. It isn't part of the card's content, so it
+  never makes a revision. The tool asks for one when an open question changes without it, but still shows the card.
+- `dismissed`: the owner's reason. The decision's own `reason` stays "Not needed", which every device compares against.
+
+A bot's reason for `clear` or `supersede` is the decision's `reason`, as before. `history` puts these together for the app
+(`GET /inbox/answers`), naming the version showing now and, for a replaced card, the current version of its replacement.
+The owner's reasons from the last 14 days, at most five and only from that chat, are added to the bot's turns there.
+
 ## Agent tools and compaction
 
 `hermit_decision` is scoped to the executing bot and session:

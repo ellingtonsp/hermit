@@ -166,8 +166,8 @@ private struct WaitingSection: View {
                     // A card the chat can't show here, because it's far back or was already answered on this
                     // device, can still be cleared. An approval has to be answered in its chat.
                     if let card = need.card {
-                        RequestDismissButton {
-                            withAnimation(.snappy) { chat.close(card: card, dismissed: true) }
+                        RequestDismissButton { why in
+                            withAnimation(.snappy) { chat.close(card: card, dismissed: true, why: why) }
                         }
                     }
                 }
@@ -218,10 +218,11 @@ private struct WaitingCard: View {
                     MoveCardButton { store.moveCard(id, session: session, profile: chat.bot.profile, to: $0) }
                         .padding(.trailing, -12)
                 }
-                RequestDismissButton {
-                    withAnimation(.snappy) { chat.close(card: id, dismissed: true) }
+                RequestDismissButton { why in
+                    withAnimation(.snappy) { chat.close(card: id, dismissed: true, why: why) }
                 }
             }
+            if let changes = chat.cardHistory[id]?.changes { CardChangesView(changes: changes) }
             // Drafts still open in full for review before anything is sent.
             if card.isMailDraft || card.message != nil {
                 DecisionChoiceButton(title: "Review", primary: true, action: openInChat)
