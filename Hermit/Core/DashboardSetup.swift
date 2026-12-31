@@ -50,11 +50,27 @@ final class DashboardSetup {
         return url
     }
 
-    /// Validate the returned server before offering consent; approval never permits public HTTP.
-    static func needsPairingApproval(_ address: String, approvedHTTPOrigin: String?) throws -> Bool {
+    /// Whether the address a bot reported is the dashboard's own computer: the same host, or a name in the same
+    /// tailnet. Any other Tailscale name could be a stranger's, since anyone can make one public.
+    static func isSameServer(_ address: String, as dashboard: String) -> Bool {
+        func host(_ text: String) -> String? {
+            URL(string: text.contains("://") ? text : "https://" + text)?.host()?.lowercased()
+        }
+        func tailnet(_ host: String) -> String? {
+            let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+            return host.hasSuffix(".ts.net") && parts.count == 4 ? parts.suffix(3).joined(separator: ".") : nil
+        }
+        guard let found = host(address), let own = host(dashboard.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
+        return found == own || (tailnet(found) != nil && tailnet(found) == tailnet(own))
+    }
+
+    /// Validate the returned server before offering consent; approval never permits public HTTP. The address comes
+    /// from a bot's words, so one that isn't the dashboard's own computer waits for the owner too.
+    static func needsPairingApproval(_ address: String, dashboard: String, approvedHTTPOrigin: String?) throws -> Bool {
         guard let url = URL(string: address) else { throw ServerAddress.Problem.invalid }
         _ = try ServerAddress.validate(address, approvedHTTPOrigin: ServerAddress.origin(url))
-        return url.scheme?.lowercased() == "http" && ServerAddress.origin(url) != approvedHTTPOrigin
+        return !isSameServer(address, as: dashboard)
+            || (url.scheme?.lowercased() == "http" && ServerAddress.origin(url) != approvedHTTPOrigin)
     }
 
     func start(address: String, username: String, password: String, store: AppStore,
@@ -68,7 +84,7 @@ final class DashboardSetup {
         do {
             let found = try await prepare(address: address, username: username, password: password,
                                           approvedHTTPOrigin: approvedHTTPOrigin)
-            if try Self.needsPairingApproval(found.address, approvedHTTPOrigin: approvedHTTPOrigin) {
+            if try Self.needsPairingApproval(found.address, dashboard: address, approvedHTTPOrigin: approvedHTTPOrigin) {
                 pendingPairing = found
                 status = nil
                 return

@@ -33,14 +33,33 @@ struct DashboardTransportTests {
 
     @Test func returnedHTTPRequiresItsOwnApprovalWhenOriginChanges() throws {
         let approved = "http://bot.local:8080"
-        #expect(try !DashboardSetup.needsPairingApproval(approved, approvedHTTPOrigin: approved))
-        #expect(try DashboardSetup.needsPairingApproval("http://bot.local:8650", approvedHTTPOrigin: approved))
-        #expect(try DashboardSetup.needsPairingApproval("http://other.local:8080", approvedHTTPOrigin: approved))
-        #expect(try DashboardSetup.needsPairingApproval(approved, approvedHTTPOrigin: nil))
+        #expect(try !DashboardSetup.needsPairingApproval(approved, dashboard: approved, approvedHTTPOrigin: approved))
+        #expect(try DashboardSetup.needsPairingApproval("http://bot.local:8650", dashboard: approved, approvedHTTPOrigin: approved))
+        #expect(try DashboardSetup.needsPairingApproval("http://other.local:8080", dashboard: approved, approvedHTTPOrigin: approved))
+        #expect(try DashboardSetup.needsPairingApproval(approved, dashboard: approved, approvedHTTPOrigin: nil))
         #expect(throws: ServerAddress.Problem.self) {
-            try DashboardSetup.needsPairingApproval("http://example.com", approvedHTTPOrigin: nil)
+            try DashboardSetup.needsPairingApproval("http://example.com", dashboard: approved, approvedHTTPOrigin: nil)
         }
-        #expect(try !DashboardSetup.needsPairingApproval("https://bot.local:8444", approvedHTTPOrigin: nil))
+        #expect(try !DashboardSetup.needsPairingApproval("https://bot.local:8444", dashboard: approved, approvedHTTPOrigin: nil))
+    }
+
+    /// The address is a bot's word for it, and the pairing code goes there.
+    @Test func anAddressThatIsntTheDashboardsOwnWaitsForTheOwner() throws {
+        func waits(_ found: String, _ dashboard: String) throws -> Bool {
+            try DashboardSetup.needsPairingApproval(found, dashboard: dashboard, approvedHTTPOrigin: nil)
+        }
+        #expect(try !waits("https://mac.tail1.ts.net:8444", "https://mac.tail1.ts.net"))
+        #expect(try !waits("https://mac.tail1.ts.net:8444", " Dash.tail1.ts.net/ui "))
+        #expect(try !waits("https://hermes.example.com:8444", "https://hermes.example.com"))
+        // Someone else's tailnet can be open to everyone, so its name proves nothing.
+        #expect(try waits("https://mac.tail2.ts.net:8444", "https://mac.tail1.ts.net"))
+        #expect(try waits("https://mac.tail1.ts.net:8444", "https://hermes.example.com"))
+        #expect(try waits("https://other.example.com", "https://hermes.example.com"))
+        #expect(try waits("https://mac.tail1.ts.net.example.com", "https://mac.tail1.ts.net"))
+        #expect(try waits("https://x.mac.tail1.ts.net", "https://mac.tail1.ts.net"))
+        // The part before an @ is a user name, not the host, and is refused outright.
+        #expect(throws: ServerAddress.Problem.self) { try waits("https://mac.tail1.ts.net@example.com", "https://mac.tail1.ts.net") }
+        #expect(!DashboardSetup.isSameServer("https://mac.tail1.ts.net@example.com", as: "https://mac.tail1.ts.net"))
     }
 
     @Test func readsHTTPSetupOutput() {
@@ -80,7 +99,7 @@ struct DashboardTransportLiveTests {
         // A second run must not reuse the previous result, session ID, ticket or cookies.
         let second = try await run(setup, mode: "different")
         #expect(second.address != first.address)
-        #expect(try DashboardSetup.needsPairingApproval(second.address, approvedHTTPOrigin: Self.address))
+        #expect(try DashboardSetup.needsPairingApproval(second.address, dashboard: Self.address ?? "", approvedHTTPOrigin: Self.address))
     }
 
     @Test(.enabled(if: address != nil)) func redirectsDoNotReceiveCredentialsOrTickets() async throws {

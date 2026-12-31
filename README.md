@@ -739,6 +739,9 @@ send the crash report. Nothing leaves the device until someone taps Send.
   Mac itself: run `hermes hermit setup --computer` in a terminal there and pick it from the list. After that, a
   device that's allowed can allow another. One allowed the terminal has it already. Each still has its own
   switch under Integrations, and only an allowed device can turn those on, or the Terminal's.
+- **Sending, device by device:** **Send mail and invites** beside each device lets Send work there, on cards and on a project's
+  page. Devices paired before bridge 0.75.61 keep it. On a new install the first is chosen on the computer, with
+  `hermes hermit setup --mail`, and it can allow the others. One allowed the computer or the terminal has it already.
 - **Text size:** Small, Default, Large or Largest, for every screen in the app and not only messages.
 - **Bot icon border:** None, Round or Square (with rounded corners) puts each bot's face on a tile of its own
   color, everywhere a face shows. A photo fills the whole tile instead. Choosing one ("Use a photo" under
@@ -848,6 +851,8 @@ Tailscale running on both endpoints, or a network whose security you accept. Her
 sending your dashboard password over that connection. Its setup chat uses the matching WebSocket transport.
 If setup returns a different HTTP host or port, Hermit asks for separate approval before sending the pairing
 code there. Dashboard sign-in does not follow redirects; enter the final dashboard address.
+If your bot reports an address that isn't the dashboard's own host, or a name in the same tailnet, Hermit shows it and waits
+for you before sending the pairing code there.
 Proxy-based code-free pairing still requires HTTPS. App authentication is required for both transports.
 No bridge update is needed.
 
@@ -1293,7 +1298,7 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `ANY /hermes/<profile>/...` | A device key, or that profile's key | Passed to that profile's own API with its real key put in |
 | `GET /access/devices` | Any key | The devices that hold a key of their own, and whether only those are accepted |
 | `POST /access/enroll`, `/access/revoke`, `/access/settings` | Any key | Give a device its own key, take one away, or stop accepting profile keys |
-| `POST /access/terminal`, `/access/computer` | A device key already allowed it | Allow another device the terminal, or the screen, bot browser, saved logins and Watching |
+| `POST /access/terminal`, `/access/computer`, `/access/mail` | A device key already allowed it | Allow another device the terminal, or the screen, bot browser, saved logins and Watching, or sending mail and invites |
 | `GET /updates/bridge`, `POST /updates/bridge` | Any key | The installed and published plugin versions, and start an update |
 | `GET /updates/mac`, `/updates/mac/download` | Any key | A Mac build hosted on this Mac, from an older setup. The app reads `mac.json` on `hermit-bridge` first |
 | `GET /bots/<profile>/files`, `GET` and `POST /bots/<profile>/file` | That profile's key | A bot's soul, memory and skills: the list, one file, and saving one |
@@ -1329,9 +1334,9 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /controls/correct` | That profile's key | Steer or redirect the running turn with new text |
 | `POST /controls/session` | That profile's key | The chat's own controls: context breakdown, the command list, helpers, and running a slash command |
 | `GET /mail/accounts` | Any key | Addresses `gog` can send from, cached for 10 minutes |
-| `POST /mail/send` | Any key | Send a mail card once. `dry_run: true` checks without sending |
+| `POST /mail/send` | A device key allowed to send | Send a mail card once. `dry_run: true` checks without sending |
 | `GET /calendar/accounts` | Any key | Google accounts `gog` can make events with |
-| `POST /calendar/invite` | Any key | Create an event with guests once, and have Google email them. `dry_run: true` checks without sending |
+| `POST /calendar/invite` | A device key allowed to send | Create an event with guests once, and have Google email them. `dry_run: true` checks without sending |
 | `GET /recap?profile=&session=` | That profile's key | Where a chat was left, written once for each state of the chat |
 | `GET /next-message?profile=&session=` | That profile's key | What the owner might send next, written once for each reply by the chat's own model, or `null` |
 | `GET /next-message/settings`, `POST` | Any key | The model that writes suggestions for every bot, or `null` for each bot's own, and the models to choose from |
@@ -1407,12 +1412,10 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   details. Keys live in a device-only iOS Keychain group, shared only with the share extension.
 - **Shared bridge routes:** the "Any key" routes accept any paired key, which suits a single owner. Group
   routes in particular aren't limited to the key's own profile.
-- **Sending mail:** `/mail/send` accepts any paired key, and it sends from your Google account with no
-  agent involved. A bot with terminal access can read its own key, so it could call this route. Those bots
-  could already run `gog` the same way, so this adds little, but a bot told not to email isn't technically
-  stopped from doing so.
-- **Sending invitations:** `/calendar/invite` is the same: any paired key can create an event and have
-  Google email its guests.
+- **Sending as you:** `/mail/send`, `/calendar/invite` and Send on a project's page email people and make events from your
+  Google account with no agent involved, so they take a device you've allowed. A bot's own key is refused, and so is a
+  device key made with one. A bot with terminal access can still run `gog` itself, so a bot told not to email isn't
+  technically stopped from doing so.
 - **Device keys:** a device can hold a key of its own in place of the profile keys, which are the same on
   every device ever paired. The bridge keeps only its hash, passes that device's requests on to Hermes with
   the real key, and can take one device's key away without touching the rest. Once every device has one,
