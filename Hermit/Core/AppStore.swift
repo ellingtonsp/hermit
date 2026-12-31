@@ -667,7 +667,7 @@ final class AppStore {
     /// Saved settings that hold something from a chat, most of them one for each session or bot.
     nonisolated static func isFromChats(_ key: String) -> Bool {
         ["summaries", "groupPrefs", "dismissedHelpers"].contains(key)
-            || ["answeredCards.", "editedCards.", "soloTaken.", "invite.", "inviteSent.", "recap.seen.", "lastRead.", "sessionPills.",
+            || ["answeredCards.", "dismissedWhy.", "editedCards.", "soloTaken.", "invite.", "inviteSent.", "recap.seen.", "lastRead.", "sessionPills.",
              "archivedSessions.", "appleItems.", "growthSeen."]
                 .contains { key.hasPrefix($0) }
     }

@@ -163,6 +163,50 @@ class DecisionStoreTests(unittest.TestCase):
             self.store.publish('s', self.card)
         self.assertEqual(self.store.list('s', 'open'), [])
 
+    def test_a_change_says_why_and_keeps_the_earlier_reasons(self):
+        first = self.store.publish('s', self.card, 'Not a change')
+        self.assertEqual(self.store.history('s'), {})
+        self.store.publish('s', {**self.card, 'title': 'Which region?'}, ' The server\n moved. ')
+        last = self.store.publish('s', {**self.card, 'title': 'Which zone?'}, 'Regions have zones.')
+        # The same card again, and an old one, add nothing.
+        self.store.publish('s', {**self.card, 'title': 'Which zone?'}, 'Something else')
+        self.store.publish('s', self.card, 'Back to the start')
+        history = self.store.history('s')
+        self.assertEqual(list(history), [last['decision']['token']])
+        self.assertEqual([c['why'] for c in history[last['decision']['token']]['changes']], ['Regions have zones.', 'The server moved.'])
+        self.assertNotIn(first['decision']['token'], history)
+
+    def test_a_closed_card_says_why_and_leads_to_the_card_that_replaced_it(self):
+        old = self.store.publish('s', self.card)['decision']['token']
+        new = self.store.publish('s', {**self.card, 'id': 'next'})['decision']['token']
+        self.store.supersede('s', old, new, 'Plans changed.')
+        latest = self.store.publish('s', {**self.card, 'id': 'next', 'title': 'Which now?'})['decision']['token']
+        closed = self.store.history('s')[old]['closed']
+        self.assertEqual((closed['how'], closed['why'], closed['next']), ('replaced', 'Plans changed.', latest))
+        self.store.close('s', latest, 'dismissed', 'Dana chose already.')
+        self.assertEqual(self.store.history('s')[latest]['closed']['how'], 'closed')
+
+    def test_the_owners_reason_stays_apart_from_the_answer(self):
+        quiet = self.store.publish('s', {**self.card, 'id': 'quiet'})['decision']['token']
+        self.store.close('s', quiet, 'dismissed', 'Not needed')
+        token = self.store.publish('s', self.card)['decision']['token']
+        self.store.close('s', token, 'dismissed', 'Not needed')
+        self.store.close('s', token, 'dismissed', 'Not needed', 'We use Acme now')  # the tap, sent again
+        self.assertEqual(self.store.answers('s')[token], 'Not needed')
+        self.assertEqual(list(self.store.history('s')), [token])
+        self.assertEqual(self.store.history('s')[token]['closed']['how'], 'dismissed')
+        self.assertEqual(self.store.turned_down('s', 0), [{'title': 'Which server?', 'why': 'We use Acme now'}])
+        self.assertEqual((self.store.turned_down('s', time.time() + 1), self.store.turned_down('other', 0)), ([], []))
+
+    def test_an_older_database_gets_the_new_table(self):
+        self.store.publish('s', self.card)
+        with sqlite3.connect(self.store.path) as db:
+            db.execute('DROP TABLE notes')
+            db.execute('PRAGMA user_version=1')
+        store = DecisionStore(self.home)
+        self.assertEqual(store.history('s'), {})
+        self.assertEqual(len(store.list('s', 'open')), 1)
+
     def test_context_loss_does_not_lose_connector_definition(self):
         card = self.store.publish('s', {**self.card, 'actions': [{'label': 'Run', 'call': 'mcp_fake_read'}]})
         restored = DecisionStore(self.home).action('s', card['decision']['token'], 'Run')

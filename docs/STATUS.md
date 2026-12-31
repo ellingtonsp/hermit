@@ -32,7 +32,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
-## Bots asked once for each open item (2026-12-30, unreleased, bridge 0.75.55)
+## Bots asked once for each open item (2026-12-30, unreleased, bridge 0.75.57)
 
 - A reworded item isn't sent to a bot again, one that waits on something happening is held until it has, and a draft the owner
   turned down stays down until something newer comes in. A project's page says what an item waits on.
@@ -43,6 +43,17 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
   asked for once in 5 of 5 after a new email. Main asked again in 25 of 30 and 15 of 15. The 14 older brief checks were unchanged.
 - **Not tested:** a real bot's run from start to finish, how "Waits on" looks on a screen (only that the app reads it), and any
   model but Sonnet.
+
+## Why a card changed or closed (2026-12-30, unreleased, bridge 0.75.56)
+
+- A changed question says what changed, a closed or replaced card says why and leads to the new one, and dismissing one takes an
+  optional reason that its bot is told.
+- **iPhone simulator (demo), with made-up reasons:** all of these in a chat, the first in Waiting on You, dark mode, giving a
+  reason, and the link to the new card.
+- **Sonnet, on made-up cards:** it said why on 15 of 15 changed cards. Told why an offer was dismissed, it brought the same
+  one back in 0 of 6 tries, against 6 of 6 without the reason, and still raised the other request each time.
+- **Not tested:** a real bot, a real phone, the Mac app and iPad, the hold menu on ×, and Hermit's largest text size.
+- Project briefs don't read the reasons yet. Changes made before this version have none.
 
 ## Richer cards (2026-12-30, unreleased, bridge 0.75.54)
 

@@ -578,7 +578,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
   date moved later. `write_brief` prepares even when the brief stays as it is, and `pages_due` wakes a project that
   went quiet by itself when something in it comes due; without those, nothing would notice the day. Changing what
   briefs are asked for means raising `BRIEF_ASKS`, or kept ones go on without it for three days.
-- **Asked once (bridge 0.75.55).** The mark alone wasn't enough: a different mix of the same notes, or the bot's own "not ready"
+- **Asked once (bridge 0.75.57).** The mark alone wasn't enough: a different mix of the same notes, or the bot's own "not ready"
   cited back as talk, made a new key, and one item was asked for six times in four days. Now `asked` on the project keeps
   the last 20 requests with what each rested on and the bot's last words in that run (`asked_reply` reads them from the
   chat when the next brief is written, for up to two days). The brief reads them as "asked before", and an action can

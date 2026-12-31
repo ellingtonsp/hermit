@@ -22,6 +22,7 @@ struct RichCardView: View {
     /// Set where a card can be talked about: the chat quotes it above the composer, Waiting on You opens its
     /// chat that way. For when none of the card's choices is right.
     @Environment(\.replyToMessage) private var replyToMessage
+    @Environment(\.showCard) private var showCard
     @State private var fieldValues: [String: String] = [:]
     @State private var bodyText: String?
     @FocusState private var focusedField: String?
@@ -40,6 +41,8 @@ struct RichCardView: View {
     private var resolvedAnswer: String? {
         answered ?? card.decisionAnswer
     }
+
+    private var history: CardHistory? { mailCard.flatMap { mail?.cardHistory[$0] } }
 
     private var isDraft: Bool {
         resolvedAnswer == nil && card.isMailDraft
@@ -117,6 +120,8 @@ struct RichCardView: View {
             if let subtitle = card.subtitle, !subtitle.isEmpty {
                 Text(subtitle).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
             }
+            // Above the choices, since it may change what you'd pick.
+            if let changes = history?.changes { CardChangesView(changes: changes) }
             if resolvedAnswer == nil, solo == nil, let mail, let mailCard {
                 CardDayLine(session: mailSession ?? mail.bot.sessionId, card: mailCard)
             }
@@ -412,7 +417,24 @@ struct RichCardView: View {
         if let solo {
             soloFooter(solo)
         } else if let answered = resolvedAnswer {
-            if !isQuestion { Text(answered).font(.system(size: scaled(16))).foregroundStyle(Theme.secondary) }
+            // A question shows its answer on the option itself, unless it closed without one.
+            if let closing = history?.closing() {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(closing).fixedSize(horizontal: false, vertical: true)
+                    if let next = history?.closed?.next, let showCard {
+                        Button("See the new card") { showCard(next) }
+                            .buttonStyle(.plain)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.primary)
+                            .frame(minHeight: 32)
+                            .contentShape(Rectangle())
+                    }
+                }
+                .font(.system(size: scaled(16)))
+                .foregroundStyle(Theme.secondary)
+            } else if !isQuestion {
+                Text(answered).font(.system(size: scaled(16))).foregroundStyle(Theme.secondary)
+            }
         } else if card.status != nil || !buttons.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 if let status = card.status, !fitsBesideButtons(status) {

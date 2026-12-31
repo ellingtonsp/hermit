@@ -5455,6 +5455,13 @@ class DurableInboxTests(InboxTests):
         self.assertEqual(answers[card["decision"]["token"]], "Not needed")
         self.assertEqual(answers["3"], "Not needed")
 
+    def test_a_reason_for_dismissing_is_kept_beside_the_answer(self):
+        token = self.publish()["decision"]["token"]
+        bridge.inbox_close("family", "s1", token, "dismissed", "Not needed", "We went another way")
+        self.assertEqual(bridge.card_answers("family", "s1")[token], "Not needed")
+        self.assertEqual(bridge.card_history("family", "s1")[token]["closed"]["why"], "We went another way")
+        self.assertEqual(bridge.card_history("nobody", "s1"), {})
+
     def test_same_generic_reply_does_not_answer_a_durable_question(self):
         card = self.publish()
         self.add("tool", json.dumps({"card": card}), tool="hermes_card")

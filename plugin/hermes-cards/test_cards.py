@@ -1543,6 +1543,24 @@ class DurableCardTests(CardCallTests):
         context = cards.on_pre_llm_call(user_message="Continue", session_id="s", conversation_history=[])
         self.assertIn(card["decision"]["token"], context["context"])
 
+    def test_a_changed_question_says_why_or_is_asked_to(self):
+        ask = {**self.card, "id": "ask", "actions": [{"label": "A", "message": "Use A"}]}
+        send = lambda **more: json.loads(cards.handle({**ask, **more}, session_id="s"))
+        self.assertNotIn("`change`", send()["note"])
+        self.assertIn("`change`", send(title="Second")["note"])
+        third = send(title="Third", change="Dana moved it")
+        self.assertNotIn("`change`", third["note"])
+        self.assertNotIn("change", third["card"])
+        self.assertEqual(cards._decision_store().history("s")[third["card"]["decision"]["token"]]["changes"][0]["why"], "Dana moved it")
+        self.assertNotIn("`change`", send(title="Fourth", info=True)["note"])  # a card that only tells
+
+    def test_the_bot_hears_why_a_card_was_dismissed(self):
+        token = self.publish()["decision"]["token"]
+        cards._decision_store().close("s", token, "dismissed", "Not needed", "We already launched")
+        context = cards.on_pre_llm_call(user_message="Continue", session_id="s", conversation_history=[])["context"]
+        self.assertIn("We already launched", context)
+        self.assertNotIn(token, context)
+
     def test_message_answer_after_compaction_restores_card_and_rejects_replay(self):
         card = self.publish(actions=[{"label": "A", "message": "Use A"}])
         token = card["decision"]["token"]
