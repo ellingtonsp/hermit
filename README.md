@@ -1037,6 +1037,8 @@ card, in its body or a text block, and can be up to 4,000 characters. Copying do
 the button stays after the card is answered. Mail and Messages cards don't take one. Bots can use it once every
 copy of Hermit that gets your notifications is new enough. Until then they're told to use a code block.
 
+![A card with a Copy button: before, just after copying, and still there once the card is answered](docs/images/copy-button-light.png)
+
 To ask a question, use app `Question`, the question as the title, and one `option` action per choice.
 Hermes's own `clarify` tool can't reach the phone from Bot Chat.
 
