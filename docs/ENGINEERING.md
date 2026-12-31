@@ -344,6 +344,14 @@ Why things are built the way they are, and the traps already hit. Check here bef
   bridge refuses (Card helpers off, an older bridge) falls back to the queue, pinned so it can't loop. Waiting
   on You no longer greys its buttons while a bot works, and a card with a helper on it leaves the list until it
   fails. Settings → Cards → Card helpers, on by default, enforced in `start_solo`.
+- Copy buttons (`copy`) stay on the device: `RichCardView.run` hands them to `CardCopy` before anything else. They have no
+  `message`, which is what makes a card wait, so neither the bridge nor the app counts one. The plugin refuses text
+  over the limit rather than cutting it, and text the finished card doesn't show in its body or a text block, apart from
+  spacing. A markdown link counts as its words alone, since its address is hidden. An older app does nothing on a tap (the
+  button has no message to send), so each app sends `can: ["copy"]` to `POST /devices` and the plugin refuses the
+  button unless every entry in `devices.json` has it: a card shows on all of them. An app without notifications never
+  registers, so the plugin can't know about it, and an old install that's never opened again holds copying back until Apple
+  refuses its token.
 - `{{input.x}}` is left alone when a kind is filled (`fill(..., tapped=False)`), so a template can carry it to the
   card. The app puts entered values into a message itself, but for a call it sends them in the tap's JSON and
   the plugin fills the bot's own `with` (`tapped=True`), after `take_inputs` keeps only plain values.

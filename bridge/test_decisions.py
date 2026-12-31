@@ -221,6 +221,15 @@ class DecisionStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             DecisionStore(self.home / 'other').action('s', card['decision']['token'], 'A')
 
+    def test_a_copy_button_alone_asks_nothing(self):
+        copy = {'label': 'Copy', 'copy': 'Hi Dana'}
+        self.assertEqual(self.store.publish('s', {**self.card, 'id': 'note', 'actions': [copy]})['decision']['state'], 'information')
+        asks = self.store.publish('s', {**self.card, 'id': 'post', 'actions': [copy, {'label': 'Posted', 'message': 'I posted it'}]})
+        self.assertEqual(asks['decision']['state'], 'open')
+        with self.assertRaises(ValueError):
+            self.store.claim('s', asks['decision']['token'], 'Copy', kind='message')
+        self.assertEqual([c['state'] for c in self.store.list('s') if c['card']['id'] == 'post'], ['open'])
+
     def test_information_update_clears_waiting(self):
         self.store.publish('s', self.card)
         self.store.publish('s', {**self.card, 'info': True})

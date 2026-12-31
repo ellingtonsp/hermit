@@ -182,6 +182,8 @@ struct RichCard: Codable, Equatable, Sendable {
         var style: String?
         var message: String?
         var url: String?
+        /// Text for the clipboard, exactly as the bot wrote it. It stays on the device and never answers the card.
+        var copy: String?
         var call: String?
         var with: [String: CardValue]?
         var confirm: Bool?
@@ -336,6 +338,9 @@ struct RichCard: Codable, Equatable, Sendable {
     }
 
     var buttons: [Action] { (actions ?? []).filter { $0.style != "option" } }
+
+    /// Still there once the card is answered, since you often answer first and paste after.
+    var copyButtons: [Action] { buttons.filter { $0.copy != nil } }
 
     var primaryAction: Action? { buttons.last { $0.style == "primary" } ?? buttons.last }
 

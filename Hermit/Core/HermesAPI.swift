@@ -991,7 +991,7 @@ struct HermesAPI: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var fields: [String: Any] = ["token": token, "sandbox": sandbox, "topic": AppIdentity.id, "muted": muted,
                                      "muted_routines": mutedRoutines, "muted_until": mutedUntil, "push_key": PushKey.base64(),
-                                     "rings": botsCanCall, "ringing_routines": ringingRoutines]
+                                     "rings": botsCanCall, "ringing_routines": ringingRoutines, "can": CardCopy.appCan]
         if let callToken { fields["voip_token"] = callToken }
         if let liveToken { fields["live_token"] = liveToken }
         request.httpBody = try JSONSerialization.data(withJSONObject: fields)

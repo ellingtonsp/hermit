@@ -32,6 +32,15 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
+## Copy buttons on cards (2026-12-30, unreleased, bridge 0.75.58)
+
+- A card button can put exact text on the clipboard, says "Copied" for two seconds, and stays after the card is answered.
+- **iPhone simulator (demo), with a made-up message:** line breaks, an emoji and a link copied exactly, and Copy still
+  worked after the other button was tapped. Looked right in light and dark mode and at Hermit's largest text size, which is
+  the app's own setting: like the rest of the app, cards don't follow the system's.
+- **The Mac app (demo)** builds with it and shows the card.
+- **Not tested:** tapping it in the Mac app, hearing it with VoiceOver, a real phone, an iPad, and a real bot choosing it.
+
 ## Bots asked once for each open item (2026-12-30, unreleased, bridge 0.75.57)
 
 - A reworded item isn't sent to a bot again, one that waits on something happening is held until it has, and a draft the owner

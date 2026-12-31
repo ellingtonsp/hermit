@@ -64,6 +64,8 @@ enum MailNote {
     /// A notice about mail, not a draft of it: a draft already shows its words.
     static func about(_ card: RichCard) -> (account: String, id: String)? {
         guard !["mail", "email", "gmail"].contains((card.app ?? "").lowercased()) else { return nil }
+        // Text to copy has to be in view, which the note wouldn't show.
+        guard card.copyButtons.isEmpty else { return nil }
         return MailPreview.reference(card.url) ?? card.actions?.lazy.compactMap { MailPreview.reference($0.url) }.first
     }
 

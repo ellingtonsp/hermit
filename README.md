@@ -1015,8 +1015,8 @@ The card is the tool's JSON result, so it stays in the transcript and survives r
 | `message`, `thread` | object | Messages cards: a text to send, or a conversation the bot read |
 | `info` | boolean | A card that tells rather than asks. Its buttons are offers, so it never waits on you. Ignored on a question, a draft addressed to someone, a text to send and a browser entry |
 
-Each action has a `label`, a `style` and a target: a `message` sent as the user's reply, or an `https://`
-`url` to open. The last `primary` action is the filled button, and `option` shows as a lettered choice.
+Each action has a `label`, a `style` and a target: a `message` sent as the user's reply, an `https://`
+`url` to open, or `copy`, exact text for the clipboard. The last `primary` action is the filled button, and `option` shows as a lettered choice.
 
 ```json
 {
@@ -1031,6 +1031,13 @@ Each action has a `label`, a `style` and a target: a `message` sent as the user'
   ]
 }
 ```
+
+A `copy` button is for words you paste somewhere yourself, such as a LinkedIn message. The text has to be shown on the
+card, in its body or a text block, and can be up to 4,000 characters. Copying doesn't answer the card or reach the bot, and
+the button stays after the card is answered. Mail and Messages cards don't take one. Bots can use it once every
+copy of Hermit that gets your notifications is new enough. Until then they're told to use a code block.
+
+![A card with a Copy button: before, just after copying, and still there once the card is answered](docs/images/copy-button-light.png)
 
 To ask a question, use app `Question`, the question as the title, and one `option` action per choice.
 Hermes's own `clarify` tool can't reach the phone from Bot Chat.
@@ -1345,7 +1352,7 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /inbox/read` | Any key | Mark a chat read or unread |
 | `POST /inbox/close` | Any key | Mark a waiting card answered or not needed, with an optional `why` |
 | `GET /inbox/answers` | Any key | What was chosen on a chat's cards, and why cards changed or closed |
-| `POST /devices` | Any key | Register a device token and muted bots |
+| `POST /devices` | Any key | Register a device token, muted bots and what that version of the app can do (`can`) |
 | `POST /uploads?name=` | Any key | Store a file of up to 25 MB |
 | `GET /file?path=` | Any key | Read back a stored upload only |
 | `GET /groups`, `POST /groups` | Any key | List or create rooms |

@@ -316,6 +316,88 @@ class BlockAndKindTests(unittest.TestCase):
         self.assertIn("lowercase", json.loads(cards.handle_kind({"name": "Bad Name", "template": {}}))["error"])
 
 
+class CopyTests(unittest.TestCase):
+    TEXT = "Hi Dana 👋🏽\n\nLoved the talk — here's the deck:\n  https://example.com/deck?a=1&b=2#top\n\n– Sam 👩‍💻\n"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.devices = pathlib.Path(folder.name) / "devices.json"
+        patch = mock.patch.object(cards, "APP_DEVICES", self.devices)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.registered({"token": "a", "can": ["copy"]})
+
+    def registered(self, *devices):
+        self.devices.write_text(json.dumps(devices))
+
+    def card(self, action=None, **more):
+        return cards.build_card({"app": "LinkedIn", "title": "Message to Dana", "body": self.TEXT,
+                                 "actions": [{"label": "Copy", "copy": self.TEXT, **(action or {})}], **more})
+
+    def refused(self, words, *args, **more):
+        with self.assertRaises(ValueError) as caught:
+            self.card(*args, **more)
+        self.assertIn(words, str(caught.exception))
+
+    def test_the_text_is_kept_exactly_with_no_message_added(self):
+        self.assertEqual(self.card()["actions"], [{"label": "Copy", "style": "secondary", "copy": self.TEXT}])
+        sent = json.loads(cards.handle({"app": "LinkedIn", "title": "T", "body": self.TEXT, "actions": [{"label": "Copy", "copy": self.TEXT}]}))
+        self.assertEqual(sent["card"]["actions"][0]["copy"], self.TEXT)
+
+    def test_text_that_is_too_long_is_refused_and_never_cut(self):
+        self.refused("4001 characters", {"copy": "a" * 4001}, body="a" * 4001)
+        self.assertEqual(len(self.card({"copy": "a" * 4000}, body="a" * 4000)["actions"][0]["copy"]), 4000)
+
+    def test_copy_cant_be_mixed_with_anything_else(self):
+        for other in ({"message": "Sent"}, {"url": "https://example.com"}, {"call": "mcp__notion__search"}, {"solo": True}):
+            self.refused("can't also have " + next(iter(other)), other)
+        self.refused("can't be an option", {"style": "option"})
+        self.assertIn("copy", self.card({"message": "", "url": None, "solo": False})["actions"][0])
+        for bad in ("  \n", 5, ["a"]):
+            self.refused("must be the text", {"copy": bad})
+
+    def test_only_what_the_card_shows_can_be_copied(self):
+        self.refused("isn't shown", {"copy": self.TEXT + "P.S. more"})
+        self.refused("isn't shown", body=None)
+        self.refused("isn't shown", body=None, subtitle=self.TEXT)
+        self.refused("isn't shown", body=None, blocks=[{"type": "list", "items": [{"title": self.TEXT}]}])
+        # Spacing may differ, and one part of what's shown is fine.
+        self.assertEqual(self.card(body=" ".join(self.TEXT.split()))["actions"][0]["copy"], self.TEXT)
+        self.assertIn("copy", self.card({"copy": "Loved the talk"})["actions"][0])
+        self.assertIn("copy", self.card(body=None, blocks=[{"type": "text", "text": self.TEXT}])["actions"][0])
+
+    def test_a_links_hidden_address_isnt_shown(self):
+        self.refused("isn't shown", {"copy": "See [the deck](https://example.com)"}, body="See [the deck](https://example.com)")
+        self.assertIn("copy", self.card({"copy": "See the deck"}, body="See [the deck](https://example.com)")["actions"][0])
+
+    def test_mail_and_messages_keep_their_own_buttons(self):
+        for app in ("Mail", "Gmail", "Messages"):
+            self.refused("their own buttons", app=app)
+
+    def test_other_buttons_are_unchanged(self):
+        actions = self.card(actions=[{"label": "Copy", "copy": self.TEXT}, {"label": "Discard"}, {"label": "Open", "url": "https://example.com"}])["actions"]
+        self.assertEqual(actions[1:], [{"label": "Discard", "style": "secondary", "message": "Discard"},
+                                       {"label": "Open", "style": "secondary", "url": "https://example.com"}])
+
+    def test_a_saved_design_can_copy_what_it_is_given(self):
+        filled = cards.fill({"app": "LinkedIn", "title": "Post", "body": "{{post}}", "actions": [{"label": "Copy", "copy": "{{post}}"}]}, {"post": self.TEXT})
+        self.assertEqual(cards.build_card(filled)["actions"][0]["copy"], self.TEXT)
+
+    def test_its_only_offered_when_every_app_can_copy(self):
+        ask = {"app": "LinkedIn", "title": "T", "body": "Hello", "actions": [{"label": "Copy", "copy": "Hello"}]}
+        told = lambda: cards.COPY_GUIDE in cards.on_pre_llm_call(user_message="hi" + cards.APP_MARKER)["context"]
+        self.assertIn("card", json.loads(cards.handle(ask)))
+        self.assertTrue(told())
+        for devices in ([{"token": "a", "can": ["copy"]}, {"token": "old"}], [{"token": "a", "can": []}], []):
+            self.registered(*devices)
+            self.assertIn("code block", json.loads(cards.handle(ask))["error"])
+            self.assertFalse(told())
+        self.devices.write_text("not json")
+        self.assertFalse(cards.apps_can("copy"))
+        self.assertIn("card", json.loads(cards.handle({**ask, "actions": [{"label": "Discard"}]})))
+
+
 class CardCallTests(unittest.TestCase):
     def setUp(self):
         import sys, types
