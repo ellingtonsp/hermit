@@ -996,13 +996,14 @@ struct HermesAPI: Sendable {
 
     func registerDevice(token: String, sandbox: Bool, muted: [String], mutedRoutines: [String] = [],
                         mutedUntil: [String: Double] = [:], callToken: String? = nil, botsCanCall: Bool = false,
-                        ringingRoutines: [String] = [], liveToken: String? = nil) async throws {
+                        ringingRoutines: [String] = [], loudRoutines: [String] = [], liveToken: String? = nil) async throws {
         var request = try bridgeRequest("/devices")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var fields: [String: Any] = ["token": token, "sandbox": sandbox, "topic": AppIdentity.id, "muted": muted,
                                      "muted_routines": mutedRoutines, "muted_until": mutedUntil, "push_key": PushKey.base64(),
-                                     "rings": botsCanCall, "ringing_routines": ringingRoutines, "can": CardCopy.appCan]
+                                     "rings": botsCanCall, "ringing_routines": ringingRoutines,
+                                     "loud_routines": loudRoutines, "can": CardCopy.appCan]
         if let callToken { fields["voip_token"] = callToken }
         if let liveToken { fields["live_token"] = liveToken }
         request.httpBody = try JSONSerialization.data(withJSONObject: fields)

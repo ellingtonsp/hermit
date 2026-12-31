@@ -641,6 +641,10 @@ struct NotificationSettingsView: View {
     @State private var routines: [String: [String]] = [:]
     @State private var jobs: [String: [Job]] = [:]
 
+    private func keepsRunning(_ profile: String, _ routine: String) -> Bool {
+        (jobs[profile] ?? []).contains { $0.name == routine && $0.keepsRunning }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -655,7 +659,7 @@ struct NotificationSettingsView: View {
                 }
                 if IncomingCalls.isSupported { CallsSettingsSection(jobs: jobs) }
                 Text("Routines").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
-                Text("A routine's result notifies you, with the routine's name, unless it's turned off here. Replies a bot keeps silent never notify.")
+                Text("Routines that keep running post to their chat quietly. Turn one on to be notified of every result. A question with choices always notifies.")
                     .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
                 ForEach(store.pairedProfiles.filter { !(routines[$0] ?? []).isEmpty }, id: \.self) { profile in
                     Text(store.bots.first { $0.profile == profile }?.name ?? profile)
@@ -664,8 +668,8 @@ struct NotificationSettingsView: View {
                         let names = routines[profile] ?? []
                         ForEach(names, id: \.self) { routine in
                             ToggleRow(title: routine, subtitle: nil,
-                                      isOn: Binding(get: { _ = refresh; return !store.isRoutineMuted(profile, routine) },
-                                                    set: { store.setRoutineMuted(!$0, profile: profile, routine: routine); refresh += 1 }))
+                                      isOn: Binding(get: { _ = refresh; return store.routineNotifies(profile, routine, keepsRunning: keepsRunning(profile, routine)) },
+                                                    set: { store.setRoutineNotifies($0, profile: profile, routine: routine); refresh += 1 }))
                             if routine != names.last { CardDivider() }
                         }
                     }
@@ -685,8 +689,8 @@ struct NotificationSettingsView: View {
         .task {
             for profile in store.pairedProfiles {
                 guard let found = try? await store.api(for: profile)?.jobs() else { continue }
-                routines[profile] = Array(Set(found.compactMap(\.name))).sorted()
                 jobs[profile] = found.sorted { ($0.name ?? "") < ($1.name ?? "") }
+                routines[profile] = Array(Set(found.compactMap(\.name))).sorted()
             }
         }
     }
