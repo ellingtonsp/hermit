@@ -21,6 +21,8 @@ struct InviteReceipt: Codable, Equatable, Sendable {
 struct APIError: LocalizedError, Sendable {
     let status: Int
     let message: String
+    /// The bridge's own name for what's wrong, where the app does something about it.
+    var code: String?
     var errorDescription: String? { message }
 }
 
@@ -34,7 +36,7 @@ struct HermesAPI: Sendable {
     var viaBridge = false
 
     private struct ErrorBody: Decodable {
-        struct Detail: Decodable { let message: String? }
+        struct Detail: Decodable { let message: String?, code: String? }
         let error: Detail?
     }
 
@@ -89,9 +91,9 @@ struct HermesAPI: Sendable {
         guard (200..<300).contains(status) else {
             Diagnostics.noteFailure(status: status, request: request)
             // Hermes answers with either `{"error": {"message": ...}}` or `{"error": "..."}`.
-            let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error?.message
-                ?? (try? JSONDecoder().decode(PlainError.self, from: data))?.error
-            throw APIError(status: status, message: message ?? "Request failed (\(status))")
+            let detail = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
+            let message = detail?.message ?? (try? JSONDecoder().decode(PlainError.self, from: data))?.error
+            throw APIError(status: status, message: message ?? "Request failed (\(status))", code: detail?.code)
         }
         return data
     }

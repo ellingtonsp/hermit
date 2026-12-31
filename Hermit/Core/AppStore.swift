@@ -325,15 +325,32 @@ final class AppStore {
     /// Trades the profile keys this device holds for a key of its own, for a device paired before there
     /// were such keys. The old keys go only once the new one has been shown to work.
     func adoptDeviceKey() async throws {
-        guard !hasDeviceKey, let api = bridgeAPI, let url = URL(string: serverURL), let first = pairedProfiles.first else { return }
+        guard !adopting, !hasDeviceKey, let api = bridgeAPI, let url = URL(string: serverURL) else { return }
+        adopting = true
+        defer { adopting = false }
+        let server = serverURL
         let made = try await api.enrollDevice(name: Device.label)
         guard let token = made.token else { throw APIError(status: 0, message: "Your \(Host.name) didn't hand over a key. Update Hermit's setup there.") }
         do {
-            try await HermesAPI(baseURL: url, profile: first, key: token, viaBridge: true).health()
+            // Any bot will do: one that's stopped says nothing about the key.
+            var failure: Error?
+            for profile in pairedProfiles {
+                do {
+                    try await HermesAPI(baseURL: url, profile: profile, key: token, viaBridge: true).health()
+                    failure = nil
+                    break
+                } catch { failure = error }
+            }
+            if let failure { throw failure }
         } catch {
             // Left as it was. The key that was made is taken away again, since nothing will ever use it.
             if let device = made.device { _ = try? await api.revokeDevice(device) }
             throw error
+        }
+        // Paired elsewhere or disconnected meanwhile, so this key is for a server that's been left.
+        guard serverURL == server, !hasDeviceKey, !isDemo else {
+            if let device = made.device { _ = try? await api.revokeDevice(device) }
+            return
         }
         guard Keychain.save(token, account: Keychain.deviceAccount) else {
             throw APIError(status: 0, message: "Couldn't save this device's key to the Keychain")
@@ -341,6 +358,40 @@ final class AppStore {
         defaults.set(made.device, forKey: "deviceKeyID")
         pairedProfiles.forEach { Keychain.delete(account: $0) }
         mirrorForShareExtension()
+        // Registered again with the new key, so removing this device ends its notifications too.
+        await syncDevice()
+    }
+
+    @ObservationIgnored private var adopting = false
+    /// Set when the computer refuses the shared keys and this device has no other, so it has to be paired again.
+    @ObservationIgnored private(set) var needsPairingAgain = false
+    private static let ownKeyTried = "ownKeyTriedAt"
+
+    /// Moves a device paired before device keys to one of its own, without anyone asking. Quiet when it can't:
+    /// the shared keys still work, and it's tried again a day later.
+    func moveToOwnKey() async {
+        guard !isDemo, isPaired, !hasDeviceKey, let api = bridgeAPI,
+              Date.now.timeIntervalSince1970 - defaults.double(forKey: Self.ownKeyTried) > 86_400 else { return }
+        #if DEBUG
+        // A debug launch given a key is a test on someone's real computer, which shouldn't gain a device from it.
+        if ProcessInfo.processInfo.environment["HERMES_KEY"] != nil, ProcessInfo.processInfo.environment["HERMES_OWN_KEY"] == nil { return }
+        #endif
+        do {
+            // Asked first, so a computer that can't be reached or is too old is found out before a key is made.
+            _ = try await api.devices()
+        } catch {
+            if (error as? APIError)?.code == "own_key_needed" {
+                needsPairingAgain = true
+                loadError = Self.pairAgain
+            }
+            return
+        }
+        defaults.set(Date.now.timeIntervalSince1970, forKey: Self.ownKeyTried)
+        try? await adoptDeviceKey()
+    }
+
+    private static var pairAgain: String {
+        "Your \(Host.name) only takes devices with a key of their own. Pair this \(Device.name) again in Settings."
     }
 
     /// True when this profile's Bot Chat is on screen, so its notifications can stay quiet.
@@ -409,6 +460,8 @@ final class AppStore {
             forgetServer()
         }
         removedProfiles.subtract(code.bots.map(\.profile))
+        needsPairingAgain = false
+        defaults.removeObject(forKey: Self.ownKeyTried)
         serverURL = code.url
         defaults.set(serverURL, forKey: "serverURL")
         // Before the bots are there, since Home opens with the first of them and would ask about notifications.
@@ -489,7 +542,10 @@ final class AppStore {
         request.httpBody = try JSONSerialization.data(withJSONObject: ["code": code, "device": ["name": Device.label]])
         ProxyAuth.decorate(&request)
         let (data, status) = try await claimResponse(request)
-        guard status == 200 else { throw APIError(status: status, message: "That code didn't work. Ask your bot for a new one.") }
+        guard status == 200 else {
+            throw APIError(status: status, message: status == 426 ? "This version of Hermit is too old to pair. Update it, then use the same code."
+                           : "That code didn't work. Ask your bot for a new one.")
+        }
         // Another service on the same Mac can answer 200 with something that isn't a pairing.
         guard let pairing = try? JSONDecoder().decode(PairingCode.self, from: data) else {
             throw APIError(status: 404, message: "That address isn't Hermit's.")
@@ -1248,7 +1304,10 @@ final class AppStore {
         guard !isDemo else { return }
         // Kept until the end, so a standing error doesn't vanish and come back while each refresh runs.
         var failure: String?
-        defer { if sessions == nil, loadError != failure { loadError = failure } }
+        defer {
+            if needsPairingAgain, !hasDeviceKey { failure = Self.pairAgain }
+            if sessions == nil, loadError != failure { loadError = failure }
+        }
         if sessions == nil {
             // Asked alongside the rest rather than first, so it doesn't add a round trip to every refresh.
             let main = pairedProfiles.first.flatMap { api(for: $0) }

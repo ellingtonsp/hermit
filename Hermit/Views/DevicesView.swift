@@ -76,6 +76,9 @@ struct DevicesView: View {
                                       isOn: Binding(get: { keys.only }, set: { only($0) }))
                                 .disabled(!store.hasDeviceKey)
                         }
+                        if !keys.only, let used = keys.sharedUse() {
+                            Text(used).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+                        }
                     }
                 }
                 if let note {
@@ -112,7 +115,7 @@ struct DevicesView: View {
                         .font(.system(size: scaled(13)))
                         .foregroundStyle(Theme.secondary)
                 }
-                Text("A device with its own key can be removed here without touching the others, which is what to do if one is lost. A device paired before these keys existed keeps working until you give it one or switch on Only these devices.")
+                Text("A device with its own key can be removed here without touching the others, which is what to do if one is lost. That ends its notifications too. One paired before these keys existed gets its own the next time it opens an up-to-date Hermit.")
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Theme.secondary)
             }

@@ -15,6 +15,7 @@ private final class FakeMac: @unchecked Sendable {
     private var profiles: [String]
     private var reachable = true
     private var refused: Set<String> = []
+    private var onlyOwnKeys = false, newKeyWorks = true
     private(set) var port: UInt16 = 0
 
     init(keys: Set<String>, profiles: [String]) async throws {
@@ -44,6 +45,8 @@ private final class FakeMac: @unchecked Sendable {
     func set(_ name: String, _ value: Bool) { lock.withLock { held[name] = value } }
     func refuse(_ names: Set<String>) { lock.withLock { refused = names } }
     func drop(key: String) { lock.withLock { _ = good.remove(key) } }
+    func takeOnlyOwnKeys() { lock.withLock { onlyOwnKeys = true } }
+    func handOutKeysThatFail() { lock.withLock { newKeyWorks = false } }
     func stop() { listener.cancel() }
 
     private func read(_ connection: NWConnection, so far: Data) {
@@ -72,6 +75,10 @@ private final class FakeMac: @unchecked Sendable {
         lock.withLock {
             seen.append(request)
             guard reachable else { return (503, [:]) }
+            if onlyOwnKeys, !request.key.hasPrefix("hd_") {
+                return request.path.hasPrefix("/app/")
+                    ? (401, ["error": ["code": "own_key_needed", "message": "Pair this one again."]]) : (200, [:])
+            }
             guard good.contains(request.key) else { return (401, ["error": "unauthorized"]) }
             let path = request.path.split(separator: "?").first.map(String.init) ?? request.path
             let fields = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] ?? [:]
@@ -80,6 +87,10 @@ private final class FakeMac: @unchecked Sendable {
             case "/app/pair/new":
                 let have = fields["have"] as? [String] ?? []
                 return (200, ["bots": profiles.filter { !have.contains($0) }.map { ["profile": $0, "key": "key-\($0)"] }, "unready": []])
+            case "/app/access/devices", "/app/access/revoke": return (200, ["only": false, "devices": []])
+            case "/app/access/enroll":
+                if newKeyWorks { good.insert("hd_new") }
+                return (200, ["device": "new1", "token": "hd_new", "bots": profiles.map { ["profile": $0] }])
             case "/app/integrations":
                 let changed = fields["changed"] as? [String] ?? []
                 if changed.contains(where: { refused.contains($0) && fields[$0] as? Bool == true }) {
@@ -176,6 +187,50 @@ final class PairedMacTests: XCTestCase {
         XCTAssertEqual(store.api(for: "default")?.key, "key-default")
         // The bot only the old key opened is found again, with a key of its own.
         XCTAssertEqual(store.api(for: "family")?.key, "key-family")
+    }
+
+    // MARK: Moving to a key of its own
+
+    func testADeviceOnSharedKeysMovesToItsOwnWithoutPairingAgain() async throws {
+        let one = try await mac(keys: ["key-default", "key-family"])
+        let store = AppStore()
+        try await pair(store, one, keys: ["default": "key-default", "family": "key-family"])
+        await store.moveToOwnKey()
+        XCTAssertEqual(store.api(for: "default")?.key, "hd_new")
+        XCTAssertEqual(store.api(for: "family")?.viaBridge, true)
+        XCTAssertNil(Keychain.read(account: "default"))
+        XCTAssertNil(Keychain.read(account: "family"))
+        XCTAssertEqual(Set(store.bots.map(\.profile)), ["default", "family"])
+        one.forget()
+        await store.moveToOwnKey()
+        XCTAssertFalse(one.requests.contains { $0.path == "/app/access/enroll" }, "It asked for a second key")
+    }
+
+    func testAKeyThatDoesntWorkIsHandedBackAndTheSharedOnesStay() async throws {
+        let one = try await mac(keys: ["key-default"], profiles: ["default"])
+        let store = AppStore()
+        try await pair(store, one, keys: ["default": "key-default"])
+        one.handOutKeysThatFail()
+        await store.moveToOwnKey()
+        await store.moveToOwnKey()
+        XCTAssertFalse(store.hasDeviceKey)
+        XCTAssertEqual(store.api(for: "default")?.key, "key-default")
+        XCTAssertEqual(one.requests.filter { $0.path == "/app/access/enroll" }.count, 1, "It's tried once a day")
+        XCTAssertEqual(one.requests.filter { $0.path == "/app/access/revoke" }.count, 1)
+        XCTAssertFalse(store.needsPairingAgain)
+    }
+
+    func testAComputerThatRefusesSharedKeysSaysToPairAgain() async throws {
+        let one = try await mac(keys: ["key-default"], profiles: ["default"])
+        let store = AppStore()
+        try await pair(store, one, keys: ["default": "key-default"])
+        one.takeOnlyOwnKeys()
+        await store.moveToOwnKey()
+        XCTAssertTrue(store.needsPairingAgain)
+        XCTAssertEqual(store.loadError?.contains("again in Settings"), true)
+        XCTAssertFalse(one.requests.contains { $0.path == "/app/access/enroll" })
+        await store.refresh()
+        XCTAssertEqual(store.loadError?.contains("again in Settings"), true, "A refresh hid it")
     }
 
     // MARK: Removing and leaving
