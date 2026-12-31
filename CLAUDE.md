@@ -102,6 +102,7 @@ scripts/release-mac.sh "What changed"   # notarizes, publishes to hermit-bridge 
 
 # Do briefs raise the right things? Made-up projects, against the model Hermit uses for briefs
 ~/.hermes/hermes-agent/venv/bin/python3 scripts/brief-eval.py --against origin/main    # add --show, --only lost
+~/.hermes/hermes-agent/venv/bin/python3 scripts/brief-eval.py --repeats --tries 5      # is a bot asked twice for one thing?
 
 # Suggested messages: made-up chats, half of which should get none. Name models as provider/model to compare them
 ~/.hermes/hermes-agent/venv/bin/python3 scripts/next-message-eval.py

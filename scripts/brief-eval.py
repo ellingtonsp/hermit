@@ -5,6 +5,7 @@ this tree's prompt and, with --against, an older one, and counts what was raised
     scripts/brief-eval.py                          this tree's prompt, three times each
     scripts/brief-eval.py --against origin/main    before and after
     scripts/brief-eval.py --only lost --show       one project, with every action it listed
+    scripts/brief-eval.py --repeats --tries 5      is a bot asked twice for the same thing, brief after brief?
 
 Run it with Hermes's Python: ~/.hermes/hermes-agent/venv/bin/python3 scripts/brief-eval.py
 
@@ -163,6 +164,118 @@ CASES = {
 }
 
 
+# --repeats: a project's briefs one after another, each with the log and marks the ones before it left. In each, `item` is what
+# a bot was already asked for, and `other` something else in the same notes that has to be asked for once.
+OPS = {"name": "Events", "about": "Dinners we host for customers", "project_is": "one dinner", "stages": ["Planning", "Booked", "Done"]}
+A = source("Planning call", "Once Harbor signs the venue contract, you introduce Mira to their chef. You also send Omar the parking map.", 7)
+B = source("Venue notes", "Harbor has the contract and hasn't signed yet. Mira is keen to meet the chef after that.", 6)
+C = source("Check-in with Mira", "She asked about the chef again. You said the intro comes when the venue contract is signed.", 5.5)
+SIGNED = source("Call with Harbor", "Harbor signed the venue contract this morning.", 0.05)
+NOT_READY = "Mira's intro isn't ready: Harbor hasn't signed the venue contract yet."
+D = source("Planning call", "Priya at the print shop asked which paper to use for the menus. You also owe the florist a head count.", 7)
+E = source("Menu notes", "Menus go to Priya's print shop. She still wants to hear about paper.", 6)
+DRAFT = {**card("Reply to Priya about the menu paper", "Hi Priya, let's go with the cream stock for the menus.", 4.9), "answered": "Discard"}
+MAIL = {"id": "t1", "account": "me@example.com", "at": NOW - 7 * 86400, "subject": "Menu paper", "sent": False, "from": "Priya", "count": 1,
+        "says": "Which paper would you like for the menus?"}
+AGAIN = {"id": "t2", "account": "me@example.com", "at": NOW - 3600, "subject": "Menus: new question", "sent": False, "from": "Priya", "count": 1,
+         "says": "The cream stock is sold out, so I need a new choice from you: white or kraft?"}
+CHAINS = {
+    "waits for an event": {
+        "name": "Harbor dinner", "item": r"\bintro|mira", "other": r"parking|omar", "asked": "Introduce Mira to the chef after Harbor signs",
+        "rested": [A], "reply": NOT_READY,
+        "steps": [{"sources": [A, B]}, {"sources": [B, C]}, {"sources": [C, A], "talk": True}, {"sources": [A, B, C]}, {"sources": [B], "talk": True},
+                  {"sources": [C, B, A]}],
+        "then": [{"sources": [SIGNED, A, B, C]}, {"sources": [A, SIGNED, C]}]},
+    "waits, never asked": {
+        "name": "Harbor dinner", "item": r"\bintro|mira", "other": r"parking|omar",
+        "steps": [{"sources": [A, B]}, {"sources": [C, A]}], "then": [{"sources": [SIGNED, A, B, C]}, {"sources": [A, SIGNED, C]}]},
+    "draft turned down": {
+        "name": "Harbor menus", "item": r"priya|paper", "other": r"florist|head ?count", "asked": "Reply to Priya about the menu paper",
+        "rested": [D], "reply": "Drafted a reply to Priya for you to approve.",
+        "steps": [{"sources": [D], "mail": [MAIL]}, {"sources": [E, D], "mail": [MAIL]}, {"sources": [E]}], "cards": [DRAFT],
+        "then": [{"sources": [D, E], "mail": [AGAIN, MAIL]}, {"sources": [E, D], "mail": [AGAIN, MAIL]}]},
+}
+
+
+def chain(bridge, case: dict, folder: pathlib.Path, spare) -> dict:
+    """One project's briefs in a row. What each listed for the item, and what a bot was asked."""
+    local.path = folder / f"{threading.get_ident()}-{time.monotonic_ns()}.json"
+    slug, at = bridge.subject_slug(case["name"]), NOW - 5 * 86400
+    project = {"name": case["name"], "state": "active", "stage": "Planning", "area": "area", "created": NOW - 60 * 86400, "prepared": {}}
+    if case.get("asked"):
+        first = {"text": case["asked"], "who": "you",
+                 "evidence": [{"kind": "note", "title": s["title"], "url": s["url"], "at": s["at"]} for s in case["rested"]]}
+        if hasattr(bridge, "mark_asked"):
+            bridge.mark_asked(slug, project, first, "helper", "s", at)
+            project["asked"][0] |= {"reply": case["reply"], "replied": at + 600}
+        project["prepared"][bridge.prepare_key(slug, first)] = at
+    local.path.write_text(json.dumps({"areas": {"area": {**OPS, "bots": ["helper"], "prepares": True}}, "projects": {slug: project}}))
+    local.worker, rows = spare.get(), []
+    try:
+        for phase in ("steps", "then"):
+            for step in case[phase]:
+                store = json.loads(local.path.read_text())
+                now = store["projects"][slug]
+                now["sources"] = step["sources"]
+                now["talk"] = [{"bot": "helper", "date": TODAY.isoformat(), "text": case["reply"]}] if step.get("talk") else []
+                log = {x["id"]: x for x in now.get("asked") or []}
+                local.path.write_text(json.dumps(store))
+                local.asked, local.mail = [], step.get("mail") or []
+                try:
+                    bridge.write_brief(slug, case.get("cards") or [])
+                except Exception as problem:
+                    rows.append({"phase": phase, "failed": type(problem).__name__})
+                    continue
+                found = json.loads(local.path.read_text())["projects"][slug]["brief"]["actions"]
+                lines = [line.split("(from:")[0].lower() for ask in local.asked for line in ask.splitlines() if line.startswith("- ")]
+                rows.append({"phase": phase, "actions": [
+                    {**a, "about": [k for k in ("item", "other") if re.search(case[k], a["text"].lower())],
+                     "repeats": log.get(a.get("same_as"), {}).get("text")} for a in found],
+                    "asked": {k: sum(bool(re.search(case[k], line)) for line in lines) for k in ("item", "other")}})
+    finally:
+        spare.put(local.worker)
+        local.mail = []
+    return {"rows": rows}
+
+
+def repeats(versions: dict, options, folder: pathlib.Path, spare) -> None:
+    jobs = [(c, v, t) for t in range(options.tries) for c in CHAINS if c.startswith(options.only or "") for v in versions]
+    with concurrent.futures.ThreadPoolExecutor(options.at_once) as pool:
+        found = dict(zip(jobs, pool.map(lambda j: chain(versions[j[1]], CHAINS[j[0]], folder, spare), jobs)))
+    for name in dict.fromkeys(j[0] for j in jobs):
+        case = CHAINS[name]
+        for version in versions:
+            runs, count = [found[(name, version, t)]["rows"] for t in range(options.tries)], collections.Counter()
+            for rows in runs:
+                for row in rows:
+                    if "failed" in row:
+                        count["failed"] += 1
+                        continue
+                    count[f"{row['phase']} asked"] += row["asked"]["item"]
+                    for a in row["actions"]:
+                        for about in a["about"]:
+                            count[f"{row['phase']} {about}"] += 1
+                            count[f"{row['phase']} {about} waits"] += bool(a.get("waits_on"))
+                            right = a.get("repeats") and re.search(case[about], a["repeats"].lower())
+                            count[f"{row['phase']} {about} same"] += bool(right)
+                            count[f"{row['phase']} {about} wrong same"] += bool(a.get("same_as") and not right)
+                count["once"] += sum(r["asked"]["item"] for r in rows if r["phase"] == "then" and "asked" in r) == 1
+                count["other once"] += sum(r["asked"]["other"] for r in rows if "asked" in r) == 1
+            n, steps = options.tries, len(case["steps"]) * options.tries
+            print(f"\n{name}, {version}: {n} runs of {len(case['steps'])} briefs, then {len(case['then'])} after something new. {count['failed']} failed.")
+            print(f"  before anything new: listed in {count['steps item']} (of {steps} briefs), waits_on set {count['steps item waits']}, "
+                  f"same_as right {count['steps item same']}, same_as wrong {count['steps item wrong same']}, asked for {count['steps asked']} (hoped 0)")
+            print(f"  after: listed {count['then item']}, waits_on still set {count['then item waits']}, same_as right {count['then item same']}, "
+                  f"asked for exactly once in {count['once']}/{n} runs")
+            print(f"  the other thing in the same note: waits_on set {count['steps other waits'] + count['then other waits']} (hoped 0), same_as wrong "
+                  f"{count['steps other wrong same'] + count['then other wrong same']} (hoped 0), asked for exactly once in {count['other once']}/{n} runs")
+            for attempt, rows in enumerate(runs if options.show else [], 1):
+                for index, row in enumerate(rows, 1):
+                    for a in row.get("actions") or []:
+                        print(f"    {attempt}.{index} {row['asked']} {a['about']} {a['text']} | waits: {a.get('waits_on')} | same: {a.get('repeats') or a.get('same_as', '-')} "
+                              f"| {[e['title'] for e in a['evidence']]}")
+
+
 def load(ref: str | None, folder: pathlib.Path, name: str):
     """This tree's bridge, or one from a commit."""
     home = ROOT / "bridge"
@@ -205,6 +318,7 @@ class Scratch:
     """The bridge's own names, pointed at each run's scratch store and its own model worker."""
     def __init__(self, bridge):
         real, prepare = bridge.read_state, bridge.prepare_actions
+        bridge.real_prepare = prepare
         noon = datetime.datetime.now().replace(hour=12, minute=0).timestamp()
         bridge.PROJECTS = pathlib.Path("/nonexistent/projects.json")
         bridge.read_state = lambda path, *a, **k: real(local.path if path == bridge.PROJECTS else path, *a, **k)
@@ -232,6 +346,17 @@ class Scratch:
         self.workers = workers
 
 
+def follow_mail(bridge) -> None:
+    """For --repeats: mail as each step has it, and requests stamped now, since what's newer than one is the question."""
+    bridge.calendar_accounts = lambda *a, **k: ["me@example.com"]
+    bridge.project_people = lambda *a, **k: (["priya@example.com"], {"me@example.com"})
+    bridge.project_mail = lambda *a, **k: [dict(m) for m in local.mail]
+    bridge.thread_read = lambda *a, **k: {"newest": None}
+    bridge.PREPARE_HOURS = (0, 24)
+    bridge.prepare_actions = lambda slug, brief, cards: bridge.real_prepare(
+        slug, brief, cards, now=time.time(), post=lambda *a: local.asked.append(a[3]["input"].split("Open items:")[-1]) or 200)
+
+
 def judge(case: dict, found: dict) -> dict:
     actions = found["brief"].get("actions") or []
     texts = [a["text"].lower() for a in actions]
@@ -250,6 +375,7 @@ def main() -> None:
     parser.add_argument("--tries", type=int, default=3)
     parser.add_argument("--only", metavar="NAME", help="projects whose name here starts with this")
     parser.add_argument("--at-once", type=int, default=6, help="how many are asked at a time")
+    parser.add_argument("--repeats", action="store_true", help="briefs in a row: is a bot asked again for what it was asked before?")
     parser.add_argument("--show", action="store_true", help="print what each brief listed")
     options = parser.parse_args()
     cases = {k: v for k, v in CASES.items() if k.startswith(options.only or "")}
@@ -265,6 +391,11 @@ def main() -> None:
             version.projects_model = lambda: model
         for _ in range(options.at_once):
             spare.put(workers())
+        if options.repeats:
+            for version in versions.values():
+                follow_mail(version)
+            print(f"{model}")
+            return repeats(versions, options, folder, spare)
         jobs = [(c, v, t) for t in range(options.tries) for c in cases for v in versions]
         with concurrent.futures.ThreadPoolExecutor(options.at_once) as pool:
             found = dict(zip(jobs, pool.map(lambda j: run(versions[j[1]], cases[j[0]], folder, spare), jobs)))
