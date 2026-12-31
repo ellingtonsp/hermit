@@ -1103,6 +1103,9 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   doesn't say when that key comes up.
 - The Mac's menus see a shortcut before the view does. `PushManager.buildMenu` takes out the ones that clash while a
   live view has the keyboard (`LiveFocus`), or Command-W closed Hermit's own window.
+- A large iPhone (Plus, Pro Max) is a regular width on its side, a smaller one isn't. `HomeView` used that to switch to
+  side by side columns, which threw away the page the live view was opened from and closed it. An iPhone never splits now.
+  Check anything that turns on both sizes.
 - To test without touching the real pointer, make events inside the app and hand them to its `UINSInputView`. Posted
   events go to whatever window is in front. Made-up right clicks reach no gesture in any app, so they prove nothing.
 

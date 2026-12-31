@@ -40,6 +40,8 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
   Control-click, scrolling, typing, arrows, Escape, Tab, function keys, Command shortcuts, copy, cut and paste, in all three views.
 - **iPhone simulator, same stand-in:** typing from both keyboards, the held Command key, taps, a moved pointer, copy, and
   landscape with and without the keyboard, back upright on closing.
+- **A large iPhone closed the live view when turned** (found on a real phone, fixed). On a Pro Max simulator, the bot browser from
+  a chat and the computer's screen from the home page now stay open, and closing returns to the same page.
 - **The bridge's page input on a real Chrome (headless, a page made for it):** all of it, and a held button let go in silence.
 - **Not tested:** the Mac's real pointer, keys and clipboard through the bridge (checked only with the system calls faked), a
   real mouse's right button, a real phone, an iPad with a mouse, and the real Android phone.

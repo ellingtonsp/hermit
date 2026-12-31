@@ -618,7 +618,9 @@ struct HomeView: View {
     /// Narrower than this, a list and a chat side by side leave the chat too little room.
     private static let splitWidth: CGFloat = 760
 
-    private var isSplit: Bool { sizeClass == .regular && hasRoom }
+    /// Never on an iPhone. A large one counts as wide on its side, which only a live view allows, and swapping the
+    /// layout under that view closed it.
+    private var isSplit: Bool { sizeClass == .regular && hasRoom && UIDevice.current.userInterfaceIdiom != .phone }
 
     /// Narrower than this, the places fold into the middle column's title.
     private static let threeColumnWidth: CGFloat = 1060
