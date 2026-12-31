@@ -861,6 +861,15 @@ Why things are built the way they are, and the traps already hit. Check here bef
   a button labeled "Don't send".
 - `mail-sent.json` records `pending` before calling `gog`. Keep that order. A timeout may have sent, so
   it must block a retry instead of risking a second email.
+- `gog` adds the HTML signature only to an HTML body, so a card goes out as both. `--signature-from` names the chosen
+  address, since aliases have signatures of their own. The plain body goes through stdin and the HTML in a private
+  temporary file, so the message is never in the process list.
+- `mail_html` escapes the text first, then adds only paragraphs, line breaks, lists and links. One line that starts like a
+  list item stays as typed, since `- Kim` is a sign-off.
+- The signature is read once before the send (`check_signature`), because `gog` drops the words "fetch signature" from its
+  error when Google refuses, and a durable card can't be tried again once claimed. `gog` reads it again as it sends. If
+  only that second read fails, nothing goes out, but the error may be the general one and a durable card shows "Check result".
+- Drafts the bridge writes end without a sign-off or name, since the signature has it.
 - "No Gmail account is set up" is said only when the Mac answered with none. If it couldn't be asked, the card
   says that, and a tap on Send asks again. When the From address turns up only on that tap, the card shows it
   and waits for a second tap, so nobody sends from an address they haven't seen.

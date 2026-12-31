@@ -819,6 +819,8 @@ U+2063, an invisible separator. The plugin's `pre_llm_call` hook adds phone guid
 carrying it, so other surfaces aren't affected.
 
 **Sending a mail card.** The app posts the card's final text to the bridge, which runs `gog gmail send`.
+It goes out as plain text and as HTML with the same words, plus the Gmail signature saved for the address it's sent
+from, if there is one. If that signature can't be read, nothing is sent.
 Once Gmail accepts it, the app sends the agent a short note saying the email already went out, with the
 details hidden from the chat. The agent never handles the send, so it can't change the text.
 
@@ -1468,7 +1470,7 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
 - **Group chats:** text only, and updates arrive by polling rather than streaming.
 - **Skills list:** `/v1/skills` errored on the test install, so Connect apps may only show toolsets.
 - **Mail accounts:** only accounts signed in to `gog` can send. `/mail/accounts` shows the addresses it found.
-- **Mail attachments:** cards send text only, with no attachments, HTML or signature.
+- **Mail attachments:** cards send text and your Gmail signature, with no attachments.
 - **Face colors:** Hermes ties a face's color to its seed, so shuffle is how you change color.
 - **Installing on the iPhone:** releases go through TestFlight. Hermit Dev, the work-in-progress copy,
   installs over USB or the same Wi-Fi only, since Tailscale doesn't carry Xcode's device discovery.
