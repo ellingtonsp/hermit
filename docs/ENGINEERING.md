@@ -592,7 +592,8 @@ Why things are built the way they are, and the traps already hit. Check here bef
 - `prepare_key` leaves talk out, and an item with only talk goes by its words. Marks made before still count (`evidence_key`),
   and `start_asked` fills a new log from the brief that's there, or raising `BRIEF_ASKS` would have had everything reworded and
   asked for again on the day of the update.
-- A card's status in the brief carries the button the owner chose (`owner_answers`), in the button's words. Whether that
+- A card's status in the brief carries the button the owner chose (`closed_by`), in the button's words. A bot can close its own
+  card with a reason, which is kept as dismissed too: that shows as "its assistant closed it", never as the owner's answer. Whether that
   settles it is the model's to read: nothing in code knows what "Discard" means.
 - **Finished stages and what's worth raising (bridge 0.75.43).** A lost deal's brief once took a meeting from a shared note
   about another deal and had a bot prepare it. The fix is in the prompt and the owner's settings: `prepare_actions` still

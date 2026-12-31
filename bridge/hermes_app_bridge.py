@@ -5011,11 +5011,12 @@ def project_entries(names: set[str], rows: list[tuple] | None = None, waiting: d
     state, waiting, entries = load_inbox(), {} if waiting is None else waiting, []
     known, settled = homes(), read_state(SETTLED).get("cards") or {}
 
-    def chosen(profile: str, session_id: str, row_id: str) -> str | None:
+    def closed(profile: str, session_id: str, row_id: str) -> dict:
         key = (profile, session_id, "answers")
         if key not in waiting:
-            waiting[key] = owner_answers(profile, session_id)
-        return waiting[key].get(row_id)
+            waiting[key] = closed_by(profile, session_id)
+        answers, withdrawn = waiting[key]
+        return {"answered": answers.get(row_id), "withdrawn": withdrawn.get(row_id)}
 
     for profile, session_id, row_id, card, stamp in subject_cards(time.time() - SUBJECT_DAYS * 86400) if rows is None else rows:
         if subject_slug(card.get("subject")) not in names:
@@ -5023,7 +5024,7 @@ def project_entries(names: set[str], rows: list[tuple] | None = None, waiting: d
         entries.append({"profile": profile, "session": session_id, "message": row_id, "card": card, "at": stamp,
                         "waiting": row_id in session_waiting(waiting, profile, session_id, state),
                         "held": waiting.get((profile, session_id, "held"), {}).get(row_id),
-                        "answered": chosen(profile, session_id, row_id),
+                        **closed(profile, session_id, row_id),
                         "settled": settled_how(known[profile], row_id, settled) if profile in known else None})
     return entries
 
@@ -6181,6 +6182,8 @@ def brief_evidence(cards: list[dict], mail: list[dict], record: dict | None = No
             # The button's own words, as they were kept. What they mean is the model's to read from the card.
             answered = "the owner answered" + ("" if entry["answered"] == "Answered" else f": {entry['answered']}")
             status = f"{status}; {answered}" if status else answered
+        elif entry.get("withdrawn") and not status:
+            status = f"its assistant closed it: {clipped(entry['withdrawn'], 200)}"
         fields = "; ".join(f"{f.get('label')}: {f.get('value')}" for f in card.get("fields") or [] if isinstance(f, dict))
         shown.append({"id": f"c{index}", "when": when_said(entry["at"]), "bot": entry["profile"],
                       "title": str(card.get("title") or "")[:160], "body": str(card.get("body") or "")[:300],
@@ -9577,9 +9580,17 @@ def inbox_move(profile: str, session_id: str, card: str, day: str | None) -> Non
         raise VoiceError(f"{error}.") from None
 
 
-def owner_answers(profile: str, session_id: str) -> dict:
-    """`card_answers` with only what the owner chose: a card that expired or was replaced wasn't answered."""
-    return card_answers(profile, session_id, ("answered", "dismissed"))
+def closed_by(profile: str, session_id: str) -> tuple[dict, dict]:
+    """What the owner chose on a chat's cards, and why its bot closed the ones it closed itself. Both are kept as
+    dismissed, but only the owner's are "Not needed" or in the inbox's own record. One that expired or was replaced is
+    in neither."""
+    prefix = f"{inbox_key(profile, session_id)}:"
+    kept = load_inbox().get("answers")
+    tapped = {k[len(prefix):] for k in (kept if isinstance(kept, dict) else {}) if k.startswith(prefix)}
+    owner = card_answers(profile, session_id, ("answered",))
+    put_away = card_answers(profile, session_id, ("dismissed",))
+    theirs = {k: v for k, v in put_away.items() if k not in owner and k not in tapped and v != "Not needed"}
+    return {**{k: v for k, v in put_away.items() if k not in theirs}, **owner}, theirs
 
 
 def card_answers(profile: str, session_id: str, states: tuple[str, ...] | None = None) -> dict:

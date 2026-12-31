@@ -4671,16 +4671,18 @@ class DueCardTests(InboxTests):
             self.assertEqual(bridge.prepare_actions("acme", brief, [entry], now=noon), 0)
 
     def test_a_projects_cards_carry_what_the_owner_chose(self):
-        tokens = {name: self.publish(name, title=name) for name in ("discarded", "put away", "expired", "open")}
+        tokens = {name: self.publish(name, title=name) for name in ("discarded", "put away", "expired", "open", "withdrawn")}
         bridge.inbox_close("family", "s1", tokens["discarded"], "dismissed", "Discard")
         bridge.inbox_close("family", "s1", tokens["put away"], "dismissed")
         bridge.DecisionStore(bridge.homes()["family"]).close("s1", tokens["expired"], "expired", "Expired")
+        bridge.DecisionStore(bridge.homes()["family"]).close("s1", tokens["withdrawn"], "dismissed", "Dana answered by phone.")
         rows = [("family", "s1", token, {"title": name, "subject": "Acme"}, time.time()) for name, token in tokens.items()]
         with mock.patch.object(bridge, "settled_how", return_value=None):
             entries = bridge.project_entries({"acme"}, rows)
-        self.assertEqual([e["answered"] for e in entries], ["Discard", "Not needed", None, None])
+        self.assertEqual([e["answered"] for e in entries], ["Discard", "Not needed", None, None, None])
         shown, _ = bridge.brief_evidence([e | {"at": i} for i, e in enumerate(entries)], [])
-        self.assertEqual([e.get("status") for e in shown], ["the owner answered: Discard", "the owner answered: Not needed", None, "waiting on the owner"])
+        self.assertEqual([e.get("status") for e in shown], ["the owner answered: Discard", "the owner answered: Not needed", None, "waiting on the owner",
+                                                           "its assistant closed it: Dana answered by phone."])
 
     def test_the_morning_says_once_what_came_due(self):
         self.publish(due=self.day(3))
