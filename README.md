@@ -750,6 +750,9 @@ send the crash report. Nothing leaves the device until someone taps Send.
 - **Plugin updates:** Settings shows the Hermit plugin's version and offers **Update** when a newer one is
   published. It updates the plugin and bridge on the Mac and restarts every gateway, so a reply in progress
   stops. The inbox says so too: a notice above the search field offers the same **Update**, asks before restarting anything, and can be closed until the app next starts.
+  **Update automatically**, off until you turn it on, has the computer install new versions by itself. It waits until no
+  bot, routine or helper is running and no chat, call, terminal or live view is in use, then the bots are away for about a
+  minute. A version that doesn't install is left for six hours, and Hermit offers **Update** again.
 - **Demo:** **Try a Demo** on the pairing screen opens the app with six made-up bots and no server. Every
   screen has content: chats with cards, Tidings, Waiting on You, both summaries, profiles, routines, usage
   and connectors. A made-up bot answers with a streamed reply that says it's a demo, and nothing is sent

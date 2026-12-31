@@ -322,6 +322,8 @@ enum WhatsNew {
                  text: "A card says what changed or why it closed, and you can say why when you dismiss one. Needs the latest Hermit on your computer."),
             Item(symbol: "rectangle.landscape.rotate", tint: .teal, title: "Live views, more like being there",
                  text: "Type straight into your Mac, the bot browser or the Android phone, copy and paste, and turn your iPhone on its side. On a Mac, the mouse works directly too."),
+            Item(symbol: "arrow.triangle.2.circlepath", tint: .green, title: "Your computer can update itself",
+                 text: "Turn on Update automatically in Settings, and new versions install while your bots are quiet. Needs the latest Hermit on your computer."),
         ]),
     ]
 

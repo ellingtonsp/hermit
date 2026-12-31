@@ -3947,7 +3947,7 @@ class IntegrationTests(unittest.TestCase):
                 bridge.Handler.do_POST(handler)
             # Calls on the Mac stay on until someone turns them off, so an app that doesn't know them leaves them on.
             self.assertEqual(json.loads(path.read_text()), {"messagesRead": True, "notes": False, "recaps": False, "macCalls": True,
-                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
+                                                               "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True, "autoUpdate": False})
 
     def test_calls_on_the_mac_are_on_until_turned_off(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -3992,10 +3992,10 @@ class SharedSwitchTests(unittest.TestCase):
     def test_an_app_changes_only_the_switch_it_names(self):
         saved = bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": False, "changed": ["notes"]}, "phone")
         # Calls on the Mac were never written, so they read as on.
-        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True, "autoUpdate": False})
         # A sync that names nothing changes nothing, whatever that copy's own switches say.
         bridge.take_integrations({"messagesRead": False, "notes": True, "recaps": False, "macCalls": False, "changed": []}, "mac")
-        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
+        self.assertEqual(json.loads(self.path.read_text()), {"messagesRead": True, "notes": False, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True, "autoUpdate": False})
         self.assertFalse(bridge.take_integrations({"macCalls": False, "changed": ["macCalls"]}, "mac")["macCalls"])
         self.assertFalse(bridge.mac_calls_on())
         self.assertTrue(bridge.take_integrations({"macCalls": True, "changed": ["macCalls"]}, "mac")["macCalls"])
@@ -4006,11 +4006,11 @@ class SharedSwitchTests(unittest.TestCase):
         for _ in range(3):
             bridge.take_integrations(dict(off), "old phone")
         self.assertEqual(bridge.integrations_view(), {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True,
-                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
+                                                        "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True, "autoUpdate": False})
         # Its owner then switches Notes off there, and that is a change.
         bridge.take_integrations({"messagesRead": False, "notes": False, "recaps": True}, "old mac")
         saved = bridge.take_integrations({"messagesRead": False, "notes": True}, "old phone")
-        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True})
+        self.assertEqual(saved, {"messagesRead": True, "notes": True, "recaps": True, "macCalls": True, "macDictation": True, "dictationTidy": True, "terminal": False, "cardActions": False, "botBrowser": False, "macScreen": False, "androidPhone": False, "browserLogins": True, "subjects": False, "cardHelpers": True, "prepareWork": True, "infoCards": True, "pageRefresh": True, "nextStep": True, "nextMessage": True, "autoUpdate": False})
         saved = bridge.take_integrations({"messagesRead": True, "notes": True}, "old phone")
         self.assertEqual(saved["messagesRead"], True)
         self.assertEqual(bridge.take_integrations({"messagesRead": True, "notes": False}, "old phone")["notes"], False)
@@ -6228,7 +6228,7 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(hermit_setup.systemd_quote('say "hi"\\now'), '"say \\"hi\\"\\\\now"')
 
     def test_the_updater_restarts_gateways_then_the_bridge_on_linux(self):
-        script = bridge.linux_update_script("/home/u/.local/bin/hermes", "hermit")
+        script = bridge.update_script("/home/u/.local/bin/hermes", "hermit", bridge.linux_restart_script("/home/u/.local/bin/hermes"))
         self.assertIn("plugins update hermit &&", script)
         self.assertLess(script.index("gateway restart --all"), script.index("systemctl --user restart hermit-bridge.service"))
 
@@ -6565,9 +6565,156 @@ class BridgeUpdateTests(unittest.TestCase):
                              ["ai.hermes.dashboard", "ai.hermes.gateway", "ai.hermes.gateway-sales"])
 
     def test_bridge_restarts_last_and_only_after_a_good_update(self):
-        script = bridge.update_script("/bin/hermes", "hermit bridge", "gui/501", ["ai.hermes.gateway"])
+        script = bridge.update_script("/bin/hermes", "hermit bridge", bridge.restart_script("gui/501", ["ai.hermes.gateway"]))
         self.assertIn("plugins update 'hermit bridge' && {", script)
         self.assertLess(script.index("ai.hermes.gateway"), script.index("ai.hermes.app-bridge"))
+
+
+class AutoUpdateTests(unittest.TestCase):
+    """The computer updating itself: only while it's on, only while nothing runs, and never in a loop."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name)
+        (self.root / "logs").mkdir()
+        self.on, self.busy, self.published, self.disk = True, None, "0.2.0", "0.1.0"
+        self.commands, self.restarts = [], []
+        for name, value in (("HOME", self.root), ("AUTO_UPDATE", self.root / "auto-update.json"), ("quiet_checks", 0),
+                            ("integration_on", lambda name: self.on), ("in_use", lambda: self.busy),
+                            ("installed_plugin_version", lambda: self.disk), ("hermes_binary", lambda: "/bin/hermes"),
+                            ("restarts_here", lambda: "restart everything"), ("run_detached", self.restarts.append),
+                            ("bridge_update_status", self.status)):
+            patcher = mock.patch.object(bridge, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch("builtins.print")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def status(self):
+        return {"installed": "0.1.0", "latest": self.published, "available": self.published != "0.1.0", "canUpdate": True}
+
+    def run_update(self, command, **_):
+        self.commands.append(command)
+        self.disk = self.published
+        return mock.Mock(returncode=0)
+
+    def step(self, run=None):
+        return bridge.auto_update_step(run=run or self.run_update)
+
+    def test_it_updates_after_two_quiet_looks_and_restarts_once(self):
+        self.step()
+        self.assertEqual(self.commands, [])
+        self.step()
+        self.assertEqual(self.commands, [["/bin/hermes", "plugins", "update", bridge.PLUGIN_ROOT.name]])
+        self.assertEqual(self.restarts, ["sleep 1; restart everything"])
+        # A restart that didn't bring the new version up isn't tried again every few seconds.
+        for _ in range(5):
+            self.step()
+        self.assertEqual(len(self.restarts), 1)
+
+    def test_nothing_happens_while_off_up_to_date_or_in_use(self):
+        self.on = False
+        for _ in range(3):
+            self.step()
+        self.on, self.published = True, "0.1.0"
+        for _ in range(3):
+            self.step()
+        self.published, self.busy = "0.2.0", "a bot is working"
+        for _ in range(3):
+            self.assertEqual(self.step(), bridge.AUTO_UPDATE_WAIT)
+        self.assertEqual((self.commands, self.restarts), ([], []))
+        # One quiet look between two busy ones isn't enough.
+        self.busy = None
+        self.step()
+        self.busy = "a bot is working"
+        self.step()
+        self.busy = None
+        self.step()
+        self.assertEqual(self.commands, [])
+
+    def test_a_turn_that_starts_meanwhile_holds_only_the_restart(self):
+        def update(command, **kwargs):
+            self.busy = "a bot is working"
+            return self.run_update(command, **kwargs)
+        self.step()
+        self.step(update)
+        self.assertEqual(self.restarts, [])
+        self.busy = None
+        self.step()
+        self.step()
+        self.assertEqual((len(self.commands), len(self.restarts)), (1, 1))
+
+    def test_a_version_that_wont_install_waits_and_a_newer_one_doesnt(self):
+        def blocked(command, **_):
+            self.commands.append(command)
+            return mock.Mock(returncode=1)
+        for _ in range(6):
+            self.step(blocked)
+        self.assertEqual((len(self.commands), self.restarts), (1, []))
+        self.assertTrue(bridge.update_failed("0.2.0"))
+        self.published = "0.3.0"
+        self.assertFalse(bridge.update_failed("0.3.0"))
+        self.step()
+        self.step()
+        self.assertEqual(len(self.restarts), 1)
+
+    def test_a_restart_counts_as_failed_only_after_a_few_minutes(self):
+        bridge.note_update("0.2.0", failed=False)
+        self.assertFalse(bridge.update_failed("0.2.0"))
+        bridge.write_json(bridge.AUTO_UPDATE, {"version": "0.2.0", "at": time.time() - 600, "failed": False})
+        self.assertTrue(bridge.update_failed("0.2.0"))
+
+
+class InUseTests(unittest.TestCase):
+    """What a restart would interrupt. Anything that can't be told counts."""
+
+    def setUp(self):
+        for name, value in (("presence", {}), ("local_calls", {}), ("terminals", {}), ("browser_views", {}), ("android_views", {}),
+                            ("solo_jobs", {}), ("making", set()), ("gateway_starting", lambda: False),
+                            ("homes", lambda: {"default": pathlib.Path("/d"), "sales": pathlib.Path("/s"), "ops": pathlib.Path("/o")}),
+                            ("is_standalone", lambda home: home.name == "o"), ("gateway_working", lambda home: False)):
+            patcher = mock.patch.object(bridge, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.object(bridge.hermit_screen, "views", {}), mock.patch("builtins.print")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_quiet(self):
+        self.assertIsNone(bridge.in_use())
+
+    def test_each_thing_a_restart_would_interrupt(self):
+        now, ticks = time.time(), time.monotonic()
+        terminal = lambda mux, typed: mock.Mock(ended=None, host={"mux": mux}, typed=typed)
+        view = mock.Mock(closed=False, seen=ticks)
+        for name, value in (("presence", {"s": now}), ("local_calls", {"c": {"used": now}}), ("making", {"new"}),
+                            ("terminals", {"t": terminal("", now - 9000)}), ("terminals", {"t": terminal("tmux", now)}),
+                            ("browser_views", {"b": view}), ("android_views", {1: view}),
+                            ("solo_jobs", {"j": {"status": "working"}}), ("gateway_starting", lambda: True)):
+            with self.subTest(name), mock.patch.object(bridge, name, value):
+                self.assertIsNotNone(bridge.in_use())
+        with mock.patch.object(bridge.hermit_screen, "views", {1: view}):
+            self.assertIsNotNone(bridge.in_use())
+
+    def test_what_has_ended_or_outlives_the_bridge_doesnt_hold_it(self):
+        now, ticks = time.time(), time.monotonic()
+        old = mock.Mock(closed=False, seen=ticks - 600)
+        with mock.patch.object(bridge, "presence", {"s": now - 600}), mock.patch.object(bridge, "browser_views", {"b": old}), \
+                mock.patch.object(bridge, "terminals", {"t": mock.Mock(ended=None, host={"mux": "tmux"}, typed=now - 3600)}), \
+                mock.patch.object(bridge, "solo_jobs", {"j": {"status": "done"}}):
+            self.assertIsNone(bridge.in_use())
+
+    def test_every_gateway_is_asked_and_not_knowing_counts_as_in_use(self):
+        with mock.patch.object(bridge, "gateway_working", lambda home: home.name == "o"):
+            self.assertEqual(bridge.in_use(), "a bot is working")
+        asked = []
+        with mock.patch.object(bridge, "gateway_working", lambda home: asked.append(home.name)):
+            bridge.in_use()
+        self.assertEqual(asked, ["d", "o"])
+        with mock.patch.object(bridge, "gateway_working", mock.Mock(side_effect=ImportError)):
+            self.assertEqual(bridge.in_use(), "unknown")
 
 
 class DeviceDataTests(unittest.TestCase):

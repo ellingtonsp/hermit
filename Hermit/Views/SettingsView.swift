@@ -1058,6 +1058,7 @@ struct VoicePickerView: View {
 /// The plugin and bridge on the Mac. Hidden on a bridge too old to report its version.
 private struct BridgeUpdateSection: View {
     @Environment(AppStore.self) private var store
+    @AppStorage(Integrations.autoUpdate) private var auto = false
     @State private var status: HermesAPI.BridgeUpdate?
     @State private var confirming = false
     @State private var started = false
@@ -1069,7 +1070,12 @@ private struct BridgeUpdateSection: View {
         if let errorText { return errorText }
         if started { return "Updating. Bots will be back in about a minute." }
         guard let status else { return "" }
-        if status.available, status.canUpdate { return "Version \(status.latest ?? "") is available" }
+        let latest = status.latest ?? ""
+        if status.available, status.canUpdate {
+            if auto, status.failed == true { return "Version \(latest) didn't install by itself. Tap Update to try again." }
+            if auto { return "Version \(latest) installs when your bots are quiet" }
+            return HomeNotices.needsPluginUpdate(status) ? "This version of Hermit needs \(latest)" : "Version \(latest) is available"
+        }
         if status.available { return "Version \(status.latest ?? "") is available. Update it on the \(Host.name)." }
         return "Up to date"
     }
@@ -1089,14 +1095,24 @@ private struct BridgeUpdateSection: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 11)
+                if status.canUpdate, status.auto != nil {
+                    CardDivider()
+                    ToggleRow(title: "Update automatically",
+                              subtitle: "When no bot is working and you aren't using Hermit. Bots are away for about a minute.",
+                              isOn: $auto, held: "autoUpdate")
+                }
             }
+            .onChange(of: auto) { store.syncIntegrations(changed: ["autoUpdate"]) }
             .confirmationDialog("Update and restart?", isPresented: $confirming, titleVisibility: .visible) {
                 Button("Update and Restart") { install() }
             } message: {
                 Text("Every gateway and dashboard on your \(Host.name) will restart. Any reply in progress will stop.")
             }
         } else {
-            Color.clear.frame(height: 0).task { status = try? await api?.bridgeUpdate() }
+            Color.clear.frame(height: 0).task {
+                await store.refreshPluginUpdate(now: true)
+                if let known = store.pluginUpdate { status = known } else { status = try? await api?.bridgeUpdate() }
+            }
         }
     }
 

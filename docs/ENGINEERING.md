@@ -1121,6 +1121,16 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   repo, downloads only from that repo's releases, checks the disk image's fingerprint, and a small script
   checks the developer's signature, waits for the app to quit, swaps the copy and opens it. The build
   number decides what's newer, so iPhone, iPad and Mac share one.
+- The computer updates its own plugin and bridge (`auto_update_step`) while `autoUpdate` is on. What's running comes
+  from Hermes's own `live_work` for each gateway, plus what only the bridge knows (`in_use`), and has to be clear
+  twice running. The files come first and the restart waits again if a turn started meanwhile. Until the restart,
+  `installed` is the version running (`RUNNING_VERSION`), not the one on disk, or the app would say "Up to date" while
+  the old one runs. `auto-update.json` keeps the last version tried, so a refused version or a restart that didn't
+  take can't loop. The install is `hermes plugins update` with no terminal and never `--force`, so Hermes's security
+  scan still decides. The switch trusts whoever can push to `hermit-bridge`, which is why it's off to begin with.
+  Any key can turn it on, as any key can already start an update.
+- `HomeNotices.neededPlugin` is the oldest plugin with everything the app uses. Preflight checks it isn't newer than the
+  plugin here, and `scripts/check-bridge-published.sh` stops a release whose bridge isn't the published one.
 - The signature check is a requirement given to `codesign` (`MacUpdater.requirement`): Apple's own chain, a
   Developer ID certificate, this team and this app's ID. The details `codesign -d` prints are only what an
   app says about itself, so never decide by reading them. Gatekeeper (`spctl`) then has to accept it, which

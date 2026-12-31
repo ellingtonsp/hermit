@@ -22,6 +22,7 @@ if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
     exit 1
 fi
 
+scripts/check-bridge-published.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cat > "$work/upload.plist" <<PLIST

@@ -830,6 +830,10 @@ struct HermesAPI: Sendable {
         let latest: String?
         let available: Bool
         let canUpdate: Bool
+        /// Whether the computer installs updates by itself. Nil from a bridge too old to.
+        var auto: Bool?
+        /// The computer tried this version by itself and it isn't running.
+        var failed: Bool?
     }
 
     func bridgeUpdate() async throws -> BridgeUpdate {

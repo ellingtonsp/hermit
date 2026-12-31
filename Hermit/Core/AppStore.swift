@@ -76,7 +76,8 @@ final class AppStore {
         #if DEBUG
         // For looking at the inbox's notice without publishing a plugin to see it.
         if let fake = ProcessInfo.processInfo.environment["HERMES_PLUGIN_UPDATE"] {
-            pluginUpdate = .init(installed: "0.33.1", latest: "0.33.2", available: true, canUpdate: fake != "manual")
+            pluginUpdate = .init(installed: "0.33.1", latest: "0.33.2", available: fake != "current", canUpdate: fake != "manual",
+                                 auto: fake == "old" ? nil : fake == "auto" || fake == "failed", failed: fake == "failed")
             return
         }
         #endif

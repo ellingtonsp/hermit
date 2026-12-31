@@ -30,6 +30,11 @@ echo "== Plugin"
 tests python3 -I plugin/hermes-cards/test_cards.py
 echo "== Plugin install scan"
 scripts/check-plugin-scan.sh
+echo "== The plugin the app asks for"
+needed=$(sed -n 's/.*neededPlugin = "\([0-9.]*\)".*/\1/p' Hermit/Core/HomeNotices.swift)
+ours=$(sed -n 's/^version: *"\{0,1\}\([0-9.]*\).*/\1/p' plugin/hermes-cards/plugin.yaml)
+[ -n "$needed" ] && [ "$(printf '%s\n%s\n' "$needed" "$ours" | sort -V | tail -1)" = "$ours" ] ||
+    { echo "The app asks for plugin ${needed:-unknown}, newer than the $ours here."; exit 1; }
 echo "== Relay"
 if command -v node >/dev/null; then (cd relay && tests node --test); else echo "No Node here, so the relay's tests were skipped."; fi
 echo "== Reading crashes"

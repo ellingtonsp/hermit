@@ -1553,6 +1553,8 @@ private struct PluginUpdateBanner: View {
     private var detail: String {
         if let errorText { return errorText }
         if store.pluginUpdating { return "Updating. Bots will be back in about a minute." }
+        if store.pluginUpdate?.failed == true { return "It didn't install by itself on your \(Host.name)." }
+        if HomeNotices.needsPluginUpdate(store.pluginUpdate) { return "This version of Hermit needs it on your \(Host.name)." }
         if store.pluginUpdate?.canUpdate == true { return "New features and fixes for your \(Host.name)." }
         return "Update it on your \(Host.name) for new features and fixes."
     }
