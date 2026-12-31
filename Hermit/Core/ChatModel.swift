@@ -202,6 +202,8 @@ final class ChatModel {
     private(set) var isLoading = false
     /// Card id to the action taken, so a card can't be answered twice.
     private(set) var answeredCards: [String: String] = [:]
+    /// Why cards changed or closed, by card id.
+    private(set) var cardHistory: [String: CardHistory] = [:]
     /// The final version of drafts edited on their card, so a card keeps showing what was sent.
     private(set) var editedCards: [String: RichCard] = [:]
     /// Card id to the run of its solo button, which works on the Mac apart from this chat.
@@ -723,6 +725,7 @@ final class ChatModel {
         callRecords = []
         seenIds = []
         answeredCards = [:]
+        cardHistory = [:]
         editedCards = [:]
         errorText = unsaved.first { $0.place == .failed }?.problem
         pinnedStatus = nil
@@ -851,10 +854,19 @@ final class ChatModel {
     }
 
     /// Answered or dismissed: it stops waiting here, on Home and on the Mac. `session` is the chat the card lives
-    /// in, when it was answered from a project page rather than this chat.
-    func close(card id: String, dismissed: Bool, session other: String? = nil) {
+    /// in, when it was answered from a project page rather than this chat. `why` is your reason for dismissing it.
+    func close(card id: String, dismissed: Bool, session other: String? = nil, why: String? = nil) {
         if dismissed { answeredCards[id] = "Not needed" }
         guard let session = other ?? bot.sessionId else { return }
+        // Kept until the Mac has it, so a dismissal sent again later still carries its reason.
+        let whyKey = "dismissedWhy.\(session)"
+        var whys = UserDefaults.standard.dictionary(forKey: whyKey) as? [String: String] ?? [:]
+        if dismissed, let why {
+            whys[id] = why
+            UserDefaults.standard.set(whys, forKey: whyKey)
+            cardHistory[id, default: CardHistory()].closed = .init(how: "dismissed", why: why, at: Date.now.timeIntervalSince1970)
+        }
+        let reason = dismissed ? whys[id] : nil
         let label = answeredCards[id]
         if session == bot.sessionId {
             UserDefaults.standard.set(answeredCards, forKey: "answeredCards.\(session)")
@@ -864,15 +876,22 @@ final class ChatModel {
             UserDefaults.standard.set(there, forKey: "answeredCards.\(session)")
         }
         store?.closeNeed(session: session, card: id)
-        Task { try? await api?.closeCard(session: session, card: id, dismissed: dismissed, label: label) }
+        Task {
+            guard let api, (try? await api.closeCard(session: session, card: id, dismissed: dismissed, label: label, why: reason)) != nil,
+                  reason != nil else { return }
+            var left = UserDefaults.standard.dictionary(forKey: whyKey) as? [String: String] ?? [:]
+            left[id] = nil
+            UserDefaults.standard.set(left.isEmpty ? nil : left, forKey: whyKey)
+        }
     }
 
     /// Cards answered elsewhere, from a project page or another device, show what was chosen here too.
     private func catchUpAnswers(_ session: String) {
         guard let api, store?.isDemo != true else { return }
         Task {
-            guard let answers = try? await api.cardAnswers(session: session), bot.sessionId == session else { return }
-            for (card, label) in answers where answeredCards[card] != label { answeredCards[card] = label }
+            guard let found = try? await api.cardAnswers(session: session), bot.sessionId == session else { return }
+            if let history = found.history, history != cardHistory { cardHistory = history }
+            for (card, label) in found.answers where answeredCards[card] != label { answeredCards[card] = label }
         }
     }
 

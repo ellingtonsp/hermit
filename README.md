@@ -222,6 +222,10 @@ next one. Long choices open under **Choose an option**, in a readable list. Draf
 which jumps to the card. Tap **×**, then **Mark as not needed** to dismiss the request. In **Settings → Cards**, turn off
 **Confirm before dismissing** for one-tap dismissal on this device. Confirmation is on by default.
 
+**Say why…**, beside **Mark as not needed**, keeps your reason with the card, and its bot is told so it doesn't ask the same
+again. Hold **×** for it when confirmation is off. It's always optional. Cards say why too: "Changed today: Dana moved the date" when a bot revises one, with
+earlier changes a tap away, and "Replaced yesterday: …" with **See the new card** when another took its place.
+
 When none of a card's choices is right, a question card has **Something else** under its options, and a
 card with buttons has a speech-bubble button beside them (**Chat about this**). Either one quotes the card above the composer,
 as swiping on a message does, so you can say what you'd rather. In Waiting on You and on project pages, it
@@ -1121,6 +1125,9 @@ earlier one's place, so a deploy card goes from Running to Passed where it sits 
 Send the whole new state each time. Identical repeats reuse the existing revision. For a new occurrence
 of a request that was already closed, use a new ID.
 
+When a card that asks something changes, the bot adds `change`, one short sentence on what changed and why, which shows
+on the card. It's kept beside the card, so it doesn't make a new version by itself.
+
 Bots can use **`hermit_decision`** to list outstanding decisions, retrieve their full saved cards, clear one
 with a reason, or supersede it with another open decision. These operations never perform the proposed
 action. A short inventory survives context compaction; card actions resolve against saved revisions.
@@ -1334,7 +1341,8 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /live/register` | That profile's key | Register a Live Activity's push token |
 | `POST /inbox/state` | Any key | Unread counts, working status and what needs you, for a list of chats |
 | `POST /inbox/read` | Any key | Mark a chat read or unread |
-| `POST /inbox/close` | Any key | Mark a waiting card answered or not needed |
+| `POST /inbox/close` | Any key | Mark a waiting card answered or not needed, with an optional `why` |
+| `GET /inbox/answers` | Any key | What was chosen on a chat's cards, and why cards changed or closed |
 | `POST /devices` | Any key | Register a device token and muted bots |
 | `POST /uploads?name=` | Any key | Store a file of up to 25 MB |
 | `GET /file?path=` | Any key | Read back a stored upload only |

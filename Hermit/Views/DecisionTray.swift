@@ -56,8 +56,8 @@ struct DecisionTray: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(collapsed ? "Expand choices" : "Collapse choices")
-                    RequestDismissButton {
-                        withAnimation(.snappy) { chat.close(card: current.id, dismissed: true) }
+                    RequestDismissButton { why in
+                        withAnimation(.snappy) { chat.close(card: current.id, dismissed: true, why: why) }
                     }
                 }
                 if !collapsed {
