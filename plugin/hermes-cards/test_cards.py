@@ -384,12 +384,17 @@ class CopyTests(unittest.TestCase):
         filled = cards.fill({"app": "LinkedIn", "title": "Post", "body": "{{post}}", "actions": [{"label": "Copy", "copy": "{{post}}"}]}, {"post": self.TEXT})
         self.assertEqual(cards.build_card(filled)["actions"][0]["copy"], self.TEXT)
 
-    def test_its_only_offered_when_every_app_can_copy(self):
+    def test_its_offered_once_any_app_can_copy(self):
         ask = {"app": "LinkedIn", "title": "T", "body": "Hello", "actions": [{"label": "Copy", "copy": "Hello"}]}
         told = lambda: cards.COPY_GUIDE in cards.on_pre_llm_call(user_message="hi" + cards.APP_MARKER)["context"]
         self.assertIn("card", json.loads(cards.handle(ask)))
         self.assertTrue(told())
-        for devices in ([{"token": "a", "can": ["copy"]}, {"token": "old"}], [{"token": "a", "can": []}], []):
+        # An older app beside it doesn't hold it back, whichever registered last.
+        for devices in ([{"token": "a", "can": ["copy"]}, {"token": "old"}], [{"token": "old", "can": []}, {"token": "a", "can": ["copy"]}]):
+            self.registered(*devices)
+            self.assertIn("card", json.loads(cards.handle(ask)))
+            self.assertTrue(told())
+        for devices in ([{"token": "old"}], [{"token": "a", "can": []}], ["odd"], []):
             self.registered(*devices)
             self.assertIn("code block", json.loads(cards.handle(ask))["error"])
             self.assertFalse(told())

@@ -317,7 +317,7 @@ enum WhatsNew {
             Item(symbol: "paintpalette.fill", tint: .purple, title: "Cards with more personality",
                  text: "Bots can give a card its own icon, color and cover, and draw charts, goals and timelines. Needs the latest Hermit on your computer."),
             Item(symbol: "doc.on.doc.fill", tint: .blue, title: "Copy from a card",
-                 text: "A message you'll paste somewhere yourself can come with a Copy button. Bots use it once Hermit is up to date on all your devices and your computer."),
+                 text: "A message you'll paste somewhere yourself can come with a Copy button. Needs the latest Hermit on your computer."),
             Item(symbol: "clock.arrow.circlepath", tint: .indigo, title: "Why a card changed",
                  text: "A card says what changed or why it closed, and you can say why when you dismiss one. Needs the latest Hermit on your computer."),
             Item(symbol: "rectangle.landscape.rotate", tint: .teal, title: "Live views, more like being there",

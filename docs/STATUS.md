@@ -32,7 +32,7 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
-## Copy buttons on cards (2026-12-30, first in build 60, bridge 0.75.58)
+## Copy buttons on cards (2026-12-30, first in build 60, bridge 0.75.59)
 
 - A card button can put exact text on the clipboard, says "Copied" for two seconds, and stays after the card is answered.
 - **iPhone simulator (demo), with a made-up message:** line breaks, an emoji and a link copied exactly, and Copy still
