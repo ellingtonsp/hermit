@@ -6581,6 +6581,7 @@ class AutoUpdateTests(unittest.TestCase):
         self.on, self.busy, self.published, self.disk = True, None, "0.2.0", "0.1.0"
         self.commands, self.restarts = [], []
         for name, value in (("HOME", self.root), ("AUTO_UPDATE", self.root / "auto-update.json"), ("quiet_checks", 0),
+                            ("update_seen", {"at": 0.0, "status": None}),
                             ("integration_on", lambda name: self.on), ("in_use", lambda: self.busy),
                             ("installed_plugin_version", lambda: self.disk), ("hermes_binary", lambda: "/bin/hermes"),
                             ("restarts_here", lambda: "restart everything"), ("run_detached", self.restarts.append),
@@ -6593,6 +6594,7 @@ class AutoUpdateTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def status(self):
+        self.asked = getattr(self, "asked", 0) + 1
         return {"installed": "0.1.0", "latest": self.published, "available": self.published != "0.1.0", "canUpdate": True}
 
     def run_update(self, command, **_):
@@ -6656,9 +6658,16 @@ class AutoUpdateTests(unittest.TestCase):
         self.assertTrue(bridge.update_failed("0.2.0"))
         self.published = "0.3.0"
         self.assertFalse(bridge.update_failed("0.3.0"))
+        bridge.update_seen["at"] -= bridge.AUTO_UPDATE_CHECK
         self.step()
         self.step()
         self.assertEqual(len(self.restarts), 1)
+
+    def test_waiting_for_quiet_doesnt_ask_github_each_time(self):
+        self.busy = "a bot is working"
+        for _ in range(20):
+            self.step()
+        self.assertEqual(self.asked, 1)
 
     def test_a_restart_counts_as_failed_only_after_a_few_minutes(self):
         bridge.note_update("0.2.0", failed=False)

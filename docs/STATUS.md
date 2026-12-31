@@ -38,8 +38,8 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
   says when it needs a newer plugin, and a release stops if its bridge isn't published.
 - **A real update in a scratch Hermes folder:** from 0.75.57 to the published 0.75.59 with one restart (stood in for), and no
   second one. An install Hermes refused was tried once and reported.
-- **What's running, read from a real Hermes with many bots:** it saw turns and routines as they ran. Message times over three days
-  showed about 40 gaps of more than five minutes a day.
+- **What's running, read from a real Hermes with many bots:** it saw turns and routines as they ran. Over nine busy
+  minutes nothing was running in 14 of 106 looks, for 30 seconds at most, so an update can wait a while on a busy computer.
 - **iPhone simulator (demo):** the switch off, on and waiting, and after a failed update.
 - **Not tested:** a real gateway restarted by it, Linux, and an update while a call runs on OpenAI's voice, which the bridge
   can't see unless its chat is on screen.

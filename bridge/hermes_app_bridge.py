@@ -346,10 +346,13 @@ def start_bridge_update() -> dict:
 # that didn't install, or a restart that didn't bring it up, waits hours before another go and never loops.
 AUTO_UPDATE = STATE / "auto-update.json"
 AUTO_UPDATE_CHECK = 600
-AUTO_UPDATE_WAIT = 20
+# Busy bots leave gaps of only seconds, so a waiting update looks often, and twice before it acts.
+AUTO_UPDATE_WAIT = 5
 AUTO_UPDATE_AGAIN = 6 * 3600
 AUTO_UPDATE_RESTART = 300
 quiet_checks = 0
+# What was published when last asked, so looking often for a quiet moment doesn't ask GitHub each time.
+update_seen: dict = {"at": 0.0, "status": None}
 
 
 def update_tried(version: str) -> dict | None:
@@ -413,9 +416,11 @@ def auto_update_step(run=subprocess.run) -> int:
     if not integration_on("autoUpdate"):
         quiet_checks = 0
         return 60
-    status = bridge_update_status()
+    if update_seen["status"] is None or time.monotonic() - update_seen["at"] >= AUTO_UPDATE_CHECK:
+        update_seen.update(at=time.monotonic(), status=bridge_update_status())
+    status = update_seen["status"]
     if not status["available"] or not status["canUpdate"]:
-        quiet_checks = 0
+        quiet_checks, update_seen["status"] = 0, None
         return AUTO_UPDATE_CHECK
     latest = status["latest"]
     tried = update_tried(latest)
