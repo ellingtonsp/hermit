@@ -32,6 +32,15 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
+## Richer cards (2026-12-30, unreleased, bridge 0.75.54)
+
+- Bots can give a card its own icon, color and cover, and draw charts, bars, donuts, rings, timelines, heatmaps and callouts. The
+  `card-designs` skill teaches when to use which.
+- **iPhone simulator (demo), from cards the plugin built:** four cards in light and dark. Layout and drawing timed against a plain card
+  (see `docs/ENGINEERING.md`).
+- **Not tested:** scrolling on a real phone, the Mac app, an iPad, and a
+  real bot making or changing a design.
+
 ## Direct mouse, keyboard and landscape in the live views (2026-12-30, unreleased, bridge 0.75.53)
 
 - The computer's screen, the bot browser and the Android phone take a mouse and keyboard directly, a phone's keyboard types

@@ -1042,7 +1042,15 @@ told so. A bot has at most ten waiting at once.
 Beyond fields and a body, a card can carry `blocks`, drawn natively in the app: `text` (body, caption or
 headline), `fields`, `chips`, `metrics` (up to four, with a delta and trend), `progress`, `list` (with SF
 Symbols or done checks), `table`, `sparkline`, `image` (https) and `divider`. Tints are green, red, orange,
-yellow, blue, purple and gray. A block this app doesn't know is skipped, never the whole card.
+yellow, blue, purple, teal, pink, indigo and gray. A block this app doesn't know is skipped, never the whole card.
+
+Some blocks are drawings: `chart` (bars, a line or a filled line, up to three series, with a target), `bars` (a
+ranking), `donut`, `rings` (up to three goals), `timeline`, `heatmap` (a number a day) and `callout`. An older app shows
+each as the plain block nearest to it.
+
+A card can also have a look of its own: `icon` (an SF Symbol, an emoji, a bot's face or a site's logo), `tint`, and
+`cover` (a drawn pattern named `waves`, `rings`, `dots`, `grid`, `peaks` or `glow`, or an https picture). **Settings →
+Cards → Card covers and colors** turns these off on a device. The `card-designs` skill teaches bots when to use them.
 
 A **card kind** is a saved layout, so cards of one sort always look the same and a bot sends only data.
 `hermit_card_kind` saves one from a template whose strings read data with `{{name}}` or `{{a.b}}`. A string that

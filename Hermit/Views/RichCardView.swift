@@ -32,6 +32,10 @@ struct RichCardView: View {
     @State private var cheers = 0
     @State private var confirming: RichCard.Action?
     @State private var inputs: [String: CardValue] = [:]
+    @AppStorage(CardLook.key) private var decorated = true
+
+    private var tint: Color? { decorated ? CardTint.color(card.tint) : nil }
+    private var cover: RichCard.Cover? { decorated ? card.cover : nil }
 
     private var resolvedAnswer: String? {
         answered ?? card.decisionAnswer
@@ -101,7 +105,12 @@ struct RichCardView: View {
           if let solo, soloTaken {
             soloTakenRow(solo)
           } else {
-            if card.app != "Question" { header }
+            if let cover {
+                CardCoverView(cover: cover, tint: CardTint.color(cover.tint ?? card.tint) ?? .indigo)
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 25, topTrailingRadius: 25, style: .continuous))
+                    .padding([.horizontal, .top], -17)
+            }
+            if card.app != "Question" || (decorated && card.icon != nil) { header }
             if let title = card.title, !title.isEmpty {
                 Text(title).font(.system(size: scaled(18), weight: .semibold))
             }
@@ -171,6 +180,7 @@ struct RichCardView: View {
             if isDraft, accounts.isEmpty, let mail { accounts = (try? await mail.mailAccounts()) ?? [] }
         }
         .foregroundStyle(Theme.primary)
+        .environment(\.cardTint, tint)
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
@@ -191,7 +201,7 @@ struct RichCardView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            AppTile(app: card.app, url: card.url)
+            CardIconTile(card: card, decorated: decorated)
             Text(card.app ?? "Hermes").font(.system(size: scaled(17)))
             Spacer()
             if card.url != nil {
