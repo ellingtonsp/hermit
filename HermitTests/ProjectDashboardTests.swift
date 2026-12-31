@@ -56,6 +56,14 @@ struct ProjectDashboardTests {
         #expect(ProjectDashboardCard<Never>.value("", locale: us) == nil)
     }
 
+    @Test func anOpenItemSaysWhatItWaitsOn() throws {
+        let page = try JSONDecoder().decode(SubjectPage.self, from: Data(#"""
+            {"subject": "A", "items": [], "brief": {"line": "Fine.", "actions": [
+                {"text": "Introduce Lee", "who": "you", "evidence": [], "waits_on": "the order is signed"}, {"text": "Call Pam", "who": "you", "evidence": []}]}}
+            """#.utf8))
+        #expect(page.brief?.actions?.map(\.waits_on) == ["the order is signed", nil])
+    }
+
     @Test func aKindThisAppDoesntKnowIsLeftOut() throws {
         #expect(try !board(#"{"kind": "gauge"}"#).isDrawable)
         #expect(try !board(#"{"kind": "checklist", "parts": []}"#).isDrawable)

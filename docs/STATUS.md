@@ -32,6 +32,18 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
+## Bots asked once for each open item (2026-12-30, unreleased, bridge 0.75.55)
+
+- A reworded item isn't sent to a bot again, one that waits on something happening is held until it has, and a draft the owner
+  turned down stays down until something newer comes in. A project's page says what an item waits on.
+- **Bridge tests, with made-up projects:** reworded briefs, a discarded draft, two items from one note or only from chats,
+  dated follow-ups, ids from elsewhere, and data saved before this.
+- **Sonnet, the model briefs use, on made-up projects (`brief-eval.py --repeats`, five runs each):** a waiting item was held in all 30
+  briefs and named as a repeat in all 30, then asked for once in 5 of 5 runs. A discarded draft was left out of all 15 briefs, then
+  asked for once in 5 of 5 after a new email. Main asked again in 25 of 30 and 15 of 15. The 14 older brief checks were unchanged.
+- **Not tested:** a real bot's run from start to finish, how "Waits on" looks on a screen (only that the app reads it), and any
+  model but Sonnet.
+
 ## Richer cards (2026-12-30, unreleased, bridge 0.75.54)
 
 - Bots can give a card its own icon, color and cover, and draw charts, bars, donuts, rings, timelines, heatmaps and callouts. The

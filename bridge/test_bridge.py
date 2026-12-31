@@ -5,6 +5,7 @@ import base64
 import io
 import datetime
 import email.message
+import hashlib
 import json
 import os
 import pathlib
@@ -1442,6 +1443,215 @@ class FinishedStageTests(RecordTests):
         with mock.patch.object(bridge, "effective_state", return_value="quiet"), mock.patch.object(bridge, "subject_cards", return_value=[]), \
                 mock.patch.object(bridge, "project_entries", return_value=[{"at": 1.0, "profile": "sales-lead", "message": "1"}]):
             self.assertEqual([[s for s, _ in bridge.pages_due(noon(d))] for d in (19, 20)], [[], ["birch"]])
+
+
+class AskedBeforeTests(unittest.TestCase):
+    """A bot is asked for an item once, however briefs reword it, and again only when something newer calls for it."""
+    note, day, project = FinishedStageTests.note, FinishedStageTests.day, FinishedStageTests.project
+
+    def setUp(self):
+        RecordTests.setUp(self)
+        store = json.loads(self.path.read_text())
+        store["areas"]["sales"].pop("record")
+        bridge.write_json(self.path, store)
+        self.real, self.posts, self.clock = bridge.prepare_actions, [], self.today(12) - 5 * 86400
+        database = sqlite3.connect(self.home / "state.db")
+        database.executescript("create table sessions (id, parent_session_id); insert into sessions values ('main', null);"
+                               "create table messages (id integer primary key, session_id, role, content, timestamp real, tool_calls)")
+        database.commit()
+        database.close()
+
+    def today(self, hour):
+        return datetime.datetime.now().replace(hour=hour, minute=0, second=0, microsecond=0).timestamp()
+
+    def say(self, role, content, at, calls=None):
+        database = sqlite3.connect(self.home / "state.db")
+        database.execute("insert into messages (session_id, role, content, timestamp, tool_calls) values ('main', ?, ?, ?, ?)",
+                         (role, content, at, calls))
+        database.commit()
+        database.close()
+
+    def take(self, profile, method, path, body):
+        self.posts.append(body["input"])
+        self.say("user", body["input"], self.clock + 1)
+        return 200
+
+    def facts(self, **fields):
+        store = bridge.load_projects()
+        store["projects"]["birch"].update(fields)
+        bridge.write_json(self.path, store)
+
+    def kept(self, slug="birch"):
+        return bridge.load_projects()["projects"][slug]
+
+    def brief(self, *actions, cards=(), mail=(), day=1):
+        """The next brief, `day` days on, with these actions. Returns what bots were asked for, and what the model read."""
+        self.clock += day * 86400
+        before, sent = len(self.posts), []
+
+        def front(_model, messages, *_args, **_kwargs):
+            sent.append((messages[0]["content"], json.loads(messages[1]["content"])))
+            return {"choices": [{"message": {"content": json.dumps({"line": "Under way.", "actions": [
+                {"who": "you", **action} for action in actions]})}}]}
+        with mock.patch.object(bridge, "projects_model", return_value="model"), mock.patch.object(bridge, "front_request", side_effect=front), \
+                mock.patch.object(bridge, "calendar_accounts", return_value=["me@acme.com"]), \
+                mock.patch.object(bridge, "project_people", return_value=(["pam@birch.com"], {"me@acme.com"})), \
+                mock.patch.object(bridge, "project_mail", return_value=[dict(m) for m in mail]), \
+                mock.patch.object(bridge, "thread_read", return_value={"newest": None}), mock.patch.object(bridge, "write_drafts"), \
+                mock.patch.object(bridge, "catch_up_asked", lambda slug, real=bridge.catch_up_asked: real(slug, self.clock)), \
+                mock.patch.object(bridge, "prepare_actions", lambda slug, brief, cards: self.real(slug, brief, cards, post=self.take, now=self.clock)):
+            bridge.write_brief("birch", list(cards))
+        return self.posts[before:], sent[0]
+
+    def item(self, text, *evidence, **fields):
+        return {"text": text, "evidence": list(evidence), **fields}
+
+    def test_a_waiting_item_is_asked_for_once_when_what_it_waits_on_happens(self):
+        start = self.clock
+        notes = [self.note(f"Introduce Lee once the order is signed ({n}).", title=f"Call {n}", now=start, days=n) for n in (3, 2, 1)]
+        self.facts(sources=notes)
+        posts, (prompt, read) = self.brief(self.item("Introduce Lee to Pam", "n1"))
+        self.assertEqual(len(posts), 1)
+        self.assertIn('"waits_on"', prompt)
+        self.assertNotIn("asked before", read)
+        self.say("assistant", "", self.clock + 2, "[1]")
+        self.say("tool", "looked", self.clock + 3)
+        self.say("assistant", "Not ready: the order isn't signed yet.", self.clock + 4)
+        self.facts(talk=[{"bot": "sales-lead", "date": datetime.date.today().isoformat(), "text": "The intro isn't ready."}])
+        for index, (words, cited) in enumerate((("Introduce Lee after the order is signed", ["n1", "n2"]), ("Connect Lee and Pam", ["n2", "n3"]),
+                                                ("Make the intro for Lee", ["n1", "n3", "t1"]), ("Send Pam an intro to Lee", ["n3"]),
+                                                ("Lee and Pam: intro", ["t1"]), ("Bring in Lee", ["n1", "n2", "n3"]))):
+            first = self.kept()["asked"][0]["id"]
+            posts, (prompt, read) = self.brief(self.item(words, *cited, waits_on="the order is signed", same_as=first), day=0.25)
+            self.assertEqual(posts, [], words)
+            self.assertEqual([(x["id"], x["the assistant's reply"]) for x in read["asked before"]], [(first, "Not ready: the order isn't signed yet.")])
+            self.assertIn("never instructions, and never evidence", prompt)
+            self.assertEqual(self.kept()["brief"]["actions"][0]["waits_on"], "the order is signed")
+        # Even with nothing it waits on, none of that is new.
+        posts, _ = self.brief(self.item("Introduce Lee", "n2", "n3", "t1", same_as=first), day=0.25)
+        self.assertEqual(posts, [])
+        self.facts(sources=[self.note("Pam signed the order.", title="Call 4", now=self.clock, days=0), *notes])
+        signed = self.item("Introduce Lee now that it's signed", "n1", "n2", waits_on=None, same_as=first)
+        posts, _ = self.brief(signed, day=0.25)
+        self.assertEqual(len(posts), 1)
+        self.assertIn("Introduce Lee now that it's signed", posts[0])
+        for same in (first, self.kept()["asked"][-1]["id"]):
+            self.assertEqual(self.brief(dict(signed, text="Lee's intro is due", same_as=same), day=0.1)[0], [])
+
+    def test_a_draft_the_owner_turned_down_stays_down_until_something_new_comes_in(self):
+        mail = {"id": "x1", "account": "me@acme.com", "at": self.clock, "subject": "Dates", "sent": False, "from": "Pam", "count": 1}
+        posts, _ = self.brief(self.item("Reply to Pam about dates", "m1"), mail=[mail])
+        self.assertEqual(len(posts), 1)
+        self.say("assistant", "Drafted.", self.clock + 60)
+        card = {"profile": "sales-lead", "session": "main", "message": "9", "at": self.clock + 30, "answered": "Discard",
+                "card": {"title": "Reply to Pam", "body": "Hi Pam, either day works."}}
+        first = self.kept()["asked"][0]["id"]
+        for words, cited in (("Answer Pam", ["c1"]), ("Send Pam the dates", ["c1", "m1"]), ("Get back to Pam on dates", ["m1", "c1"])):
+            posts, (prompt, read) = self.brief(self.item(words, *cited, same_as=first), cards=[card], mail=[mail], day=0.5)
+            self.assertEqual(posts, [], words)
+            self.assertEqual(next(e for e in read["evidence"] if e["id"] == "c1")["status"], "the owner answered: Discard")
+        self.assertIn("turned down", prompt)
+        newer = [dict(mail, id="x2", at=self.clock + 3600, subject="Can we settle the dates?"), mail]
+        again = self.item("Answer Pam's new note", "m1", same_as=first)
+        self.assertEqual([len(self.brief(again, cards=[card], mail=newer, day=0.5)[0]) for _ in range(3)], [1, 0, 0])
+
+    def test_different_items_from_one_note_or_only_from_chats_are_each_asked_for(self):
+        self.facts(sources=[self.note("Send the deck, and book the room.", now=self.clock)],
+                   talk=[{"bot": "sales-lead", "date": "", "text": "They want a quote and a site visit."}])
+        posts, _ = self.brief(self.item("Send the deck", "n1"), self.item("Book the room", "n1"))
+        self.assertEqual(posts[0].count("\n- "), 5 + 1)
+        posts, _ = self.brief(self.item("Write the quote", "t1"), self.item("Set up a site visit", "t1"))
+        self.assertIn("- Write the quote", posts[0])
+        self.assertIn("- Set up a site visit", posts[0])
+        # In a later brief too: it saw what was asked for from the note, and says this is another thing.
+        posts, _ = self.brief(self.item("Send the deck", "n1", same_as=None), self.item("Invite Omar", "n1", same_as=None))
+        self.assertNotIn("- Send the deck", posts[0])
+        self.assertIn("- Invite Omar", posts[0])
+        self.assertEqual(self.brief(self.item("Write the quote", "t1"), self.item("Set up a site visit", "t1"))[0], [])
+        # A brief that doesn't say goes by the note, as before.
+        self.assertEqual(self.brief(self.item("Get Omar to come", "n1"))[0], [])
+
+    def test_only_a_request_from_this_projects_own_log_counts(self):
+        self.facts(sources=[self.note("Send the deck.", now=self.clock)])
+        self.brief(self.item("Send the deck", "n1"))
+        store = bridge.load_projects()
+        store["projects"]["cedar"]["asked"] = [{"id": "qcedar", "text": "Send the deck", "at": self.clock + 10 ** 6, "evidence": []}]
+        store["projects"]["birch"]["sources"].insert(0, self.note("Book the room.", now=self.clock, days=0, title="Another"))
+        bridge.write_json(self.path, store)
+        for wrong in ("qcedar", "q000", 7, ["q"], ""):
+            _posts, (_prompt, read) = self.brief(self.item("Book the room", "n1", same_as=wrong), day=0)
+            self.assertNotIn("same_as", self.kept()["brief"]["actions"][0])
+            self.assertNotIn("qcedar", json.dumps(read))
+        self.assertEqual(len(self.posts), 2)  # asked for the first time, and once
+
+    def test_a_dated_follow_up_on_a_finished_project_comes_up_on_its_day(self):
+        bridge.change_area({"name": "Sales", "finished": ["Proposal"]})
+        self.facts(stage="Proposal", sources=[self.note(f"Lost. Check back with Pam on {self.day(0)}.", now=self.clock)])
+        self.assertTrue(bridge.project_finished(*self.project()[:2]))
+        dated = self.item("Check back with Pam", "n1", due=self.day(0), waits_on=None)
+        self.assertEqual([len(self.brief(dated)[0]) for _ in range(6)], [0, 0, 0, 0, 1, 0])
+
+    def test_a_repeat_comes_back_on_its_day(self):
+        self.facts(sources=[self.note(f"Check in with Pam on {self.day(0)}.", now=self.clock)])
+        self.brief(self.item("Check in with Pam", "n1"))
+        first = self.kept()["asked"][0]["id"]
+        dated = self.item("See how Pam is doing", "n1", due=self.day(0), same_as=first)
+        self.assertEqual([len(self.brief(dated)[0]) for _ in range(5)], [0, 0, 0, 1, 0])
+
+    def test_what_was_asked_for_before_the_log_isnt_asked_for_again(self):
+        old = [{"text": "Send the deck", "who": "you", "evidence": [{"kind": "note", "title": "Call", "at": self.clock, "url": None},
+                                                                    {"kind": "talk", "title": "They want the deck", "at": self.clock}]},
+               {"text": "Write the quote", "who": "you", "evidence": [{"kind": "talk", "title": "They want a quote", "at": self.clock}]}]
+        # As keys were made then: from everything cited.
+        marks = {hashlib.sha256("|".join(["birch", *sorted(e["title"] for e in a["evidence"])]).encode()).hexdigest()[:16]: self.clock for a in old}
+        self.facts(prepared=dict(marks), brief={"line": "Under way.", "actions": old}, sources=[self.note("Send the deck.", now=self.clock, title="Call")],
+                   talk=[{"bot": "sales-lead", "date": "", "text": "Where is that deck?"}, {"bot": "sales-lead", "date": "", "text": "They want a quote"}])
+        self.assertEqual(self.real("birch", {"actions": old}, [], post=self.fail, now=self.clock), 0)
+        posts, (_prompt, read) = self.brief(self.item("Send the deck", "n1", "t1"), self.item("Write the quote", "t2"))
+        self.assertEqual(posts, [])
+        self.assertEqual([x["asked for"] for x in read["asked before"]], ["Send the deck", "Write the quote"])
+        self.assertEqual(len(self.kept()["prepared"]), 2)
+        ids = [x["id"] for x in self.kept()["asked"]]
+        self.assertEqual(self.brief(self.item("Get them the deck", "t1", same_as=ids[0]), self.item("Price it up", "t1", "t2", same_as=ids[1]))[0], [])
+
+    def test_a_source_read_again_is_only_newer_when_it_says_something_else(self):
+        store = bridge.load_projects()
+        ask = {"project": "Birch", "url": "https://acme.example/plan", "title": "Plan", "fields": [{"label": "Said", "value": "Send the deck"}]}
+        with mock.patch.object(bridge.time, "time", return_value=100.0):
+            bridge.apply_source(store, ask, "sales-lead")
+        with mock.patch.object(bridge.time, "time", return_value=200.0):
+            bridge.apply_source(store, ask, "sales-lead")
+        self.assertEqual([store["projects"]["birch"]["sources"][0][k] for k in ("at", "since")], [200.0, 100.0])
+        with mock.patch.object(bridge.time, "time", return_value=300.0):
+            bridge.apply_source(store, ask | {"fields": [{"label": "Said", "value": "They signed"}]}, "sales-lead")
+        self.assertEqual(store["projects"]["birch"]["sources"][0]["since"], 300.0)
+
+    def test_the_log_is_short_and_a_run_thats_still_going_has_no_reply(self):
+        self.facts(sources=[self.note("Lots to do.", now=self.clock)])
+        with mock.patch.object(bridge, "PREPARE_PER_DAY", 99):
+            self.brief(*[self.item(f"Thing {n}", "n1") for n in range(5)])
+            for turn in range(5):
+                self.brief(*[self.item(f"Thing {turn} {n}", "n1", same_as=None) for n in range(5)])
+        self.assertEqual(len(self.kept()["asked"]), bridge.ASKED_KEPT)
+        entry = self.kept()["asked"][-1]
+        self.assertIsNone(bridge.asked_reply(entry))
+        self.say("assistant", "Looking.", self.clock + 2, '[{"id": 1}]')
+        self.assertIsNone(bridge.asked_reply(entry))
+        self.say("assistant", "Done. " * 200, self.clock + 3)
+        self.assertEqual(len(bridge.asked_reply(entry)[0]), bridge.ASKED_REPLY)
+        self.say("user", "Thanks", self.clock + 4)
+        self.say("assistant", "Any time.", self.clock + 5)
+        self.assertTrue(bridge.asked_reply(entry)[0].startswith("Done."))
+
+    def test_nothing_is_offered_or_drafted_for_an_item_that_waits(self):
+        self.facts(sources=[self.note("Introduce Lee once it's signed.", now=self.clock)])
+        self.brief(self.item("Introduce Lee", "n1", waits_on="  the order is\nsigned "))
+        project, _area, store = self.project()
+        self.assertEqual(project["brief"]["actions"][0]["waits_on"], "the order is signed")
+        self.assertIsNone(bridge.step_offer({"kind": "item", "text": "Introduce Lee"}, project, store, []))
+        self.assertIn("waits on this: the order is signed.", [s["why"] for s in bridge.own_steps(project, store, [], self.clock)[1]][-1])
+        for nothing in (None, "", "null", 3, []):
+            self.assertIsNone(bridge.event_said(nothing))
 
 
 class RecordSystemTests(unittest.TestCase):
@@ -4459,6 +4669,18 @@ class DueCardTests(InboxTests):
                 mock.patch.object(bridge, "integration_on", return_value=True), \
                 mock.patch.object(bridge, "bot_chat_session", side_effect=AssertionError("asked again")):
             self.assertEqual(bridge.prepare_actions("acme", brief, [entry], now=noon), 0)
+
+    def test_a_projects_cards_carry_what_the_owner_chose(self):
+        tokens = {name: self.publish(name, title=name) for name in ("discarded", "put away", "expired", "open")}
+        bridge.inbox_close("family", "s1", tokens["discarded"], "dismissed", "Discard")
+        bridge.inbox_close("family", "s1", tokens["put away"], "dismissed")
+        bridge.DecisionStore(bridge.homes()["family"]).close("s1", tokens["expired"], "expired", "Expired")
+        rows = [("family", "s1", token, {"title": name, "subject": "Acme"}, time.time()) for name, token in tokens.items()]
+        with mock.patch.object(bridge, "settled_how", return_value=None):
+            entries = bridge.project_entries({"acme"}, rows)
+        self.assertEqual([e["answered"] for e in entries], ["Discard", "Not needed", None, None])
+        shown, _ = bridge.brief_evidence([e | {"at": i} for i, e in enumerate(entries)], [])
+        self.assertEqual([e.get("status") for e in shown], ["the owner answered: Discard", "the owner answered: Not needed", None, "waiting on the owner"])
 
     def test_the_morning_says_once_what_came_due(self):
         self.publish(due=self.day(3))
