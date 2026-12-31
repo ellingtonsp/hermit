@@ -23,6 +23,7 @@ grep -q 'supportEmail = "support@example.com"' Hermit/Core/Diagnostics.swift &&
     { print "Set the real support address in Hermit/Core/Diagnostics.swift first."; exit 1; }
 grep -q "Release(build: $build," Hermit/Core/WhatsNew.swift ||
     { print "Add what build $build adds to Hermit/Core/WhatsNew.swift first."; exit 1; }
+scripts/check-bridge-published.sh
 scripts/fetch-webrtc.sh >/dev/null
 out=build/release
 mkdir -p $out

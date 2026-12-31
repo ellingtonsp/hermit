@@ -59,6 +59,9 @@ enum Integrations {
     /// After a reply, the empty box suggests what you might send next. On by default, with a switch for each bot
     /// too; the Mac writes none while it's off.
     static let nextMessage = "integration.nextMessage"
+    /// The computer installs new versions of Hermit's plugin by itself, once no bot is working and the app isn't in
+    /// use. Off until turned on, and done on the computer.
+    static let autoUpdate = "integration.autoUpdate"
 
     /// Bots are asked to show numbers, lists and finished work as cards with buttons for next steps, not only
     /// drafts and questions. On by default; the plugin on the Mac leaves the request out while it's off.
@@ -79,6 +82,7 @@ enum Integrations {
         ("cardHelpers", cardHelpers, true), ("prepareWork", prepareWork, true),
         ("infoCards", infoCards, true), ("pageRefresh", pageRefresh, true),
         ("nextStep", nextStep, true), ("nextMessage", nextMessage, true),
+        ("autoUpdate", autoUpdate, false),
     ]
 
     /// Puts a switch back to off, after the Mac refused to turn it on.
@@ -99,7 +103,7 @@ enum Integrations {
          "subjects": isOn(subjects, default: false), "cardHelpers": isOn(cardHelpers, default: true),
          "prepareWork": isOn(prepareWork, default: true), "infoCards": isOn(infoCards, default: true),
          "pageRefresh": isOn(pageRefresh, default: true), "nextStep": isOn(nextStep, default: true),
-         "nextMessage": isOn(nextMessage, default: true)]
+         "nextMessage": isOn(nextMessage, default: true), "autoUpdate": isOn(autoUpdate, default: false)]
     }
 
     /// Takes the Mac's switches as they stand, so a change made on another device shows here too.

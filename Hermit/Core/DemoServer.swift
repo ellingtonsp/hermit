@@ -267,7 +267,7 @@ enum DemoServer {
         case (false, "bots"):
             throw cannot
         case (true, "updates/bridge"):
-            return ["installed": "0.30.0", "latest": "0.30.0", "available": false, "canUpdate": true] as [String: Any]
+            return ["installed": "0.30.0", "latest": "0.30.0", "available": false, "canUpdate": true, "auto": false] as [String: Any]
         case (true, "voice/status"):
             return ["api": ["available": true, "reason": NSNull()] as [String: Any],
                     "subscription": ["available": false, "reason": "Not signed in on your Mac"] as [String: Any]]

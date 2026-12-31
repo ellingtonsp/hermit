@@ -15,6 +15,33 @@ struct HomeNoticeTests {
         #expect(!HomeNotices.showsPluginUpdate(nil, closed: false, demo: false))
     }
 
+    @Test func aComputerThatUpdatesItselfIsLeftToItUnlessThatFailed() {
+        var update = update(available: true)
+        update.auto = true
+        #expect(!HomeNotices.showsPluginUpdate(update, closed: false, demo: false))
+        update.failed = true
+        #expect(HomeNotices.showsPluginUpdate(update, closed: false, demo: false))
+    }
+
+    @Test func anOlderPluginIsToldApartByNumberNotSpelling() {
+        func needs(_ installed: String?) -> Bool {
+            HomeNotices.needsPluginUpdate(.init(installed: installed, latest: nil, available: false, canUpdate: true))
+        }
+        #expect(needs("0.33.1"))
+        #expect(needs("0.75.9"))
+        #expect(!needs(HomeNotices.neededPlugin))
+        #expect(!needs("0.100.0"))
+        #expect(!needs(nil))
+    }
+
+    /// A bridge from before the switch says nothing about it, which hides the switch.
+    @Test func anOlderBridgesAnswerStillReads() throws {
+        let old = Data(#"{"installed": "0.75.1", "latest": "0.75.2", "available": true, "canUpdate": true}"#.utf8)
+        #expect(try JSONDecoder().decode(HermesAPI.BridgeUpdate.self, from: old).auto == nil)
+        let new = Data(#"{"installed": "0.75.60", "latest": "0.75.61", "available": true, "canUpdate": true, "auto": true, "failed": false}"#.utf8)
+        #expect(try JSONDecoder().decode(HermesAPI.BridgeUpdate.self, from: new).auto == true)
+    }
+
     @Test func tidingsIsOfferedOnceWhenItsOffAndNothingElseNeedsDoing() {
         #expect(HomeNotices.showsTidingsOffer(tidingsOn: false, seen: false, demo: false, busy: false))
         #expect(!HomeNotices.showsTidingsOffer(tidingsOn: true, seen: false, demo: false, busy: false))

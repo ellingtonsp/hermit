@@ -32,6 +32,18 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
+## The computer updates itself (2026-12-31, first in build 60, bridge 0.75.60)
+
+- **Update automatically** in Settings, off to begin with, installs new plugin versions while nothing is running. The app also
+  says when it needs a newer plugin, and a release stops if its bridge isn't published.
+- **A real update in a scratch Hermes folder:** from 0.75.57 to the published 0.75.59 with one restart (stood in for), and no
+  second one. An install Hermes refused was tried once and reported.
+- **What's running, read from a real Hermes with many bots:** it saw turns and routines as they ran. Over nine busy
+  minutes nothing was running in 14 of 106 looks, for 30 seconds at most, so an update can wait a while on a busy computer.
+- **iPhone simulator (demo):** the switch off, on and waiting, and after a failed update.
+- **Not tested:** a real gateway restarted by it, Linux, and an update while a call runs on OpenAI's voice, which the bridge
+  can't see unless its chat is on screen.
+
 ## Copy buttons on cards (2026-12-30, first in build 60, bridge 0.75.59)
 
 - A card button can put exact text on the clipboard, says "Copied" for two seconds, and stays after the card is answered.
@@ -1534,8 +1546,6 @@ A security review found two ways for a device nobody allowed to give itself the 
 
 ## Backlog
 
-- Plugin updates: have the release script refuse to ship when main's bridge differs from the published
-  one, and have the app say which plugin version it needs. Then an opt-in for the computer to update itself
 - Calls: start one from a locked phone, and support Siri's own "Call Family in Hermit"
 - Cards: remember measured heights between launches, so a card isn't guessed at 300 points on first sight
 - Scroll stats: cover streaming, the swap at the end of a reply and the keyboard, and get a phone baseline
@@ -1547,7 +1557,6 @@ A security review found two ways for a device nobody allowed to give itself the 
 - Streaming: lay out only the new text each tick
 - Load a long transcript in pages
 - Pin or save messages
-- Bots calling you for urgent approvals, through PushKit
 - Focus filters, such as Work showing only work bots
 - Voice preview in the voice pickers
 - Group chat upgrades: streaming, attachments and cards
