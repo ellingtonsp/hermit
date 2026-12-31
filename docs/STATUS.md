@@ -32,6 +32,15 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real mouse wheel, and which control asked for the distance in the report. No screen tried here did
   so by itself, so the crash was never reproduced from start to finish.
 
+## Copy buttons on cards (2026-12-30, unreleased, bridge 0.75.58)
+
+- A card button can put exact text on the clipboard, says "Copied" for two seconds, and stays after the card is answered.
+- **iPhone simulator (demo), with a made-up message:** line breaks, an emoji and a link copied exactly, before and after the
+  other button was tapped. Looked right in light and dark mode and at Hermit's largest text size, which is the app's own
+  setting: like the rest of the app, cards don't follow the system's.
+- **The Mac app** builds with it.
+- **Not tested:** tapping it in the Mac app, hearing it with VoiceOver, a real phone, an iPad, and a real bot choosing it.
+
 ## Why a card changed or closed (2026-12-30, unreleased, bridge 0.75.56)
 
 - A changed question says what changed, a closed or replaced card says why and leads to the new one, and dismissing one takes an

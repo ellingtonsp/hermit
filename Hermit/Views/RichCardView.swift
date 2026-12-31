@@ -32,6 +32,9 @@ struct RichCardView: View {
     @State private var sendError: String?
     @State private var cheers = 0
     @State private var confirming: RichCard.Action?
+    @State private var copied: RichCard.Action?
+    /// Counts taps, so copying again keeps "Copied" up for its full time.
+    @State private var copies = 0
     @State private var inputs: [String: CardValue] = [:]
     @AppStorage(CardLook.key) private var decorated = true
 
@@ -178,6 +181,10 @@ struct RichCardView: View {
             }
             footer.disabled(sending).celebrate(cheers)
           }
+        }
+        .task(id: copies) {
+            guard copied != nil, (try? await Task.sleep(for: CardCopy.shownFor)) != nil else { return }
+            withAnimation(.snappy) { copied = nil }
         }
         .onAppear { if inputs.isEmpty { inputs = CardBlocksView.defaults(card.blocks) } }
         .task(id: isDraft) {
@@ -412,8 +419,45 @@ struct RichCardView: View {
         .fixedSize()
     }
 
+    /// What a button says now: a copy button says so for a moment.
+    private func label(_ action: RichCard.Action) -> String { copied == action ? "Copied" : action.label }
+
+    /// Copying outlasts the answer: the text is often pasted after another button settles the card.
     @ViewBuilder
     private var footer: some View {
+        if solo != nil || resolvedAnswer != nil, !card.copyButtons.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) {
+                    settledFooter
+                    Spacer(minLength: 0)
+                    settledCopies
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    settledFooter
+                    settledCopies
+                }
+            }
+        } else {
+            settledFooter
+        }
+    }
+
+    /// Darker than the answer beside them, which looks the same as a quiet button.
+    private var settledCopies: some View {
+        ForEach(card.copyButtons, id: \.self) { action in
+            Button { run(action) } label: {
+                Text(label(action))
+                    .font(.system(size: scaled(16), weight: .semibold))
+                    .foregroundStyle(Theme.primary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private var settledFooter: some View {
         if let solo {
             soloFooter(solo)
         } else if let answered = resolvedAnswer {
@@ -483,14 +527,14 @@ struct RichCardView: View {
     }
 
     private func secondaryButton(_ action: RichCard.Action) -> some View {
-        Button(action.label) { run(action) }
+        Button(label(action)) { run(action) }
             .font(.system(size: scaled(16)))
             .foregroundStyle(Theme.secondary)
     }
 
     private func primaryButton(_ action: RichCard.Action, wide: Bool = false) -> some View {
         Button { run(action) } label: {
-            Text(action.label)
+            Text(label(action))
                 .font(.system(size: scaled(16), weight: .medium))
                 .foregroundStyle(Theme.pillText)
                 .multilineTextAlignment(.center)
@@ -503,6 +547,11 @@ struct RichCardView: View {
 
     private func run(_ action: RichCard.Action) {
         if action.style == "option" { Haptics.step() } else { Haptics.tap() }
+        if CardCopy.run(action) {
+            copies += 1
+            withAnimation(.snappy) { copied = action }
+            return
+        }
         if let url = action.url.flatMap(URL.init(string:)) {
             openURL(url)
         } else if sendsDirectly(action), let mail, let mailCard {

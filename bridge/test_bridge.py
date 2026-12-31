@@ -10231,6 +10231,24 @@ class InformationCardTests(unittest.TestCase):
         asks["card"]["info"] = True
         self.assertIsNone(bridge.card_need(json.dumps(asks)))
 
+    def test_a_card_with_only_a_copy_button_never_waits(self):
+        copy = {"label": "Copy", "copy": "Hi Dana"}
+        card = {"app": "LinkedIn", "title": "Message to Dana", "body": "Hi Dana", "actions": [copy]}
+        self.assertIsNone(bridge.card_need(json.dumps({"card": card})))
+        card["actions"].append({"label": "Posted", "message": "I posted it"})
+        self.assertEqual(bridge.card_need(json.dumps({"card": card}))["answers"], ["I posted it"])
+
+    def test_an_app_says_what_it_can_do_when_it_registers(self):
+        def registered(**fields):
+            handler, saved = mock.Mock(), []
+            handler.body.return_value = json.dumps({"token": "a" * 64, **fields}).encode()
+            with mock.patch.object(bridge, "authorized", return_value=True), mock.patch.object(bridge, "load_devices", return_value=[]), \
+                    mock.patch.object(bridge, "save_devices", side_effect=saved.extend):
+                bridge.Handler.register_device(handler, "Bearer k")
+            return saved[0]["can"]
+        self.assertEqual(registered(can=["copy", "Not This", 5]), ["copy"])
+        self.assertEqual(registered(), [])  # an older app
+
     def test_a_page_to_type_into_waits_even_if_called_information(self):
         card = {"card": {"app": "Browser", "title": "Enter the code", "info": True, "browser": {"site": "https://example.com"}}}
         self.assertEqual(bridge.card_need(json.dumps(card))["kind"], "card")
