@@ -8,7 +8,7 @@ enum HomeNotices {
 
     /// The oldest plugin that has everything this app uses. Raise it when the app gains something that needs a
     /// newer one; `scripts/preflight.sh` checks it's no newer than the plugin beside it.
-    nonisolated static let neededPlugin = "0.75.61"
+    nonisolated static let neededPlugin = "0.75.73"
 
     /// Whether this app has something the plugin on the computer is too old for.
     nonisolated static func needsPluginUpdate(_ update: HermesAPI.BridgeUpdate?) -> Bool {

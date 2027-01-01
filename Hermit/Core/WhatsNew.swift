@@ -331,6 +331,24 @@ enum WhatsNew {
             Item(symbol: "arrow.triangle.2.circlepath", tint: .green, title: "Your computer can update itself",
                  text: "Turn on Update automatically in Settings, and new versions install while your bots are quiet. Needs the latest Hermit on your computer."),
         ]),
+        Release(build: 61, items: [
+            Item(symbol: "waveform", tint: .purple, title: "Ask Siri what's waiting",
+                 text: "Say “What's waiting in Hermit” or “Brief me in Hermit”, and Siri answers without opening the app."),
+            Item(symbol: "stethoscope", tint: .green, title: "See how Hermes is doing",
+                 text: "Settings has a Hermes page: whether each bot answers, which sign-ins are over, and what to run to fix it. Needs the latest Hermit on your computer."),
+            Item(symbol: "arrow.clockwise.circle.fill", tint: .blue, title: "Restart when idle",
+                 text: "Restart Hermes from that page. It waits until nothing is running, and you can cancel while it waits. Needs Computer on for this device, and the latest Hermit on your computer."),
+            Item(symbol: "person.fill.checkmark", tint: .teal, title: "Approve people who message a bot",
+                 text: "See who is waiting to message a bot from another app, such as Telegram. Approve them, or remove someone. Needs Computer on for this device, and the latest Hermit on your computer."),
+            Item(symbol: "calendar.badge.checkmark", tint: .orange, title: "Routines that report back",
+                 text: "A new routine posts its results in the bot's chat. When a bot asks to schedule several jobs at once, choose which to keep. Needs the latest Hermit on your computer."),
+            Item(symbol: "gearshape.fill", tint: .gray, title: "Clearer Settings",
+                 text: "A new order, and every switch says what it does. Project pages now read email only while Mail is on in Watching. Needs the latest Hermit on your computer."),
+            Item(symbol: "hand.raised.fill", tint: .red, title: "Buttons that ask first",
+                 text: "Card buttons that use a connector always ask first, and widgets hide names and requests while Hermit's lock is on. Needs the latest Hermit on your computer."),
+            Item(symbol: "arrow.triangle.2.circlepath", tint: .indigo, title: "Updates wait their turn",
+                 text: "Updating the plugin waits for your bots to finish instead of cutting them off. Needs Computer on for this device, and the latest Hermit on your computer."),
+        ]),
     ]
 
     private static let seenKey = "whatsNew.seenBuild"
