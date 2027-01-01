@@ -216,7 +216,7 @@ final class PairedMacTests: XCTestCase {
         XCTAssertFalse(store.hasDeviceKey)
         XCTAssertEqual(store.api(for: "default")?.key, "key-default")
         XCTAssertEqual(one.requests.filter { $0.path == "/app/access/enroll" }.count, 1, "It's tried once a day")
-        XCTAssertEqual(one.requests.filter { $0.path == "/app/access/revoke" }.count, 1)
+        XCTAssertEqual(one.requests.filter { $0.path == "/app/access/revoke" }.map(\.key), ["hd_new"], "Only a device's own key can give it back")
         XCTAssertFalse(store.needsPairingAgain)
     }
 

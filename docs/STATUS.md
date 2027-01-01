@@ -2,6 +2,17 @@
 
 Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
 
+## Safety settings take an allowed device (2026-12-31, bridge 0.75.67)
+
+- Turning a bot's approvals off, Always Allow, lifting a pause, and shortcut or plugin commands take a device allowed the computer.
+  So does removing another device. Hermes's own API is passed only the changes the app makes, so deleting a chat isn't.
+- **Bridge tests, over HTTP with Hermes faked:** each of those as a bot's key, a device and an allowed device, with aliases, odd
+  spacing and case, unknown commands, escaped paths and a body that reads two ways. The names, and the words that lift a
+  pause or approve for good, are checked against the installed Hermes's source.
+- **App tests:** a command this device can't run isn't suggested, and typing it still gets the reason.
+- **Not tested:** a real gateway, a real phone on either build, and the refusals as they look on screen.
+- Until **Only these devices** is on, a bot's key can still be traded for a device key, which gets everyday access to every bot.
+
 ## Hermes 1.1.2 (2026-12-31, bridge 0.75.66)
 
 - Fixed for Hermes 0.23.6 and later: calls and dictation on the computer said "Update Hermes first", since speech moved to new

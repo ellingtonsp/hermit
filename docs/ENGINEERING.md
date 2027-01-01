@@ -119,7 +119,27 @@ Why things are built the way they are, and the traps already hit. Check here bef
     `/browser/logins` answers a device that isn't allowed with no logins and the refusal as its `note`.
   - `announce_device` tells every registered device when a key is made. The tests swap `device_notice` out, or
     they'd notify the owner's real devices.
-  - Not covered: the watch guide, `/device/data` and removing a device still take what they did.
+  - Not covered: the watch guide, `/device/data` and allowing a mini app's server still take what they did.
+- **Who loosens a bot's guards.** Any key could send `/approvals off` or `/yolo` through the bridge, or answer "always". Those take
+  the computer allowance now (`safety_refusal`).
+  - Slash commands go by a list of what's safe, `SAFE_COMMANDS`, with a test of the arguments where a command both reads and
+    changes. Names go through Hermes's own `resolve_command`, so its aliases and spellings lead to the same answer. What isn't on
+    the list takes the allowance, and so does everything when Hermes can't be asked. A new everyday command in Hermes has to be added.
+  - Less obvious ones left out: `/goal gate` holds a shell command, `/model --runtime` changes what guards the model's
+    commands, `/pause stop` lifts a pause, and `/memory approve` lets through what a bot was made to ask for.
+  - A name that isn't Hermes's may be a skill, which only hands back text to send, or a shortcut or plugin, which can do anything.
+    Hermes's catalog tells them apart, and a name that's both counts as the second, since Hermes runs those first.
+  - Messages and steers that start with a slash aren't commands: Hermes marks text from its API as literal.
+  - `offered_answers` takes Always Allow out of what the app is given, so an older app doesn't offer it either. Notifications, widgets
+    and Live Activities only ever offered Allow once and Deny.
+  - `hermes_proxy` passes on any read, and only the changes in `PROXY_CHANGES`. The path is unescaped, checked and written again
+    (`proxy_path`), and so is an approval's JSON, or Hermes could read something else in it: a body marked UTF-7 can hold a second "choice".
+  - Removing another device takes the allowance, and a device can always give back its own key. With nobody allowed, no device can
+    remove another until one is chosen at the computer. Letting any device do it then would let a bot's traded key remove the
+    owner's phone. Any device may turn **Only these devices** on, and an allowed one turns it off.
+  - **What this doesn't stop.** A bot's key still answers "once" and "this chat", since an older app answers with the same key. At
+    Hermes's own address it can answer "always" on its bot's runs, and a program running as the owner can open Hermes's socket
+    as the bridge does, or edit `config.yaml` and `access.json`. Only Hermes, or a separate user, could stop those.
 - **herdr and images.** herdr re-sends a pane's images to the outer terminal as kitty graphics: raw pixels
   (`a=t,f=32`), then a placement at the cursor (`a=p` with columns, rows and `C=1`). It does so without
   checking `TERM_PROGRAM`, and SwiftTerm 1.10.1 draws all of that, along with sixel and iTerm2 images. Agent

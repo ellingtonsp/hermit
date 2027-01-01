@@ -331,6 +331,8 @@ final class AppStore {
         let server = serverURL
         let made = try await api.enrollDevice(name: Device.label)
         guard let token = made.token else { throw APIError(status: 0, message: "Your \(Host.name) didn't hand over a key. Update Hermit's setup there.") }
+        // Given back with the new key itself if it isn't kept: a shared one can't remove a device.
+        let new = HermesAPI(baseURL: url, profile: api.profile, key: token, viaBridge: true)
         do {
             // Any bot will do: one that's stopped says nothing about the key.
             var failure: Error?
@@ -344,12 +346,12 @@ final class AppStore {
             if let failure { throw failure }
         } catch {
             // Left as it was. The key that was made is taken away again, since nothing will ever use it.
-            if let device = made.device { _ = try? await api.revokeDevice(device) }
+            if let device = made.device { _ = try? await new.revokeDevice(device) }
             throw error
         }
         // Paired elsewhere or disconnected meanwhile, so this key is for a server that's been left.
         guard serverURL == server, !hasDeviceKey, !isDemo else {
-            if let device = made.device { _ = try? await api.revokeDevice(device) }
+            if let device = made.device { _ = try? await new.revokeDevice(device) }
             return
         }
         guard Keychain.save(token, account: Keychain.deviceAccount) else {
