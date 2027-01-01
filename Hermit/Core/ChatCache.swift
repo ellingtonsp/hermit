@@ -59,6 +59,19 @@ enum ChatCache {
         try? data.write(to: file(session + ".calls"), options: .atomic)
     }
 
+    /// The saved rows of whichever of these chats mention `words`, without making lines of them. Most chats are
+    /// passed over by their bytes alone. Stops between chats once cancelled or after `limit`.
+    @concurrent static func rows(in sessions: [String], mentioning words: String, within limit: Duration = .seconds(1)) async -> [TranscriptMessage] {
+        let wanted = Data(words.utf8), end = ContinuousClock.now + limit
+        var rows: [TranscriptMessage] = []
+        for session in sessions {
+            guard !Task.isCancelled, ContinuousClock.now < end else { break }
+            guard let data = try? Data(contentsOf: file(session)), data.range(of: wanted) != nil else { continue }
+            rows += (try? JSONDecoder().decode(TranscriptPage.self, from: data))?.data ?? []
+        }
+        return rows
+    }
+
     /// Off the main thread, because a long chat's transcript can be close to a megabyte.
     static func snapshot(session: String) async -> Snapshot? {
         let url = file(session)

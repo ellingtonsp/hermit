@@ -3,6 +3,7 @@ import ast
 import asyncio
 import base64
 import io
+import itertools
 import datetime
 import email.message
 import hashlib
@@ -10301,6 +10302,12 @@ def hermes_registry():
     return {"hermes_cli": types.ModuleType("hermes_cli"), "hermes_cli.commands": module}
 
 
+# Every way to give a loop a command: the interval, its flags and odd spaces can all come before it.
+LOOPED_COMMANDS = ("/loop 5m /yolo", "/loop /yolo", "/loop every 5m /yolo", "/LOOP --forever 5m /yolo", "/loop 5m --times 1 /yolo",
+                   "/loop \u2014forever 5m /yolo", "/loop 5m\u2003/yolo", "/loop \u2003 /yolo", "/loop 5m /yolo --until done",
+                   "/loop --later --forever 5m /approvals off")
+
+
 class SafetySettingsTests(HermesFront):
     """Over HTTP, as a bot's own key, a device, and a device allowed the computer."""
 
@@ -10318,7 +10325,8 @@ class SafetySettingsTests(HermesFront):
         def call(method, **params):
             calls.append((method, params))
             return self.catalog if method == "commands.catalog" else {"output": "done"}
-        watch = types.SimpleNamespace(call=call, generation=3, snapshot=lambda: {"running": True, "pending": [dict(ASKING)]})
+        self.pending = {}
+        watch = types.SimpleNamespace(call=call, generation=3, pending=self.pending, snapshot=lambda: {"running": True, "pending": [dict(ASKING)]})
         for patcher in (mock.patch.object(bridge, "watcher", return_value=watch), mock.patch.object(bridge, "session_title", return_value="Bot Chat"),
                         mock.patch.dict(sys.modules, hermes_registry()), mock.patch.dict(os.environ), mock.patch.object(sys, "path", list(sys.path))):
             patcher.start()
@@ -10339,7 +10347,8 @@ class SafetySettingsTests(HermesFront):
         for command in ("/help", "/usage", "/ctx all", "/V", "/title Acme deal", "/goal Plan the trip", "/goal pause", "/loop 1h check the site",
                         "/loop stop", "/model reset", "/reasoning high", "/compact", "/q later", "/approvals", "/approve", "/approve session",
                         "/approve all 1,3", "/deny not today", "/memory", "/memory pending it's", "/skills diff 4", "/debug", "/debug local",
-                        "/autoprune", "/curator status", "/cron list --all", "/kanban show 4", "/trip-notes Lisbon", "/Trip_Notes", "/reload-mcp"):
+                        "/autoprune", "/curator status", "/cron list --all", "/kanban show 4",
+                        "/kanban --help", "/kanban -h", "/loop every 5m read and/or sort --times 2", "/loop pause", "/trip-notes Lisbon", "/Trip_Notes", "/reload-mcp"):
             for key in ("real-key", self.token, self.owner):
                 self.assertEqual(self.slash(command, key)[0], 200, command)
 
@@ -10350,7 +10359,7 @@ class SafetySettingsTests(HermesFront):
                         "/autoprune on", "/autoprune later", "/curator run", "/curator pause", "/approve always", "/approve all ALWAYS",
                         "/approve permanently", "/approve permanent", "/approve 1 always", "/goal gate add make test", "/goal  GATE clear",
                         "/model --runtime codex_app_server", "/model \u2014runtime auto", "/login", "/billing topup", "/usage reset", "/cron add x",
-                        "/kanban create x", "/kanban --board a create x", "/suggest accept 1", "/update", "/save md",
+                        "/kanban create x", "/kanban --board a create x", *LOOPED_COMMANDS, "/suggest accept 1", "/update", "/save md",
                         # A shortcut and plugins, also where a skill has the same name, and names nobody knows.
                         "/ship", "/Ship now", "/lunch-order", "/hidden_plugin", "/never-heard-of-it"):
             for key in ("real-key", self.token):
@@ -10443,26 +10452,57 @@ class SafetySettingsTests(HermesFront):
             self.assertEqual(self.ask(method, "/hermes/default" + path, key=self.owner, body=b"{}" if method != "GET" else None)[0], 403, path)
         self.assertEqual(len(self.seen), count)
 
-    def test_removing_another_device_takes_one_allowed_the_computer(self):
+    def test_any_devices_own_key_removes_a_lost_one_and_a_bots_cant(self):
         mine = bridge.device_for(self.token)
-        for key, device in (("real-key", self.owner_id), ("real-key", mine), ("real-key", "nobody"), (self.token, self.owner_id)):
-            self.assertEqual(self.post("/access/revoke", key, id=device)[0], 403)
+        for device in (self.owner_id, mine, "nobody"):
+            status, reply = self.post("/access/revoke", "real-key", id=device)
+            self.assertEqual(status, 403)
+            self.assertIn("own key", reply["error"]["message"])
         self.assertEqual(set(bridge.load_access()["devices"]), {mine, self.owner_id})
         with mock.patch.object(bridge, "DEVICES", self.root / "devices.json"):
+            # The lost one may be the only one allowed the computer.
+            self.assertEqual(self.post("/access/revoke", self.token, id=self.owner_id)[0], 200)
+            self.assertEqual(self.ask("GET", "/access/devices", key=self.owner)[0], 401)
+            self.assertEqual(self.post("/access/revoke", self.token, id="nobody")[0], 404)
             self.assertEqual(self.post("/access/revoke", self.token, id=mine)[0], 200)
-            other, _ = bridge.new_device("Lost phone")
-            self.assertEqual(self.post("/access/revoke", self.owner, id=other)[0], 200)
 
-    def test_an_only_device_without_the_allowance_is_told_how_to_get_it_and_keeps_working(self):
-        with mock.patch.object(bridge, "DEVICES", self.root / "devices.json"):
-            bridge.revoke_device(self.owner_id)
-            other, _ = bridge.new_device("Lost phone")
-            status, reply = self.post("/access/revoke", self.token, id=other)
+    def test_a_loop_with_a_command_says_why_it_was_refused(self):
+        for command in ("/loop 5m /yolo", "/loop 5m tidy /tmp"):
+            status, reply = self.slash(command, self.token)
             self.assertEqual(status, 403)
-            self.assertIn("hermes hermit setup --computer", reply["error"]["message"])
-            self.assertEqual(self.ask("GET", "/access/devices")[0], 200)
-            bridge.allow_device_here(bridge.device_for(self.token), "computer")
-            self.assertEqual(self.post("/access/revoke", self.token, id=other)[0], 200)
+            self.assertIn("starting with / in a loop", reply["error"]["message"])
+
+    def test_typing_approve_never_schedules_several_jobs_unread(self):
+        self.pending["p1"] = {"kind": "approval", "prompt_id": "p1", "jobs": [{"index": 1, "name": "News"}, {"index": 2, "name": "Mail"}]}
+        for key in ("real-key", self.token, self.owner):
+            for command in ("/approve", "/APPROVE all", "/approve session", "/approve 1"):
+                status, body, _ = self.ask("POST", "/controls/session", key=key, body=json.dumps(
+                    {"profile": "family", "session": "s1", "action": "slash", "command": command}))
+                self.assertEqual((status, json.loads(body)["error"]["message"]), (409, "Open the chat to choose which jobs to schedule."))
+            self.assertEqual(self.slash("/deny", key)[0], 200)
+        self.assertFalse([params for _, params in self.calls if "approve" in params.get("command", "").lower()])
+        self.pending["p1"] = dict(ASKING)
+        self.assertEqual(self.slash("/approve", self.token)[0], 200)
+
+    def test_a_device_that_cant_lift_a_pause_is_told_who_can(self):
+        def described(key):
+            listed = self.post("/controls/session", key, profile="family", session="s1", action="commands")[1]["commands"]
+            return next(c["description"] for c in listed if c["name"] == "/pause")
+        self.assertRegex(described(self.token), r"^Pause\. Only a device allowed to use your .* can lift it\.$")
+        self.assertEqual(described(self.owner), "Pause")
+        self.assertIn("can lift it", self.slash("/pause", self.token)[1]["output"])
+        self.assertEqual(self.slash("/pause", self.owner)[1]["output"], "done")
+
+    def test_a_mini_apps_program_is_allowed_by_a_device_and_not_by_its_bot(self):
+        with mock.patch.object(bridge, "allow_server", return_value={"ok": True}) as allow:
+            path = "/bots/family/apps/meal-plan/server"
+            status, reply = self.post(path, "real-key", allow=True, mark="m")
+            self.assertEqual(status, 403)
+            self.assertIn("own key", reply["error"]["message"])
+            allow.assert_not_called()
+            self.assertEqual(self.post(path, self.token, allow=True, mark="m")[0], 200)
+            # Stopping it only takes something away.
+            self.assertEqual(self.post(path, "real-key", allow=False)[0], 200)
 
     def test_any_device_can_refuse_the_shared_keys_and_only_an_allowed_one_lets_them_back(self):
         self.assertEqual(self.post("/access/settings", "real-key", only=False)[0], 403)
@@ -10499,6 +10539,17 @@ class HermesOwnCommandsTests(unittest.TestCase):
         for name in ("yolo", "login", "update", "restart", "tools", "mcp", "plugins"):
             self.assertEqual(bridge.command_needs("/" + name, set), "computer", name)
         self.assertIsNone(bridge.command_needs("/ctx", set))
+
+    def test_no_loop_hermes_would_run_as_a_command_gets_through(self):
+        from hermes_cli.loops import parse_loop_args
+        for command in LOOPED_COMMANDS:
+            self.assertEqual(bridge.command_needs(command, set), "computer", command)
+        # Ours refuses at least whatever Hermes's own reading turns into a prompt that starts with a slash.
+        bits = ("5m", "every", "--forever", "--later", "--times 2", "/yolo", "tidy", "--until /x")
+        for line in itertools.product(bits, repeat=4):
+            text = " ".join(line)
+            if (parse_loop_args(text).get("prompt") or "").startswith("/"):
+                self.assertEqual(bridge.command_needs("/loop " + text, set), "computer", text)
 
     def test_everything_that_lifts_a_pause_or_approves_for_good_is_known(self):
         agent = bridge.HOME / "hermes-agent"

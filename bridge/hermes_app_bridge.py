@@ -1788,9 +1788,12 @@ def starts_with(*allowed: str):
 SAFE_COMMANDS = {
     **dict.fromkeys((
         "help", "status", "context", "version", "whoami", "profile", "insights", "toolsets", "bundles", "diff", "agents",
-        "history", "title", "loop", "reasoning", "fast", "personality", "voice", "footer", "busy", "verbose", "plan", "learn",
+        "history", "title", "reasoning", "fast", "personality", "voice", "footer", "busy", "verbose", "plan", "learn",
         "init", "moa", "blueprint", "review", "refine", "compress", "retry", "undo", "stop", "branch", "queue", "steer", "bg", "btw",
         "deny"), lambda words: True),
+    # A loop whose prompt starts with a slash is run later as that command, by Hermes itself. Any such word counts, not
+    # only the first, since flags and intervals can come before the prompt.
+    "loop": lambda words: not any(word.startswith("/") for word in words),
     # A goal's gate is a shell command Hermes runs.
     "goal": lambda words: not words or words[0] != "gate",
     # Which program runs the model, and so what guards its commands.
@@ -1804,7 +1807,7 @@ SAFE_COMMANDS = {
     "autoprune": lambda words: words in ([], ["status"]),
     "curator": lambda words: words in ([], ["status"], ["list-archived"]),
     "cron": starts_with("list"), "platforms": starts_with("list"),
-    "kanban": starts_with("help", "list", "ls", "show", "stats", "assignees", "context", "runs", "log", "diagnostics", "diag"),
+    "kanban": starts_with("help", "--help", "-h", "list", "ls", "show", "stats", "assignees", "context", "runs", "log", "diagnostics", "diag"),
 }
 # What lifts a pause, as the whole argument. Anything longer is the reason for one.
 PAUSE_LIFTERS = {"off", "resume", "stop", "disengage"}
@@ -1852,11 +1855,18 @@ def command_needs(command: str, skills) -> str | None:
 
 def command_refusal(header: str | None, command: str, skills) -> str | None:
     """Why this caller can't run a slash command, or None when it can."""
-    refusal = safety_refusal(header, f"That command can change a safety setting or run something on your {host_word()}.")
+    why = f"That command can change a safety setting or run something on your {host_word()}."
+    if built_in_command(command[1:].partition(" ")[0]) == "loop":
+        why = "A word starting with / in a loop can run a command later, and that could change a safety setting."
+    refusal = safety_refusal(header, why)
     if refusal is None:
         return None
     needs = command_needs(command, skills)
     return None if needs is None or (needs == "device" and key_device(header)) else refusal
+
+
+def cant_lift() -> str:
+    return f"Only a device allowed to use your {host_word()} can lift it."
 
 
 def mark_commands(header: str | None, commands: list[dict], catalog) -> None:
@@ -1871,6 +1881,8 @@ def mark_commands(header: str | None, commands: list[dict], catalog) -> None:
         if needs == "computer" or (needs == "device" and device is None):
             command.update(allowed=False, description=f"Only on a device allowed to use your {host_word()}" if needs == "computer"
                            else "Only on a device with its own key")
+        elif needs == "device":
+            command["description"] = f"{command['description'].rstrip('. ')}. {cant_lift()}".lstrip(". ")
 
 
 # The answers that hold for one command or one chat. Any other, "always" above all, outlives the chat.
@@ -16819,13 +16831,12 @@ class Handler(BaseHTTPRequestHandler):
                 announce_device(device, moved=True)
                 return self.json(200, {"device": device, "token": token, "bots": [{"profile": name} for name in homes()]})
             if path == "/access/revoke":
-                # A device may always give back its own key. Nobody is shut out by the rest: every device keeps
-                # working, and the first allowed the computer is chosen there.
-                device = str(fields.get("id") or "")
-                if device != key_device(header) and (refusal := safety_refusal(
-                        header, f"Only a device allowed to use your {host_word()} can remove another.")):
-                    return self.json(403, {"error": {"message": refusal}})
-                if not revoke_device(device):
+                # Any device may remove any other, so a stolen phone can be cut off with whatever is to hand. It only
+                # takes access away. A bot's key can't.
+                if not holds_device_key:
+                    return self.json(403, {"error": {"message": "Removing a device needs this device's own key. Give it one in "
+                                                                "Settings, under Devices."}})
+                if not revoke_device(str(fields.get("id") or "")):
                     return self.json(404, {"error": {"message": "That device isn't in the list."}})
                 return self.json(200, devices_view(header))
             if isinstance(fields.get("only"), bool):
@@ -16904,6 +16915,10 @@ class Handler(BaseHTTPRequestHandler):
             fields = fields if isinstance(fields, dict) else {}
             if match.group(3) == "secret":
                 return self.file_action(lambda: add_server_secret(profile, name, fields))
+            if fields.get("allow") is True and key_device(header) is None:
+                # A bot writes the program, so its own key can't be what lets it run.
+                return self.json(403, {"error": {"message": "Letting a mini app run its program needs this device's own key. "
+                                                            "Give it one in Settings, under Devices."}})
             mark = fields.get("mark") if isinstance(fields.get("mark"), str) else None
             return self.file_action(lambda: allow_server(profile, name, fields.get("allow") is True, mark))
         if match := re.fullmatch(r"/bots/([a-z0-9_-]+)/bar(/values)?", path):
@@ -17351,8 +17366,16 @@ class Handler(BaseHTTPRequestHandler):
                     raise VoiceError("Wait for the bot to finish, then try again.")
                 params.update(request_id=str(uuid.uuid4()), expected_revision=state.get("revision"),
                               expected_generation=state.get("execution_generation"))
+            name = params["command"][1:].partition(" ")[0] if method == "slash.exec" else ""
+            typed = built_in_command(name) or plain_command(name) if name else None
+            if typed == "approve" and any(prompt.get("jobs") for prompt in list(watch.pending.values())):
+                # Typed, it would schedule every job in the approval, unread.
+                raise VoiceError("Open the chat to choose which jobs to schedule.")
             result = watch.call(method, **params)
             reply = session_reply(method, result)
+            if typed == "pause" and reply.get("output") and key_device(header) not in allowed_devices("computer"):
+                # Hermes's own words end by saying how to lift it, which this device can't.
+                reply["output"] += f" {cant_lift()}"
             if method == "commands.catalog":
                 mark_commands(header, reply["commands"], result)
             return reply

@@ -431,12 +431,19 @@ final class AppStore {
         let moved = !serverURL.isEmpty && !Self.isSameServer(serverURL, url)
         let held = hasDeviceKey ? bridgeAPI : nil, heldID = defaults.string(forKey: "deviceKeyID")
         // This device's own key is used before any profile key, so one from an earlier pairing stays only if
-        // it's for this server and still works there. It's never tried on another server.
+        // it's for this server and still works there. It's never tried on another server. It stays over a new one
+        // too: what this device was allowed goes with the key, and it opens every bot the new one does.
         var keepsDeviceKey = false
-        if token == nil, !moved, let key = Keychain.deviceKey, let first = code.bots.first {
+        if !moved, let key = Keychain.deviceKey, let first = code.bots.first {
             keepsDeviceKey = await Self.stillWorks(HermesAPI(baseURL: url, profile: first.profile, key: key, viaBridge: true))
         }
-        if let token {
+        if let token, keepsDeviceKey {
+            // The new one is given back with itself. If that fails, an unused entry stays under Devices, to remove by hand.
+            if let device, device != heldID {
+                let new = HermesAPI(baseURL: url, profile: code.bots[0].profile, key: token, viaBridge: true)
+                Task { _ = try? await new.revokeDevice(device) }
+            }
+        } else if let token {
             guard Keychain.save(token, account: Keychain.deviceAccount) else {
                 throw APIError(status: 0, message: "Couldn't save this device's key to the Keychain")
             }
@@ -455,12 +462,25 @@ final class AppStore {
             }
         }
         if moved {
+            // A chat still loading from the old server would save itself again after it's cleared below.
+            for request in await ServerTransport.session.allTasks { request.cancel() }
             // Bots of the server left behind go, and so do their keys, which the new one has no business seeing.
             for bot in bots where !code.bots.contains(where: { $0.profile == bot.profile }) { remove(bot, remembered: false) }
             // The server left behind takes this device off its list, as it does on Disconnect.
             if let held, let heldID { Task { _ = try? await held.revokeDevice(heldID) } }
             forgetServer()
+            // Bots of the same name keep their look and place, and nothing from the chats they had there.
+            MediaStore.shared.clear()
+            rowLines.reset()
+            chats = [:]
+            summaries = [:]
+            for index in bots.indices {
+                bots[index].sessionId = nil
+                bots[index].pickedSession = nil
+            }
+            forgetChats(keepingPills: true)
         }
+        refusedProfiles = []
         removedProfiles.subtract(code.bots.map(\.profile))
         needsPairingAgain = false
         defaults.removeObject(forKey: Self.ownKeyTried)
@@ -684,6 +704,8 @@ final class AppStore {
         removedProfiles = []
         inbox = [:]
         inboxChecked = .distantPast
+        forgetWaiting()
+        refusedProfiles = []
         groups = []
         overview = nil
         tidings = nil
@@ -704,13 +726,14 @@ final class AppStore {
     }
 
     /// Everything kept from the chats: on this device, on its widgets and among its notifications. Settings stay.
-    private func forgetChats() {
+    /// `keepingPills` leaves which chats show their session pills, a choice about a bot that's staying.
+    private func forgetChats(keepingPills: Bool = false) {
         ChatCache.clear()
         PhotoCache.images.removeAll()
         URLCache.shared.removeAllCachedResponses()
         try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appending(path: "bot-files"))
         groupPrefs = [:]
-        for key in defaults.dictionaryRepresentation().keys where Self.isFromChats(key) { defaults.removeObject(forKey: key) }
+        for key in defaults.dictionaryRepresentation().keys where Self.isFromChats(key) && !(keepingPills && key.hasPrefix("sessionPills.")) { defaults.removeObject(forKey: key) }
         UserDefaults(suiteName: AppIdentity.group)?.removeObject(forKey: "lastShared")
         Pins.clear()
         // With no bots left this is an empty inbox, which is what the widgets then show.
@@ -1002,6 +1025,45 @@ final class AppStore {
         await once("inbox") { await self.checkInbox() }
     }
 
+    /// Every chat, which is what the Mac is always asked about: it counts the badge from the chats last asked for.
+    var inboxSessions: [[String: String]] {
+        bots.compactMap { bot in bot.sessionId.map { ["profile": bot.profile, "session": $0] } }
+    }
+
+    /// What was waiting at the last check that got an answer, for Siri when the Mac can't be reached.
+    @ObservationIgnored private var keptWaiting: WaitingList?
+
+    /// Saved when it changes, and otherwise once a minute, so its time is right without a write at every poll.
+    /// Home and Siri both ask, so an answer to an older request never replaces a newer one's.
+    func keepWaiting(_ list: WaitingList) {
+        if let kept = keptWaiting ?? WaitingList.load(), kept.checked <= .now {
+            if list.checked < kept.checked { return }
+            if kept == keptWaiting, kept.items == list.items, kept.covered == list.covered,
+               list.checked.timeIntervalSince(kept.checked) < 60 { return }
+        }
+        keptWaiting = list
+        list.save()
+    }
+
+    private func forgetWaiting() {
+        keptWaiting = nil
+        WaitingList.forget()
+    }
+
+    /// Bots whose key the Mac last refused. While any is here, Siri reads nothing saved: this device may have been
+    /// removed. Kept between launches, until that bot answers again or the device is paired again.
+    @ObservationIgnored private var refusedProfiles = Set(UserDefaults.standard.stringArray(forKey: "refusedProfiles") ?? []) {
+        didSet { if refusedProfiles != oldValue { defaults.set(refusedProfiles.sorted(), forKey: "refusedProfiles") } }
+    }
+    var readsSaved: Bool { refusedProfiles.isDisjoint(with: pairedProfiles) }
+
+    func noteRefused(_ profile: String) {
+        refusedProfiles.insert(profile)
+        forgetWaiting()
+    }
+
+    func noteAnswered(_ profile: String) { if refusedProfiles.contains(profile) { refusedProfiles.remove(profile) } }
+
     @ObservationIgnored private var inboxChecked = Date.distantPast
     @ObservationIgnored private var snapshotPublished = false
 
@@ -1011,9 +1073,19 @@ final class AppStore {
             if !snapshotPublished { publishSnapshot(); snapshotPublished = true }
             return
         }
-        let sessions = bots.compactMap { bot in bot.sessionId.map { ["profile": bot.profile, "session": $0] } }
-        guard let items = try? await api.inbox(sessions) else { return }
+        let server = serverURL, asked = Date.now
+        let items: [InboxState]
+        do {
+            items = try await api.inbox(inboxSessions)
+            // Disconnected, or paired elsewhere, while the answer was on its way.
+            guard server == serverURL else { return }
+        } catch {
+            if server == serverURL, SiriAnswers.isRefusal(error) { noteRefused(profile) }
+            return
+        }
         inboxChecked = .now
+        noteAnswered(profile)
+        keepWaiting(WaitingList(states: items, bots: sortedBots, checked: asked))
         let latest = Dictionary(items.map { ($0.session, $0) }) { first, _ in first }
         // Most polls bring nothing new. Then nothing is written, so Home isn't redrawn every few seconds and
         // the widgets' copy in the app group isn't read back and compared.
@@ -1379,6 +1451,7 @@ final class AppStore {
                     // The chat may be gone, so the next refresh looks for it again.
                     botChatChecked[bot.profile] = nil
                 }
+                if session != nil { noteAnswered(bot.profile) }
                 if let session, bot.followsBotChat, botChatIds[bot.profile] != session { botChatIds[bot.profile] = session }
                 if let session, session != bot.sessionId, var current = bots.first(where: { $0.id == bot.id }) {
                     current.sessionId = session

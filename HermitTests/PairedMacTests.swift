@@ -4,7 +4,7 @@ import XCTest
 @testable import Hermit
 
 /// A stand-in for a Mac running Hermes and the bridge, on a port of this device's own.
-private final class FakeMac: @unchecked Sendable {
+final class FakeMac: @unchecked Sendable {
     struct Request: Sendable { let path: String, key: String, body: Data }
 
     private let lock = NSLock()
@@ -16,6 +16,9 @@ private final class FakeMac: @unchecked Sendable {
     private var reachable = true
     private var refused: Set<String> = []
     private var onlyOwnKeys = false, newKeyWorks = true
+    private var fixed: [String: [String: Any]] = [:]
+    private var silent: String?
+    private var refusedPaths: Set<String> = []
     private(set) var port: UInt16 = 0
 
     init(keys: Set<String>, profiles: [String]) async throws {
@@ -47,6 +50,11 @@ private final class FakeMac: @unchecked Sendable {
     func drop(key: String) { lock.withLock { _ = good.remove(key) } }
     func takeOnlyOwnKeys() { lock.withLock { onlyOwnKeys = true } }
     func handOutKeysThatFail() { lock.withLock { newKeyWorks = false } }
+    /// What to answer at a path, for what this stand-in doesn't know.
+    func give(_ path: String, _ answer: [String: Any]) { lock.withLock { fixed[path] = answer } }
+    /// Takes requests under `path` and never answers them.
+    func goSilent(on path: String = "/") { lock.withLock { silent = path } }
+    func refusePath(_ path: String, _ on: Bool) { lock.withLock { if on { refusedPaths.insert(path) } else { refusedPaths.remove(path) } } }
     func stop() { listener.cancel() }
 
     private func read(_ connection: NWConnection, so far: Data) {
@@ -64,6 +72,7 @@ private final class FakeMac: @unchecked Sendable {
             guard body.count >= Int(header("content-length")) ?? 0 else { return self.read(connection, so: all) }
             let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? "/"
             let request = Request(path: path, key: header("authorization").replacingOccurrences(of: "Bearer ", with: ""), body: body)
+            if let quiet = self.lock.withLock({ self.silent }), request.path.hasPrefix(quiet) { return }
             let (status, answer) = self.answer(request)
             let text = (try? JSONSerialization.data(withJSONObject: answer)) ?? Data("{}".utf8)
             let head = "HTTP/1.1 \(status) X\r\nContent-Type: application/json\r\nContent-Length: \(text.count)\r\nConnection: close\r\n\r\n"
@@ -82,6 +91,8 @@ private final class FakeMac: @unchecked Sendable {
             guard good.contains(request.key) else { return (401, ["error": "unauthorized"]) }
             let path = request.path.split(separator: "?").first.map(String.init) ?? request.path
             let fields = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] ?? [:]
+            if refusedPaths.contains(path) { return (401, ["error": "unauthorized"]) }
+            if let answer = fixed[path] { return (200, answer) }
             switch path {
             case "/app/bots": return (200, ["bots": profiles.map { ["profile": $0] }])
             case "/app/pair/new":
@@ -129,7 +140,7 @@ final class PairedMacTests: XCTestCase {
         try await super.tearDown()
     }
 
-    private func mac(keys: Set<String>, profiles: [String] = ["default", "family"]) async throws -> FakeMac {
+    func mac(keys: Set<String>, profiles: [String] = ["default", "family"]) async throws -> FakeMac {
         let mac = try await FakeMac(keys: keys, profiles: profiles)
         macs.append(mac)
         return mac
@@ -140,7 +151,7 @@ final class PairedMacTests: XCTestCase {
         try await store.pair(PairingCode(url: mac.address, bots: bots), approvedHTTPOrigin: mac.origin)
     }
 
-    private func pair(_ store: AppStore, _ mac: FakeMac, device: String) async throws {
+    func pair(_ store: AppStore, _ mac: FakeMac, device: String) async throws {
         try await store.pair(PairingCode(url: mac.address, bots: [.init(profile: "default"), .init(profile: "family")], token: device, device: "d1"),
                              approvedHTTPOrigin: mac.origin)
     }
@@ -175,6 +186,38 @@ final class PairedMacTests: XCTestCase {
         XCTAssertEqual(store.api(for: "default")?.key, "hd_one")
         XCTAssertNil(Keychain.read(account: "default"))
         XCTAssertEqual(Set(store.bots.map(\.profile)), ["default", "family"])
+    }
+
+    func testPairingMoreBotsKeepsThisDevicesKeyAndGivesTheNewOneBack() async throws {
+        let one = try await mac(keys: ["hd_one", "hd_two"], profiles: ["default", "family", "travel"])
+        let store = AppStore()
+        try await pair(store, one, device: "hd_one")
+        one.forget()
+        // Even when it can't be given back, which leaves only an unused entry in the list.
+        one.refusePath("/app/access/revoke", true)
+        try await store.pair(PairingCode(url: one.address, bots: [.init(profile: "default"), .init(profile: "travel")], token: "hd_two", device: "d2"),
+                             approvedHTTPOrigin: one.origin)
+        XCTAssertEqual(store.api(for: "default")?.key, "hd_one")
+        XCTAssertEqual(store.api(for: "travel")?.key, "hd_one")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "deviceKeyID"), "d1")
+        XCTAssertEqual(Set(store.bots.map(\.profile)), ["default", "family", "travel"])
+        try await until("The new key is given back") { one.requests.contains { $0.path == "/app/access/revoke" } }
+        let back = one.requests.filter { $0.path == "/app/access/revoke" }
+        XCTAssertEqual(back.map(\.key), ["hd_two"])
+        XCTAssertEqual(back.first.flatMap { try? JSONSerialization.jsonObject(with: $0.body) as? [String: String] }, ["id": "d2"])
+    }
+
+    func testAFreshKeyReplacesOneTheServerNoLongerTakes() async throws {
+        let one = try await mac(keys: ["hd_one", "hd_two"])
+        let store = AppStore()
+        try await pair(store, one, device: "hd_one")
+        one.drop(key: "hd_one")
+        one.forget()
+        try await store.pair(PairingCode(url: one.address, bots: [.init(profile: "default")], token: "hd_two", device: "d2"),
+                             approvedHTTPOrigin: one.origin)
+        XCTAssertEqual(store.api(for: "default")?.key, "hd_two")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "deviceKeyID"), "d2")
+        XCTAssertFalse(one.requests.contains { $0.path == "/app/access/revoke" })
     }
 
     func testPairingTheSameServerAgainReplacesADeviceKeyItNoLongerTakes() async throws {
