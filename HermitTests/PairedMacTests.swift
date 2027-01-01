@@ -195,6 +195,108 @@ final class PairedMacTests: XCTestCase {
                              approvedHTTPOrigin: mac.origin)
     }
 
+    private func plugin(_ more: [String: Any] = [:]) -> [String: Any] {
+        ["installed": "0.75.72", "latest": "0.75.73", "available": true, "canUpdate": true].merging(more) { $1 }
+    }
+
+    func testAnUpdateIsFollowedFromWaitingToDone() async throws {
+        let mac = try await mac(keys: ["hd_one"]), store = AppStore()
+        try await pair(store, mac, device: "hd_one")
+        mac.give("/app/updates/bridge", plugin(["waits": true, "request": NSNull()]))
+        await store.refreshPluginUpdate(now: true)
+        XCTAssertNil(store.pluginProgress)
+        let waiting = plugin(["waits": true, "request": ["stage": "waiting", "bots": [["profile": "family", "name": "Family"]], "holding": "a bot is working"]])
+        // A look that began before the tap, and is answered after it, doesn't hide that it's waiting.
+        mac.hold("/updates/bridge")
+        let early = Task { await store.refreshPluginUpdate(now: true) }
+        try await until("the early look arrived") { mac.heldCount == 1 }
+        let tap = Task { await store.installPluginUpdate() }
+        try await until("the tap arrived") { mac.heldCount == 2 }
+        mac.give("/app/updates/bridge", waiting)
+        mac.letGo(1)
+        await tap.value
+        mac.give("/app/updates/bridge", plugin(["waits": true, "request": NSNull()]))
+        mac.letGo(0)
+        await early.value
+        XCTAssertEqual(store.pluginUpdate?.request?.waiting, true)
+        XCTAssertFalse(store.pluginUpdating)
+        XCTAssertEqual(store.pluginProgress, "Waiting for Family to finish. Then your bots are away for about a minute.")
+        mac.give("/app/updates/bridge", plugin(["waits": true, "request": ["stage": "restarting"]]))
+        mac.letGo()
+        try await until("it followed the update by itself") { store.pluginUpdate?.request?.stage == "restarting" }
+        mac.set(reachable: false)
+        try await until("it noticed the bridge was away") { store.pluginLost != nil }
+        XCTAssertEqual(store.pluginProgress, "Updating. Your bots are away for about a minute.")
+        mac.set(reachable: true)
+        mac.give("/app/updates/bridge", ["installed": "0.75.73", "latest": "0.75.73", "available": false, "canUpdate": true, "waits": true,
+                                         "request": ["stage": "done", "since": Date.now.timeIntervalSince1970]])
+        await store.refreshPluginUpdate(now: true)
+        XCTAssertEqual(store.pluginProgress, "Updated")
+        XCTAssertNil(store.pluginLost)
+    }
+
+    func testAWaitThatCantBeSeenIsntShownAsWaiting() async throws {
+        let mac = try await mac(keys: ["hd_one"]), store = AppStore()
+        try await pair(store, mac, device: "hd_one")
+        mac.give("/app/updates/bridge", plugin(["waits": true, "request": ["stage": "waiting"]]))
+        await store.refreshPluginUpdate(now: true)
+        mac.set(reachable: false)
+        await store.refreshPluginUpdate(now: true)
+        XCTAssertEqual(store.pluginProgress?.hasPrefix("Hermit can't see how the update is going."), true)
+    }
+
+    func testARefusedUpdateSaysWhyAndCancelGoesToItsOwnPlace() async throws {
+        let mac = try await mac(keys: ["hd_one"]), store = AppStore()
+        try await pair(store, mac, device: "hd_one")
+        mac.give("/app/updates/bridge", plugin(["waits": true]))
+        await store.refreshPluginUpdate(now: true)
+        mac.answerOddly("/app/updates/bridge", 403, ["error": ["message": "This device doesn't have Computer on yet."]])
+        await store.installPluginUpdate()
+        XCTAssertEqual(store.pluginProblem, "This device doesn't have Computer on yet.")
+        XCTAssertNil(store.pluginProgress)
+        mac.answerOddly("/app/updates/bridge", nil)
+        mac.give("/app/updates/bridge/cancel", ["ok": true, "request": ["stage": "cancelled", "since": Date.now.timeIntervalSince1970]])
+        await store.installPluginUpdate(cancel: true)
+        XCTAssertNil(store.pluginProblem)
+        XCTAssertEqual(store.pluginProgress, "The update was cancelled.")
+    }
+
+    func testAnAnswerThatWasLostIsLookedUpBeforeItsCalledAProblem() async throws {
+        let mac = try await mac(keys: ["hd_one"]), store = AppStore()
+        try await pair(store, mac, device: "hd_one")
+        mac.give("/app/updates/bridge", plugin(["waits": true, "request": NSNull()]))
+        await store.refreshPluginUpdate(now: true)
+        mac.hold("/updates/bridge")
+        let tap = Task { await store.installPluginUpdate() }
+        try await until("the tap arrived") { mac.heldCount == 1 }
+        mac.answerOddly("/app/updates/bridge", 502)
+        mac.letGo(0)
+        try await until("it looked again") { mac.heldCount == 1 }
+        mac.answerOddly("/app/updates/bridge", nil)
+        mac.give("/app/updates/bridge", plugin(["waits": true, "request": ["stage": "waiting"]]))
+        mac.letGo()
+        await tap.value
+        XCTAssertNil(store.pluginProblem)
+        XCTAssertEqual(store.pluginUpdate?.request?.waiting, true)
+        mac.answerOddly("/app/updates/bridge/cancel", 502)
+        await store.installPluginUpdate(cancel: true)
+        XCTAssertNotNil(store.pluginProblem)
+        mac.give("/app/updates/bridge", plugin(["waits": true, "request": ["stage": "cancelled", "since": Date.now.timeIntervalSince1970]]))
+        await store.installPluginUpdate(cancel: true)
+        XCTAssertNil(store.pluginProblem)
+        XCTAssertEqual(store.pluginProgress, "The update was cancelled.")
+    }
+
+    func testAnOlderBridgeStillUpdates() async throws {
+        let mac = try await mac(keys: ["hd_one"]), store = AppStore()
+        try await pair(store, mac, device: "hd_one")
+        mac.give("/app/updates/bridge", plugin(["ok": true]))
+        await store.refreshPluginUpdate(now: true)
+        await store.installPluginUpdate()
+        XCTAssertTrue(store.pluginUpdating)
+        XCTAssertEqual(store.pluginProgress, "Updating. Bots will be back in about a minute.")
+    }
+
     private func until(_ what: String, _ done: () -> Bool) async throws {
         for _ in 0..<100 where !done() { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(done(), what)

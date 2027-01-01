@@ -64,9 +64,17 @@ final class AppStore {
     private(set) var pluginUpdate: HermesAPI.BridgeUpdate?
     /// Closed on the inbox, until the app next starts.
     var pluginUpdateClosed = false
-    /// Set once an update has been asked for, so the inbox can say bots are restarting.
+    /// Set once a bridge that doesn't wait has been asked to update, so the inbox can say bots are restarting.
     private(set) var pluginUpdating = false
+    /// Why the last tap on Update or Cancel didn't work, until things change.
+    private(set) var pluginProblem: String?
+    private(set) var pluginSending = false
+    /// Since when the computer hasn't answered, while an update is being followed.
+    private(set) var pluginLost: Date?
     @ObservationIgnored private var pluginChecked = Date.distantPast
+    /// Goes up with each tap, so a look that began before it doesn't bring back how things were.
+    @ObservationIgnored private var pluginTurn = 0
+    @ObservationIgnored private var pluginFollow: Task<Void, Never>?
     /// Whether the inbox's one offer to set Tidings up has been answered or closed.
     var tidingsOfferSeen = UserDefaults.standard.bool(forKey: HomeNotices.tidingsOfferKey) {
         didSet { UserDefaults.standard.set(tidingsOfferSeen, forKey: HomeNotices.tidingsOfferKey) }
@@ -77,31 +85,95 @@ final class AppStore {
         // For looking at the inbox's notice without publishing a plugin to see it.
         if let fake = ProcessInfo.processInfo.environment["HERMES_PLUGIN_UPDATE"] {
             pluginUpdate = .init(installed: "0.33.1", latest: "0.33.2", available: fake != "current", canUpdate: fake != "manual",
-                                 auto: fake == "old" ? nil : fake == "auto" || fake == "failed", failed: fake == "failed")
+                                 auto: fake == "old" ? nil : fake == "auto" || fake == "failed", failed: fake == "failed", waits: fake != "old",
+                                 request: fake == "waiting" ? .init(stage: "waiting", bots: [.init(profile: "research", name: "Research Lead")]) : nil)
             return
         }
         #endif
         guard !isDemo, now || Date.now.timeIntervalSince(pluginChecked) >= HomeNotices.updateCheckEvery else { return }
         await once("plugin") {
-            guard let api = self.bridgeAPI, let latest = try? await api.bridgeUpdate() else { return }
-            self.pluginChecked = .now
-            self.pluginUpdate = latest
-            if !latest.available { self.pluginUpdating = false }
+            let turn = self.pluginTurn
+            guard let api = self.bridgeAPI else { return }
+            let latest = try? await api.bridgeUpdate()
+            guard turn == self.pluginTurn else { return }
+            guard let latest else {
+                if self.pluginUpdate?.request?.going == true { self.pluginLost = self.pluginLost ?? .now }
+                return
+            }
+            self.take(latest)
         }
     }
 
-    /// Updates the plugin and restarts every gateway on the Mac. The bridge restarts last, so the answer to
-    /// "is it done" comes from asking again once it's back.
-    func installPluginUpdate() async throws {
-        guard let api = bridgeAPI else { return }
-        try await api.installBridgeUpdate()
-        pluginUpdating = true
-        Task {
-            for _ in 0..<6 where pluginUpdating {
-                try? await Task.sleep(for: .seconds(30))
+    private func take(_ latest: HermesAPI.BridgeUpdate) {
+        pluginChecked = .now
+        pluginLost = nil
+        if latest.request?.stage != pluginUpdate?.request?.stage { pluginProblem = nil }
+        pluginUpdate = latest
+        if !latest.available { pluginUpdating = false }
+        followPluginUpdate()
+    }
+
+    /// Asks the computer to update the plugin and restart its bots once nothing is running, or takes that back. An older bridge
+    /// starts at once. The bridge restarts last, so the answer to "is it done" comes from asking again once it's back.
+    func installPluginUpdate(cancel: Bool = false) async {
+        guard let api = bridgeAPI, !pluginSending else { return }
+        pluginSending = true
+        defer { pluginSending = false }
+        pluginProblem = nil
+        pluginTurn += 1
+        let turn = pluginTurn
+        do {
+            let request = try await api.installBridgeUpdate(cancel: cancel)
+            guard turn == pluginTurn else { return }
+            pluginTurn += 1
+            if let request {
+                pluginUpdate?.request = request
+                pluginLost = nil
+                followPluginUpdate()
+            } else if !cancel {
+                pluginUpdating = true
+                Task {
+                    for _ in 0..<6 where pluginUpdating {
+                        try? await Task.sleep(for: .seconds(30))
+                        await refreshPluginUpdate(now: true)
+                    }
+                    pluginUpdating = false
+                }
+            }
+        } catch {
+            guard turn == pluginTurn else { return }
+            pluginTurn += 1
+            // The answer can be lost when the request wasn't, so how things stand decides whether it worked.
+            if let latest = try? await api.bridgeUpdate() {
+                take(latest)
+                if latest.waits == true, latest.request?.going == !cancel { return }
+            }
+            pluginProblem = Self.friendly(error)
+        }
+    }
+
+    /// Looks every few seconds until an update that's waiting or restarting has ended, whichever screen is open.
+    private func followPluginUpdate() {
+        guard pluginFollow == nil, pluginUpdate?.request?.going == true else { return }
+        pluginFollow = Task {
+            while pluginUpdate?.request?.going == true {
+                do { try await Task.sleep(for: .seconds(pluginLost == nil ? 3 : 10)) } catch { return }
                 await refreshPluginUpdate(now: true)
             }
-            pluginUpdating = false
+            pluginFollow = nil
+        }
+    }
+
+    /// How an update that was asked for is going or went, for Settings and the inbox. Nil when there's nothing to say.
+    var pluginProgress: String? {
+        if pluginUpdating, pluginUpdate?.request?.going != true { return "Updating. Bots will be back in about a minute." }
+        guard let request = pluginUpdate?.request else { return nil }
+        // While everything restarts nothing answers for a minute, which is as it should be.
+        if let pluginLost, request.waiting || Date.now.timeIntervalSince(pluginLost) > 300 {
+            return "Hermit can't see how the update is going. Your bots may be restarting. It's still looking."
+        }
+        return request.line { bot in
+            bots.first { $0.profile == bot.profile && $0.followsBotChat }?.name ?? bot.name ?? Bot.displayName(for: bot.profile)
         }
     }
 
@@ -688,6 +760,11 @@ final class AppStore {
         MediaStore.shared.clear()
         pluginUpdate = nil
         pluginUpdating = false
+        pluginProblem = nil
+        pluginLost = nil
+        pluginTurn += 1
+        pluginFollow?.cancel()
+        pluginFollow = nil
         pluginChecked = .distantPast
         if wasDemo, let before = tidingsBeforeDemo { tidingsOn = before }
         tidingsBeforeDemo = nil

@@ -1,6 +1,26 @@
 # Status
 
-Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2027-01-01. Update this when something is confirmed, breaks, or the plan changes.
+
+## Updating the plugin waits for a quiet moment (2027-01-01, bridge 0.75.73)
+
+- **Update** in Settings and the inbox now waits until nothing is running, says what it's waiting for, and can be cancelled. It
+  takes a device with Computer on. Any bot's key could start one before, and it cut off replies. Turning on **Update
+  automatically** takes the same.
+- **Tested:** bridge tests over HTTP with a stand-in for Hermes's answers, the install and the restarts: who may ask, a
+  device that loses Computer while it waits or downloads, each thing that holds it, an open chat that doesn't, cancelling
+  before, during and after, giving up, a restart of Hermes before and after, the computer's own update at the same time, a
+  version that won't install, and a bridge that restarts meanwhile. Also a gateway that's too stuck to answer, one installed for a
+  bot that isn't set to stand alone, a restart that fails, and a damaged file. The restart scripts ran with stand-ins for
+  `launchctl`, `systemd-run` and `systemctl`. App tests for the words, an older bridge, a lost answer, and following an update
+  through the bridge going away.
+- **The look at what's running** was tried with Hermes's own code on an empty folder: no gateway, and one that's starting.
+- **Seen on a simulator** against this bridge with the install, the restart and what runs made up: the confirmation, waiting for two
+  bots, cancelling, the wait still there after closing the app, downloading, updating, and done, in Settings or the inbox. In
+  light mode and the default text size. An update that fails or is refused was only tested in code. That was before the
+  changes after review, which were only tested in code.
+- **Not tested:** a real update or restart, holding a real gateway's routines through one, Linux, a real phone, and the page
+  on a Mac or iPad.
 
 ## Restart when idle, and people who message a bot (2026-12-31, bridge 0.75.72)
 
