@@ -1152,7 +1152,7 @@ class Watcher:
                 self.pending[payload["prompt_id"]] = payload
                 live_needs(self.session_id, payload, self.generation)
                 if time.time() - self.polled > 8:
-                    text = payload.get("description") or payload.get("question") or "A bot is waiting on you"
+                    text = prompt_words(payload) or "A bot is waiting on you"
                     threading.Thread(target=push, args=(self.profile, f"Needs your OK: {text}"),
                                      kwargs=approval_push(self.session_id, payload, self.generation), daemon=True).start()
             elif kind in ("approval.settled", "clarify.settled"):
@@ -1175,7 +1175,8 @@ class Watcher:
     def snapshot(self) -> dict:
         self.touched = self.polled = time.time()
         model = read_yaml(self.home / "config.yaml").get("model")
-        return {"running": self.running, "generation": self.generation, "pending": list(self.pending.values()),
+        # `choosesJobs` tells the app its choice of jobs is passed on here. An older bridge dropped it without a word.
+        return {"running": self.running, "generation": self.generation, "pending": list(self.pending.values()), "choosesJobs": True,
                 "context": self.context or None, "model": model.get("default") if isinstance(model, dict) else None,
                 "status": bot_status(self.home, bar_prefs(self.profile)), "apps": mini_apps(self.home, self.profile)}
 
@@ -1449,11 +1450,48 @@ def live_tool(session_id: str, tool: str | None, detail: str | None = None) -> N
     live_post(entry, live_payload(state), 5)
 
 
+def prompt_words(prompt: dict) -> str:
+    """What an approval or a question is about, for the places with room for a line."""
+    if jobs := prompt.get("jobs"):
+        names = [str(job["name"]) for job in jobs if isinstance(job, dict) and job.get("name")] if isinstance(jobs, list) else []
+        return f"Schedule {len(jobs)} jobs: {', '.join(names)}" if names else "Schedule some jobs"
+    return str(prompt.get("description") or prompt.get("question") or "")
+
+
+def one_tap(prompt: dict) -> bool:
+    """Whether a bare Allow can answer it. A question has to be typed, and several jobs in one approval have to be
+    read and chosen, which only the chat has room for."""
+    return "description" in prompt and not prompt.get("jobs")
+
+
+MAX_KEPT_JOBS = 50
+
+
+def kept_jobs(fields: dict, prompt: dict | None) -> dict:
+    """The jobs an Allow keeps, by their numbers in the approval, ready to pass to Hermes. Empty when the approval has
+    none to choose. Hermes refuses an Allow that doesn't name them, in words nobody would understand, so that and
+    anything malformed is refused here first."""
+    jobs, allowing = (prompt or {}).get("jobs"), fields.get("choice") != "deny"
+    if "include" not in fields:
+        if jobs and allowing:
+            raise VoiceError("Nothing was scheduled. Update Hermit, then open this chat to choose which jobs to keep.")
+        return {}
+    include = fields["include"]
+    valid = (allowing and isinstance(include, list) and 0 < len(include) <= MAX_KEPT_JOBS
+             and all(type(number) is int and number > 0 for number in include) and len(set(include)) == len(include))
+    if valid and prompt is not None:
+        listed = {job.get("index") for job in jobs if isinstance(job, dict)} if isinstance(jobs, list) else set()
+        valid = listed.issuperset(include)
+    if not valid:
+        raise VoiceError("Nothing was scheduled, since that choice of jobs doesn't match the approval. Open the chat and try again.")
+    return {"include": include}
+
+
 def live_needs(session_id: str, payload: dict, generation: int | None) -> None:
-    """An approval carries what Allow and Deny on the activity need. A question needs typing, so it has neither."""
-    detail = str(payload.get("description") or payload.get("question") or "")[:120]
+    """An approval carries what Allow and Deny on the activity need, when one tap can answer it (`one_tap`)."""
+    detail = prompt_words(payload)[:120]
     private = about_private(detail, session_id)
-    answerable = "description" in payload and generation is not None and detail and not private
+    answerable = one_tap(payload) and generation is not None and detail and not private
     state = live_state("needs", "Needs your OK", "" if private else detail,
                        prompt=payload.get("prompt_id") if answerable else None,
                        generation=generation if answerable else None)
@@ -1536,8 +1574,8 @@ def live_begin(session_id: str) -> None:
 
 
 def approval_push(session_id: str, payload: dict, generation: int | None) -> dict:
-    """Allow and Deny on the notification. A question needs typing, so it opens the chat instead."""
-    if "description" not in payload or generation is None:
+    """Allow and Deny on the notification. What one tap can't answer (`one_tap`) opens the chat instead."""
+    if not one_tap(payload) or generation is None:
         return {}
     return {"data": {"kind": "approval", "session": session_id, "prompt": payload.get("prompt_id"),
                      "generation": generation}, "category": "hermit.approval"}
@@ -9789,10 +9827,10 @@ def inbox_item(profile: str, session_id: str, state: dict) -> dict:
     with lock:
         current = watchers.get(session_id)
     pending = list(current.pending.values()) if current else []
-    # An approval carries what Allow and Deny on a widget need. A question has to be typed, so it doesn't.
-    needs = [{"kind": "approval", "title": str(p.get("description") or p.get("question") or "")[:120],
+    # An approval carries what Allow and Deny on a widget need, unless one tap can't answer it.
+    needs = [{"kind": "approval", "title": prompt_words(p)[:120],
               **({"prompt": p["prompt_id"], "generation": current.generation}
-                 if "description" in p and p.get("prompt_id") and isinstance(current.generation, int) else {})}
+                 if one_tap(p) and p.get("prompt_id") and isinstance(current.generation, int) else {})}
              for p in pending] + needs
     working = (current is not None and current.running) or time.time() - activity.get(session_id, 0) < WORKING_SECONDS
     item = {"session": session_id, "unread": unread, "working": working, "needs": needs, "upcoming": upcoming}
@@ -13933,7 +13971,7 @@ def overview_waiting(profiles: list[str]) -> dict[str, list[str]]:
         with lock:
             current = watchers.get(session_id)
         pending = list(current.pending.values()) if current else []
-        titles = [str(p.get("description") or p.get("question") or "an approval")[:120] for p in pending]
+        titles = [(prompt_words(p) or "an approval")[:120] for p in pending]
         titles += [str(need.get("title") or need.get("kind") or "a card")[:120] for need in needs]
         if titles:
             found.setdefault(profile, []).extend(titles)
@@ -17185,7 +17223,8 @@ class Handler(BaseHTTPRequestHandler):
             identity = {"execution_generation": fields.get("generation"), "prompt_id": fields.get("prompt")}
             if fields.get("kind") == "clarify":
                 return watch.call("clarify.respond", answer=str(fields.get("answer") or ""), **identity)
-            return watch.call("approval.respond", choice=str(fields.get("choice") or ""), **identity)
+            kept = kept_jobs(fields, watch.pending.get(str(fields.get("prompt") or "")))
+            return watch.call("approval.respond", choice=str(fields.get("choice") or ""), **identity, **kept)
         self.guarded(act)
 
     def save_voice_key(self, header: str | None) -> None:

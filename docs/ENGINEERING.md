@@ -443,6 +443,17 @@ Why things are built the way they are, and the traps already hit. Check here bef
   `answer` closure at launch and the extension only builds the buttons. It requires an unlocked phone, like the
   notification's Allow. The bridge sends `prompt` and `generation` only for an approval whose words can be
   shown, so a question or something private has no buttons anywhere. Other decisions stay in notifications.
+- **Several jobs on one approval** (Hermes 1.1.0 and later). When a bot proposes more than one job in a turn, Hermes sends one
+  approval with `jobs`, and refuses an Allow without `include`, the numbers to keep. Only the chat's card can show
+  and choose them, so `one_tap` keeps the buttons off the notification, the activity and the widget, and all three open the chat.
+  `kept_jobs` checks `include` against the jobs listed, and refuses an older app's bare Allow in words. `/controls` says
+  `choosesJobs`, because an older bridge drops `include`: without it the card offers only Deny. That older bridge also still
+  puts Allow outside the chat, where Hermes refuses it and the app says to open the chat (`ApprovalAnswer.choose`).
+  - The card leaves out "Allow for This Chat" and "Always Allow", since both let later jobs be saved with no card at all.
+  - `POST /v1/runs/<id>/approval` refuses `include`, so a side chat could only deny. Hermes shows no such card there anyway.
+  - What's left out is kept in `ChatModel`, not the card: a failed answer puts the card back, and a fresh one would have had
+    every job ticked again. An answer also names the approval it was for, in case another took its place.
+  - On the dashboard's own socket, which setup uses, an Allow without `include` saves every job. Setup denies such a list.
 - The app can start an activity only while it's open. For a turn begun elsewhere the bridge sends a `start`
   push to each device's `live_token` (the push-to-start token, sent with the device registration and left out
   while Live Activities are off). It waits three seconds first and starts nothing if the app registered one
@@ -1581,7 +1592,13 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
 
 - A job made over the API server delivers `local` unless told otherwise, which keeps the result inside Hermes:
   no chat message, so no notification. The brief passes `deliver: "bot-chat"`, and the screen mends one
-  made by builds 29 and 30 when it opens. Routines made in the Routines editor still deliver `local`.
+  made by builds 29 and 30 when it opens.
+- The Routines editor sends `bot-chat` for a new routine only (`RoutineDraft.deliver`). An existing one is saved without
+  `deliver`, which leaves it alone, unless it's `local` and the person turns on the switch to send it to the chat. Routines
+  made in Hermit before this stay `local` until someone does. `RoutineDelivery` puts the rest in words and never
+  shows an address. Hermes can store a list there, which `CommaSeparated` reads.
+- A bot with no Bot Chat yet is fine: Hermes makes the chat on the first delivery, in 2026.9.24 (`--create-if-missing`)
+  and in 1.0 and later (`find_canonical_live_owner`). Read in its source, not run.
 - `bot-chat` doesn't post the output. It hands it to the bot as `[Cronjob "Morning brief" output … Review it,
   act on anything … and summarize]`, and the bot's answer is what reaches the chat and the notification. In
   the first live run a bot took it for another bot's work brief and replied "Nothing new in this

@@ -4875,12 +4875,37 @@ class DueCardTests(InboxTests):
             self.assertEqual(bridge.tell_due(), 0)
 
 
+JOBS = [{"index": 1, "name": "Sweep", "summary": "\"Sweep\" (daily): Look"},
+        {"index": 2, "name": "Acme deal", "summary": "\"Acme deal\" (once, Mar 3): Remind me"}]
+
+
 class DecisionPushTests(unittest.TestCase):
     def test_approvals_get_allow_and_deny(self):
         extra = bridge.approval_push("s1", {"prompt_id": "p1", "description": "Run it"}, 7)
         self.assertEqual(extra["category"], "hermit.approval")
         self.assertEqual(extra["data"], {"kind": "approval", "session": "s1", "prompt": "p1", "generation": 7})
         self.assertEqual(bridge.approval_push("s1", {"prompt_id": "p1", "question": "Which?"}, 7), {})
+
+    def test_an_approval_listing_jobs_opens_the_chat_everywhere(self):
+        """A bare Allow can't say which jobs to keep, so none is offered outside the chat."""
+        prompt = {"prompt_id": "p1", "description": "Schedule these 2 jobs:\n1. ...", "jobs": JOBS}
+        self.assertEqual(bridge.approval_push("s1", prompt, 7), {})
+        self.assertEqual(bridge.prompt_words(prompt), "Schedule 2 jobs: Sweep, Acme deal")
+        self.assertFalse(bridge.one_tap(prompt | {"jobs": "unreadable"}))
+        self.assertEqual(bridge.prompt_words({"jobs": "unreadable"}), "Schedule some jobs")
+        with mock.patch.dict(bridge.live, {"s1": {"token": "ab", "profile": "family"}}, clear=True), \
+                mock.patch.object(bridge, "about_private", return_value=False), mock.patch.object(bridge, "live_post") as post:
+            bridge.live_needs("s1", prompt, 7)
+        self.assertEqual(post.call_args.args[1]["aps"]["content-state"],
+                         {"phase": "needs", "status": "Needs your OK", "detail": "Schedule 2 jobs: Sweep, Acme deal"})
+        watching = mock.Mock(pending={"p1": prompt, "p2": {"prompt_id": "p2", "description": "Run it"}}, generation=7, running=True)
+        with mock.patch.dict(bridge.watchers, {"s1": watching}, clear=True), \
+                mock.patch.object(bridge, "private_preview", return_value=False), \
+                mock.patch.object(bridge, "homes", return_value={"p": pathlib.Path("/tmp")}), \
+                mock.patch.object(bridge, "session_cards", return_value=(0, [])):
+            needs = bridge.inbox_item("p", "s1", {"read": {}, "marked": []})["needs"]
+        self.assertEqual(needs, [{"kind": "approval", "title": "Schedule 2 jobs: Sweep, Acme deal"},
+                                 {"kind": "approval", "title": "Run it", "prompt": "p2", "generation": 7}])
 
     def reply(self, needs):
         with mock.patch.object(bridge, "LIVE_CARD_SECONDS", 0), \
@@ -9989,6 +10014,74 @@ MESSAGES_PAGE = json.dumps({"next": "c2", "data": [
     {"role": "assistant", "content": "[NO_REPLY]"},
     {"role": "assistant", "content": "Here you go."},
 ]}).encode()
+
+
+class ApprovalAnswerTests(unittest.TestCase):
+    """`/controls/respond` over HTTP, with a stand-in for the connection to Hermes."""
+
+    def setUp(self):
+        self.watch = mock.Mock(pending={"p1": {"prompt_id": "p1", "description": "x", "jobs": JOBS},
+                                        "p2": {"prompt_id": "p2", "description": "Run it"}}, generation=7)
+        self.watch.call.return_value = {"status": "resolved"}
+        front = bridge.ThreadingHTTPServer(("127.0.0.1", 0), bridge.Handler)
+        threading.Thread(target=front.serve_forever, daemon=True).start()
+        self.addCleanup(front.server_close)
+        self.addCleanup(front.shutdown)
+        self.port = front.server_address[1]
+        for patcher in (mock.patch.object(bridge, "homes", return_value={"family": pathlib.Path("/nowhere")}),
+                        mock.patch.object(bridge, "authorized", return_value=True),
+                        mock.patch.object(bridge, "session_title", return_value="Bot Chat"),
+                        mock.patch.object(bridge, "watcher", return_value=self.watch)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def answer(self, **fields):
+        self.watch.call.reset_mock()
+        connection = bridge.http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(connection.close)
+        body = {"profile": "family", "session": "s1", "kind": "approval", "prompt": "p1", "generation": 7, "choice": "once", **fields}
+        connection.request("POST", "/controls/respond", body=json.dumps(body), headers={"Authorization": "Bearer k"})
+        answer = connection.getresponse()
+        return answer.status, json.loads(answer.read())
+
+    def test_the_jobs_kept_are_passed_on(self):
+        self.assertEqual(self.answer(include=[2])[0], 200)
+        self.watch.call.assert_called_once_with("approval.respond", choice="once", execution_generation=7, prompt_id="p1", include=[2])
+
+    def test_an_allow_that_names_no_jobs_is_refused_in_words(self):
+        """What an older app sends, from the chat or a notification."""
+        for choice in ("once", "session", "always", ""):
+            status, body = self.answer(choice=choice)
+            self.assertEqual(status, 409)
+            self.assertIn("Update Hermit", body["error"]["message"])
+            self.watch.call.assert_not_called()
+
+    def test_deny_and_plain_approvals_go_through_as_before(self):
+        self.assertEqual(self.answer(choice="deny")[0], 200)
+        self.watch.call.assert_called_once_with("approval.respond", choice="deny", execution_generation=7, prompt_id="p1")
+        self.assertEqual(self.answer(prompt="p2")[0], 200)
+        self.watch.call.assert_called_once_with("approval.respond", choice="once", execution_generation=7, prompt_id="p2")
+
+    def test_a_malformed_choice_never_reaches_hermes(self):
+        for include in (None, [], "1", 1, {"1": 1}, [True], [1.0], ["1"], [0], [-1], [1, 1], [3], [1, 3], list(range(1, 60))):
+            status, body = self.answer(include=include)
+            self.assertEqual((status, body["error"]["message"][:21]), (409, "Nothing was scheduled"), include)
+            self.watch.call.assert_not_called()
+        for fields in ({"choice": "deny", "include": [1]}, {"prompt": "p2", "include": [1]}):
+            self.assertEqual(self.answer(**fields)[0], 409)
+            self.watch.call.assert_not_called()
+
+    def test_a_prompt_the_bridge_doesnt_hold_is_left_to_hermes(self):
+        self.assertEqual(self.answer(prompt="p9", include=[1, 2])[0], 200)
+        self.assertEqual(self.watch.call.call_args.kwargs["include"], [1, 2])
+        self.assertEqual(self.answer(prompt="p9", include=list(range(1, 60)))[0], 409)
+
+    def test_the_app_is_told_its_choice_is_passed_on(self):
+        watch = bridge.Watcher.__new__(bridge.Watcher)
+        watch.__dict__.update(home=pathlib.Path("/nowhere"), profile="family", pending={}, running=False, generation=1, context={})
+        with mock.patch.object(bridge, "read_yaml", return_value={}), mock.patch.object(bridge, "bot_status", return_value=None), \
+                mock.patch.object(bridge, "bar_prefs", return_value={}), mock.patch.object(bridge, "mini_apps", return_value=[]):
+            self.assertIs(watch.snapshot()["choosesJobs"], True)
 
 
 class HermesProxyTests(unittest.TestCase):

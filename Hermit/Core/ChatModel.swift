@@ -166,6 +166,9 @@ final class ChatModel {
     /// Open and actually on screen. A reply that lands while the phone is locked hasn't been seen.
     var isVisible: Bool { isOpen && UIApplication.shared.applicationState == .active }
     private(set) var pendingControl: PendingControl? { didSet { noteLive() } }
+    /// By approval, the numbers of the jobs taken off its list.
+    private var leftOut: [String: Set<Int>] = [:]
+    private var macChoosesJobs = false
     private(set) var isRunning = false {
         didSet {
             noteLive()
@@ -1644,18 +1647,42 @@ final class ChatModel {
         }
     }
 
-    func respond(choice: String) { answerControl(choice: choice, answer: nil) }
+    /// Answers the approval that was on the card, never one that took its place as it was tapped.
+    func respond(choice: String, to control: PendingControl) {
+        guard pendingControl?.promptId == control.promptId else { return }
+        answerControl(choice: choice, answer: nil)
+    }
     func respond(answer: String) { answerControl(choice: nil, answer: answer) }
+
+    /// The jobs left out of the approval on screen. Kept here so a failed answer brings the card back as it was.
+    var jobsLeftOut: Set<Int> { pendingControl.flatMap { leftOut[$0.promptId] } ?? [] }
+
+    func toggleJob(_ index: Int) {
+        guard let prompt = pendingControl?.promptId else { return }
+        leftOut[prompt, default: []].formSymmetricDifference([index])
+    }
+
+    /// Why an approval that lists jobs can't be allowed here. Nil when it can, or when it lists none.
+    var jobsProblem: String? {
+        guard let control = pendingControl, control.choosesJobs else { return nil }
+        if control.jobsUnreadable { return "Hermit can't read this list of jobs. Update Hermit to choose from it." }
+        // Hermes takes a choice of jobs only from someone attached to the chat, which the Mac does for Bot Chats.
+        if !bot.usesBotChat { return "Jobs can't be scheduled from a side chat. Ask in \(bot.name)'s main chat." }
+        if !macChoosesJobs { return "Update Hermit's setup on your \(Host.name) to choose which jobs to schedule." }
+        return nil
+    }
 
     private func answerControl(choice: String?, answer: String?) {
         guard let control = pendingControl, let api else { return }
+        let include = control.kept(choice: choice, leavingOut: jobsLeftOut)
+        if include != nil, jobsProblem != nil || include?.isEmpty == true { return }
         pendingControl = nil
         let session = bot.usesBotChat ? bot.sessionId : nil
         let run = runId
         Task {
             do {
                 if let session {
-                    try await api.respond(session: session, control: control, choice: choice, answer: answer)
+                    try await api.respond(session: session, control: control, choice: choice, answer: answer, include: include)
                 } else if let run, let choice {
                     try await api.approve(run: run, control: control, choice: choice)
                 } else if let run, let answer {
@@ -1677,6 +1704,7 @@ final class ChatModel {
         // Assigned only on a change, so a status that sits still redraws nothing.
         if state.status != pinnedStatus { pinnedStatus = state.status }
         if (state.apps ?? []) != miniApps { miniApps = state.apps ?? [] }
+        macChoosesJobs = state.choosesJobs == true
         let next = state.pending.first
         if next != pendingControl {
             if next != nil, isVisible { Haptics.card() }

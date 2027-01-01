@@ -81,6 +81,7 @@ enum DemoServer {
         var prompt: String
         var paused: Bool
         var lastRun: Date
+        var deliver = "bot-chat"
     }
 
     private struct File {
@@ -193,7 +194,7 @@ enum DemoServer {
             var list = memory.routines(profile)
             list.append(Routine(id: "demo-\(profile)-routine-new-\(memory.next())", name: call.text("name") ?? "Routine",
                                 cron: call.text("schedule") ?? "0 8 * * *", prompt: call.text("prompt") ?? "", paused: false,
-                                lastRun: Date()))
+                                lastRun: Date(), deliver: call.text("deliver") ?? "local"))
             memory.routines[profile] = list
             return nil
         case ("GET", "api/sessions"):
@@ -219,6 +220,7 @@ enum DemoServer {
                 list[index].name = call.text("name") ?? list[index].name
                 list[index].cron = call.text("schedule") ?? list[index].cron
                 list[index].prompt = call.text("prompt") ?? list[index].prompt
+                list[index].deliver = call.text("deliver") ?? list[index].deliver
             case ("POST", "pause"): list[index].paused = true
             case ("POST", "resume"): list[index].paused = false
             case ("POST", "run"): list[index].lastRun = Date()
@@ -491,7 +493,7 @@ enum DemoServer {
         let stamp = ISO8601DateFormatter()
         var row: [String: Any] = ["id": routine.id, "name": routine.name, "prompt": routine.prompt, "schedule_display": routine.cron,
                                   "schedule": ["kind": "cron", "expr": routine.cron, "display": routine.cron],
-                                  "enabled": !routine.paused, "state": routine.paused ? "paused" : "scheduled", "last_status": "ok",
+                                  "enabled": !routine.paused, "state": routine.paused ? "paused" : "scheduled", "last_status": "ok", "deliver": routine.deliver,
                                   "last_run_at": stamp.string(from: routine.lastRun)]
         if !routine.paused, let next = nextRun(routine.cron, after: Date()) { row["next_run_at"] = stamp.string(from: next) }
         return row
@@ -603,10 +605,11 @@ enum DemoServer {
             row["command"] = control.command
             row["description"] = control.description
             row["question"] = control.question
+            if !control.jobs.isEmpty { row["jobs"] = control.jobs.map { ["index": $0.index, "name": $0.name, "summary": $0.summary] as [String: Any] } }
             pending = [row]
         }
         let apps = DemoFixtures.apps(for: profile)
-        var result: [String: Any] = ["running": false, "generation": 1, "pending": pending,
+        var result: [String: Any] = ["running": false, "generation": 1, "pending": pending, "choosesJobs": true,
                                      "context": ["percent": DemoFixtures.profile(profile).context],
                                      "model": memory.model(profile).model, "apps": apps]
         if let text = bar(profile, memory, now: Date().timeIntervalSince1970)["text"] as? String {

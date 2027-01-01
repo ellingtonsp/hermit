@@ -1331,7 +1331,8 @@ private struct TranscriptLive: View {
                 if control.kind == "clarify" {
                     ClarifyCard(control: control) { chat.respond(answer: $0) }
                 } else {
-                    ApprovalCard(control: control) { chat.respond(choice: $0) }
+                    ApprovalCard(control: control, leftOut: chat.jobsLeftOut, problem: chat.jobsProblem,
+                                 toggle: { chat.toggleJob($0) }) { chat.respond(choice: $0, to: control) }
                 }
             }
             if let error = chat.errorText ?? voice.errorText ?? dictation.errorText ?? call.errorText {

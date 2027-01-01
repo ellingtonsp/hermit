@@ -174,7 +174,7 @@ struct MorningBriefView: View {
 /// The brief's routine: what it asks the bot, and when it runs.
 enum MorningBrief {
     /// Hermes's name for "post the result in the bot's chat".
-    static let deliver = "bot-chat"
+    static let deliver = RoutineDelivery.chat
 
     static let prompt = """
     Write my morning brief for today, to be read on my phone and talked through on a call. Use your own tools \

@@ -62,6 +62,15 @@ struct DashboardTransportTests {
         #expect(!DashboardSetup.isSameServer("https://mac.tail1.ts.net@example.com", as: "https://mac.tail1.ts.net"))
     }
 
+    /// Setup's own screen can't show a list of jobs, and a bare Allow there would save them all.
+    @Test func jobsProposedDuringSetupAreNotOffered() {
+        #expect(DashboardSetup.listsJobs(["jobs": [["index": 1]]]))
+        #expect(DashboardSetup.listsJobs(["jobs": "unreadable"]))
+        #expect(!DashboardSetup.listsJobs(["command": "hermes hermit setup", "jobs": NSNull()]))
+        #expect(!DashboardSetup.listsJobs(["jobs": [Any]()]))
+        #expect(!DashboardSetup.listsJobs(nil))
+    }
+
     @Test func readsHTTPSetupOutput() {
         let found = DashboardSetup.result(in: #"{"output":"Address: http://bot.local:8650\nCode: AB23-CD45\n"}"#)
         #expect(found?.address == "http://bot.local:8650")

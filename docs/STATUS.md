@@ -2,6 +2,21 @@
 
 Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
 
+## Routine results, and choosing which jobs to schedule (2026-12-31, bridge 0.75.67)
+
+- A routine made in Hermit posts its results in the bot's chat. Before, Hermes kept them to itself. The editor says where results
+  go, and offers to send them to the chat for one kept inside Hermes. Routines made before aren't changed until someone does.
+- When a bot asks to schedule several jobs at once, the approval lists them, and each can be left out. Before, Allow always
+  failed. The notification, Live Activity and widget open the chat for these. Needs both the new app and the new bridge: with one
+  of them older, the jobs can only be denied, and it says what to update.
+- **Found by reading Hermes's source**, and Hermes 1.1.2's own check, run by itself, refuses what Hermit used to send and
+  takes what it sends now.
+- **Tested:** bridge tests over HTTP with Hermes's side faked, and app tests against a stand-in computer, for what's sent, refused
+  and kept after a failure, and for an older app or bridge. In the simulator (demo), the card with a job left out, and the
+  editor for a new routine, one kept inside Hermes and one sent to Telegram.
+- **Not tested:** a real Hermes scheduling the jobs chosen, a real routine's result arriving, a bot with no Bot Chat, the
+  oldest Hermes supported, and a real phone.
+
 ## Hermes 1.1.2 (2026-12-31, bridge 0.75.66)
 
 - Fixed for Hermes 0.23.6 and later: calls and dictation on the computer said "Update Hermes first", since speech moved to new

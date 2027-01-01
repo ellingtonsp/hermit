@@ -807,11 +807,13 @@ struct HermesAPI: Sendable {
         try JSONDecoder().decode(ChatControls.self, from: await send(bridgeRequest("/controls?profile=\(profile)&session=\(session)")))
     }
 
-    func respond(session: String, control: PendingControl, choice: String?, answer: String?) async throws {
+    /// `include` is the jobs an Allow keeps, for an approval that lists several.
+    func respond(session: String, control: PendingControl, choice: String?, answer: String?, include: [Int]? = nil) async throws {
         var fields: [String: Any] = ["profile": profile, "session": session, "kind": control.kind,
                                      "prompt": control.promptId, "generation": control.executionGeneration]
         fields["choice"] = choice
         fields["answer"] = answer
+        fields["include"] = include
         try await bridgePost("/controls/respond", body: JSONSerialization.data(withJSONObject: fields))
     }
 

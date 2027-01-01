@@ -16,6 +16,8 @@ private final class FakeMac: @unchecked Sendable {
     private var reachable = true
     private var refused: Set<String> = []
     private var onlyOwnKeys = false, newKeyWorks = true
+    private var controls: [String: Any] = [:]
+    private var refusal: String?
     private(set) var port: UInt16 = 0
 
     init(keys: Set<String>, profiles: [String]) async throws {
@@ -47,6 +49,13 @@ private final class FakeMac: @unchecked Sendable {
     func drop(key: String) { lock.withLock { _ = good.remove(key) } }
     func takeOnlyOwnKeys() { lock.withLock { onlyOwnKeys = true } }
     func handOutKeysThatFail() { lock.withLock { newKeyWorks = false } }
+    /// What `/controls` reports, as JSON.
+    func wait(on json: String) { lock.withLock { controls = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:] } }
+    func refuseAnswers(_ message: String?) { lock.withLock { refusal = message } }
+    /// What was sent to paths ending so, oldest first.
+    func sent(_ path: String) -> [[String: Any]] {
+        requests.filter { $0.path.hasSuffix(path) }.compactMap { (try? JSONSerialization.jsonObject(with: $0.body)) as? [String: Any] }
+    }
     func stop() { listener.cancel() }
 
     private func read(_ connection: NWConnection, so far: Data) {
@@ -98,7 +107,11 @@ private final class FakeMac: @unchecked Sendable {
                 }
                 for name in changed { held[name] = fields[name] as? Bool }
                 return (200, held)
+            case "/app/controls": return (200, controls)
+            case "/app/controls/respond":
+                return refusal.map { (409, ["error": ["message": $0]]) } ?? (200, ["status": "resolved"])
             default:
+                if path.contains("/api/jobs") { return (200, [:]) }
                 return path.hasSuffix("/v1/capabilities") ? (200, [:]) : (404, ["error": "not found"])
             }
         }
@@ -187,6 +200,121 @@ final class PairedMacTests: XCTestCase {
         XCTAssertEqual(store.api(for: "default")?.key, "key-default")
         // The bot only the old key opened is found again, with a key of its own.
         XCTAssertEqual(store.api(for: "family")?.key, "key-family")
+    }
+
+    // MARK: Choosing jobs on an approval
+
+    private func chat(_ mac: FakeMac) async throws -> (AppStore, ChatModel) {
+        let store = AppStore()
+        try await pair(store, mac, device: "hd_one")
+        var bot = Bot(profile: "family", name: "Family", shape: .drop, color: .white)
+        bot.sessionId = "s1"
+        return (store, ChatModel(bot: bot, store: store))
+    }
+
+    private func jobs(chooses: String = #", "choosesJobs": true"#, jobs: String? = nil, prompt: String = "p1") -> String {
+        let listed = jobs ?? #"[{"index": 1, "name": "A", "summary": "a"}, {"index": 2, "name": "B", "summary": "b"}, {"index": 3, "name": "C", "summary": "c"}]"#
+        return #"{"running": true, "generation": 4, "pending": [{"kind": "approval", "prompt_id": "\#(prompt)", "execution_generation": 4, "choices": ["once", "deny"], "jobs": \#(listed)}]\#(chooses)}"#
+    }
+
+    func testAllowSendsOnlyTheJobsKeptAndARefusalKeepsTheChoice() async throws {
+        let one = try await mac(keys: ["hd_one"])
+        let (store, chat) = try await chat(one)
+        one.wait(on: jobs())
+        await chat.refreshControls()
+        let control = try XCTUnwrap(chat.pendingControl)
+        XCTAssertNil(chat.jobsProblem)
+        chat.toggleJob(2)
+        one.refuseAnswers("Hermes couldn't complete that")
+        chat.respond(choice: "once", to: control)
+        try await until("The refusal is said") { chat.errorText != nil }
+        XCTAssertEqual(one.sent("/controls/respond").last?["include"] as? [Int], [1, 3])
+        // The card is back with the same one left out.
+        XCTAssertEqual(chat.pendingControl, control)
+        XCTAssertEqual(chat.jobsLeftOut, [2])
+        // With every job left out there is nothing to allow.
+        one.refuseAnswers(nil)
+        one.forget()
+        chat.toggleJob(1)
+        chat.toggleJob(3)
+        chat.respond(choice: "once", to: control)
+        XCTAssertEqual(chat.pendingControl, control)
+        chat.respond(choice: "deny", to: control)
+        try await until("Deny is sent") { !one.sent("/controls/respond").isEmpty }
+        XCTAssertEqual(one.sent("/controls/respond").count, 1)
+        XCTAssertEqual(one.sent("/controls/respond")[0]["choice"] as? String, "deny")
+        XCTAssertNil(one.sent("/controls/respond")[0]["include"])
+        withExtendedLifetime(store) {}
+    }
+
+    func testJobsThatCantBeChosenHereCanOnlyBeDenied() async throws {
+        let one = try await mac(keys: ["hd_one"])
+        let (store, chat) = try await chat(one)
+        for (state, words) in [(jobs(chooses: ""), "Update Hermit's setup"), (jobs(jobs: #"[{"name": "No number"}]"#), "Update Hermit to")] {
+            one.wait(on: state)
+            await chat.refreshControls()
+            let control = try XCTUnwrap(chat.pendingControl)
+            XCTAssertTrue(chat.jobsProblem?.contains(words) == true, chat.jobsProblem ?? "No problem")
+            for choice in ["once", "session", "always"] { chat.respond(choice: choice, to: control) }
+            XCTAssertEqual(chat.pendingControl, control)
+        }
+        XCTAssertTrue(one.sent("/controls/respond").isEmpty)
+        chat.respond(choice: "deny", to: try XCTUnwrap(chat.pendingControl))
+        try await until("Deny is sent") { one.sent("/controls/respond").count == 1 }
+        withExtendedLifetime(store) {}
+    }
+
+    func testATapOnACardThatWasReplacedAnswersNothing() async throws {
+        let one = try await mac(keys: ["hd_one"])
+        let (store, chat) = try await chat(one)
+        one.wait(on: jobs())
+        await chat.refreshControls()
+        let shown = try XCTUnwrap(chat.pendingControl)
+        one.wait(on: jobs(prompt: "p2"))
+        await chat.refreshControls()
+        chat.respond(choice: "once", to: shown)
+        XCTAssertEqual(chat.pendingControl?.promptId, "p2")
+        XCTAssertTrue(one.sent("/controls/respond").isEmpty)
+        withExtendedLifetime(store) {}
+    }
+
+    /// An older Mac still puts Allow on the notification, the Live Activity and the widget.
+    func testAllowWithNoRoomToChooseSendsPeopleToTheChat() async throws {
+        let one = try await mac(keys: ["hd_one"])
+        let (store, _) = try await chat(one)
+        let api = try XCTUnwrap(store.api(for: "family"))
+        one.wait(on: jobs(chooses: ""))
+        one.refuseAnswers("Hermes couldn't complete that")
+        let allowed = await ApprovalAnswer.send(allow: true, session: "s1", prompt: "p1", generation: 4, api: api)
+        XCTAssertEqual(allowed, .choose)
+        let denied = await ApprovalAnswer.send(allow: false, session: "s1", prompt: "p1", generation: 4, api: api)
+        XCTAssertEqual(denied, .failed(.refused))
+        XCTAssertNil(one.sent("/controls/respond")[0]["include"])
+    }
+
+    // MARK: Where a routine's results go
+
+    func testSavingARoutineSaysWhereResultsGoOnlyWhenItShould() async throws {
+        let one = try await mac(keys: ["hd_one"])
+        let (store, _) = try await chat(one)
+        let api = try XCTUnwrap(store.api(for: "family"))
+        func job(_ deliver: String) throws -> Job {
+            try JSONDecoder().decode(Job.self, from: Data(#"{"id": "j1", "name": "Sweep", "prompt": "Look.", "schedule_display": "0 8 * * *", "deliver": "\#(deliver)"}"#.utf8))
+        }
+        var made = RoutineDraft(profile: "family")
+        made.name = " Sweep "
+        made.prompt = "Look."
+        try await made.send(to: api)
+        XCTAssertEqual(one.sent("/api/jobs").last?["deliver"] as? String, "bot-chat")
+        XCTAssertEqual(one.sent("/api/jobs").last?["name"] as? String, "Sweep")
+        for deliver in ["local", "telegram:12", "bot-chat"] {
+            try await RoutineDraft(profile: "family", job: job(deliver)).send(to: api)
+            XCTAssertNil(one.sent("/api/jobs/j1").last?["deliver"], deliver)
+        }
+        var moved = try RoutineDraft(profile: "family", job: job("local"))
+        moved.movesToChat = true
+        try await moved.send(to: api)
+        XCTAssertEqual(one.sent("/api/jobs/j1").last?["deliver"] as? String, "bot-chat")
     }
 
     // MARK: Moving to a key of its own

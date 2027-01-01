@@ -47,6 +47,15 @@ import Testing
         #expect(ApprovalAnswer.failed(.notSent).problem?.contains("Couldn't reach") == true)
     }
 
+    @Test func anApprovalThatListsJobsIsChosenInTheChat() async {
+        let outcome = await ApprovalAnswer.send({ throw APIError(status: 502, message: "") }, standing: {
+            .init(waiting: true, running: true, choosesJobs: true)
+        })
+        #expect(outcome == .choose)
+        #expect(outcome.problem?.contains("Open the chat") == true)
+        #expect(NotificationActions.body(.approval(allow: true, .choose), words: "Schedule 2 jobs", host: "Mac").contains("Nothing was scheduled"))
+    }
+
     @Test func anApprovalTheMacNoLongerHoldsHasExpired() async {
         #expect(await answer(APIError(status: 502, message: ""), waiting: false, running: true) == .expired(running: true))
         #expect(await answer(URLError(.timedOut), waiting: false) == .expired(running: false))

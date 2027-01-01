@@ -53,11 +53,15 @@ enum ApprovalAnswer: Equatable, Sendable {
     /// The Mac says it isn't waiting any more: answered elsewhere, or its turn is over. `running` is whether the
     /// bot is still at work.
     case expired(running: Bool)
+    /// It lists several jobs, which only the chat shows. An older Mac puts Allow beside one all the same, and
+    /// Hermes refuses an Allow that doesn't say which.
+    case choose
 
     /// What the Mac says about the approval after an answer that didn't go through.
     struct Standing: Sendable {
         let waiting: Bool
         let running: Bool
+        var choosesJobs = false
     }
 
     static func send(_ respond: @escaping @Sendable () async throws -> Void,
@@ -69,7 +73,8 @@ enum ApprovalAnswer: Equatable, Sendable {
             let delivery = Delivery(error)
             // Only a Mac that can be reached knows whether it still waits.
             if delivery == .notSent { return .failed(.notSent) }
-            guard let now = try? await Delivery.within(6, standing), !now.waiting else { return .failed(delivery) }
+            guard let now = try? await Delivery.within(6, standing) else { return .failed(delivery) }
+            if now.waiting { return now.choosesJobs ? .choose : .failed(delivery) }
             return .expired(running: now.running)
         }
     }
@@ -79,7 +84,8 @@ enum ApprovalAnswer: Equatable, Sendable {
             try await api.respondToApproval(session: session, prompt: prompt, generation: generation, choice: allow ? "once" : "deny")
         }, standing: {
             let now = try await api.controls(session: session)
-            return Standing(waiting: now.pending.contains { $0.promptId == prompt }, running: now.running)
+            let waiting = now.pending.first { $0.promptId == prompt }
+            return Standing(waiting: waiting != nil, running: now.running, choosesJobs: allow && waiting?.choosesJobs == true)
         })
     }
 
@@ -91,6 +97,7 @@ enum ApprovalAnswer: Equatable, Sendable {
         case .failed(.refused): "Your \(Host.name) didn't take that. Try again."
         case .failed(.unsure): "No answer from your \(Host.name). Try again."
         case .expired: "That approval is no longer waiting"
+        case .choose: "Open the chat to choose which jobs to schedule"
         }
     }
 }
