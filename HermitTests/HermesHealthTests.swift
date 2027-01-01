@@ -7,6 +7,9 @@ import Testing
         try JSONDecoder().decode(HermesHealth.self, from: Data(#"{"checked": \#(checked), "bots": [\#(bots)], "signIns": [\#(signIns)]}"#.utf8))
     }
 
+    private let checked = Date(timeIntervalSince1970: 100)
+    private var at: String { "at \(checked.formatted(date: .omitted, time: .shortened))" }
+
     private func bot(_ profile: String, _ answers: String? = "yes", fix: String? = nil, itself: Bool? = false, all: Bool? = false) -> String {
         func word(_ value: String?) -> String { value.map { "\"\($0)\"" } ?? "null" }
         func flag(_ value: Bool?) -> String { value.map(String.init) ?? "null" }
@@ -22,23 +25,25 @@ import Testing
         #expect(steps(well).isEmpty)
         #expect(well.running == "Running")
         #expect(well.unknownSignIns == nil)
-        #expect(well.summary(steps: 0, compatible: true, at: "9:41") == "Nothing needs attention. Checked at 9:41.")
+        #expect(well.summary(steps: 0, compatible: true, now: checked) == "Nothing needs attention. Checked \(at).")
     }
 
     @Test func whatIsntKnownIsNeverCalledFine() throws {
-        let unsure = "No problems found, but some of this isn't known. Checked at 9:41."
+        let unsure = "No problems found, but some of this isn't known. Checked \(at)."
         let well = try health(bot("default"))
-        #expect(well.summary(steps: 0, compatible: nil, at: "9:41") == unsure)
+        #expect(well.summary(steps: 0, compatible: nil, now: checked) == unsure)
         for one in [bot("sales", nil), bot("sales", "a word from a newer bridge"), bot("sales", itself: nil), bot("sales", all: nil)] {
             let found = try health(one)
-            #expect(found.summary(steps: 0, compatible: true, at: "9:41") == unsure)
+            #expect(found.summary(steps: 0, compatible: true, now: checked) == unsure)
             #expect(steps(found).isEmpty)
         }
         #expect(try health(bot("sales", nil)).bots[0].state == "Not known")
         #expect(try health(bot("sales", nil)).running == "Not known")
-        #expect(try health("").summary(steps: 0, compatible: true, at: "9:41") == unsure)
+        #expect(try health("").summary(steps: 0, compatible: true, now: checked) == unsure)
         let key = try health(bot("sales"), signIns: #"{"provider": "OpenRouter", "needed": false, "ended": false, "command": null, "bots": ["sales"]}, {"provider": null, "needed": false, "bots": ["sales"]}"#)
-        #expect(key.summary(steps: 0, compatible: true, at: "9:41") == unsure)
+        // A key Hermes doesn't track is explained below the summary, not counted against the check.
+        #expect(key.summary(steps: 0, compatible: true, now: checked) == "No problems found. Checked \(at).")
+        #expect(key.summary(steps: 0, compatible: nil, now: checked) == unsure)
         #expect(key.unknownSignIns == "Hermes doesn't say whether your sign-in or key for OpenRouter or another provider still works. If a bot can't answer, its chat usually says why.")
     }
 
@@ -48,7 +53,7 @@ import Testing
         #expect(found.bots[1].note == "Chats in Hermit still work")
         let step = try #require(steps(found).first)
         #expect(step.title == "Sales is paused")
-        #expect(step.detail == "Its routines aren't starting. Messages to it from other apps, such as Telegram, only get a note that it's paused. Chats in Hermit still work, and work already going carries on. To lift the pause, open Terminal on your Mac and run this.")
+        #expect(step.detail == "Its routines aren't starting. Messages to it from other apps, such as Telegram, mostly get a note that it's paused. Chats in Hermit still work, and work already going carries on. To lift the pause, open Terminal on your Mac and run this.")
         #expect(step.command == "hermes -p sales resume")
         #expect(!step.detail.contains("task board"))  // one bot's pause doesn't hold it
         #expect(!step.detail.lowercased().contains("stopped"))
@@ -59,7 +64,7 @@ import Testing
         let told = steps(found)
         #expect(told.map(\.title) == ["Every bot is paused", "Sales is paused by itself too"])
         #expect(told.map(\.command) == ["hermes -p default resume", "hermes -p sales resume"])
-        #expect(told[0].detail.contains("Routines and the task board"))
+        #expect(told[0].detail.contains("Routines and the task board (Kanban)"))
         #expect(told[1].detail.hasSuffix("It lifts the pause on every bot too."))
     }
 
@@ -75,10 +80,29 @@ import Testing
 
         let stuck = try health(bot("default", "stuck", fix: "hermes -p default gateway restart"))
         #expect(stuck.running == "Not answering")
-        #expect(steps(stuck)[0].detail.contains("check again in a minute"))
+        #expect(steps(stuck)[0].detail == "Hermes took too long to answer for this bot. It may be busy, so check again in a minute. If it stays like this, restarting Hermes may help, though it can interrupt a bot that's working. To restart it, open Terminal on your Mac and run this.")
+        #expect(!steps(stuck)[0].detail.contains("asks"))
         let unserved = try health([bot("default"), bot("sales", "unserved", fix: "hermes gateway list")].joined(separator: ","))
         #expect(unserved.running == "Running")
         #expect(steps(unserved)[0].title == "Hermes isn't answering for Sales")
+    }
+
+    @Test func withNoCommandThatWouldHelpNoneIsPromised() throws {
+        let off = steps(try health(bot("default", "no")), host: "server")[0]
+        #expect(off.command == nil)
+        #expect(off.detail == "Hermes is off for this bot, so chats and routines don't work. Start Hermes on your server the way it was first set up.")
+        let slow = steps(try health([bot("default", "stuck"), bot("sales")].joined(separator: ",")))[0]
+        #expect(slow.command == nil)
+        #expect(slow.detail == "Hermes took too long to answer for this bot. It may be busy, so check again in a minute.")
+    }
+
+    @Test func aCheckThatFailedSaysWhenTheLastOneWas() {
+        let time = checked.formatted(date: .omitted, time: .shortened)
+        #expect(HermesHealth.notChecked(since: nil) == "Hermes couldn't be checked just now.")
+        #expect(HermesHealth.notChecked(since: checked, now: checked) == "Hermes couldn't be checked just now. Last checked at \(time).")
+        let later = HermesHealth.notChecked(since: checked, now: checked.addingTimeInterval(86_400))
+        #expect(later.hasPrefix("Hermes couldn't be checked just now. Last checked on \(checked.formatted(.dateTime.weekday(.wide)))"))
+        #expect(later.hasSuffix(" at \(time)."))
     }
 
     @Test func aPauseOnABotThatIsntRunningDoesntPromiseChats() throws {

@@ -10491,13 +10491,14 @@ class HermesHealthTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.home = pathlib.Path(folder.name) / "hermes"
         self.asked = []
-        self.unserved = set()
+        self.unserved, self.slow = set(), set()
         self.port = self.gateway()
         front = self.serve(bridge.Handler)
         self.front = front.server_address[1]
         for patcher in (mock.patch.object(bridge, "HOME", self.home), mock.patch.object(bridge, "STATE", self.home / "app-bridge"),
                         mock.patch.object(bridge, "ACCESS", self.home / "app-bridge/access.json"),
                         mock.patch.object(bridge, "HEALTH_WAIT", 0.3), mock.patch.object(bridge, "HEALTH_DEADLINE", 0.8),
+                        mock.patch.object(bridge, "HEALTH_LIMIT", 1.5), mock.patch.object(bridge, "IS_MAC", True),
                         mock.patch.dict(bridge.health_cache, clear=True), mock.patch.dict(bridge.auth_failures, clear=True),
                         mock.patch.dict(bridge.auth_locked, clear=True),
                         # Reaching Hermes either of these ways could start a gateway or renew a token.
@@ -10519,8 +10520,8 @@ class HermesHealthTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return server
 
-    def gateway(self):
-        asked, unserved = self.asked, self.unserved
+    def gateway(self, body=b'{"status": "ok", "platform": "hermes-agent"}'):
+        asked, unserved, slow, answer = self.asked, self.unserved, self.slow, body
 
         class Hermes(bridge.BaseHTTPRequestHandler):
             def log_message(self, *_):
@@ -10528,7 +10529,9 @@ class HermesHealthTests(unittest.TestCase):
 
             def do_GET(self):
                 asked.append((self.command, self.path, self.headers.get("Authorization")))
-                body = b'{"status": "ok", "platform": "hermes-agent"}'
+                if self.path in slow:
+                    time.sleep(0.45)
+                body = b'{"error": "Unknown or unconfigured profile"}' if self.path in unserved else answer
                 self.send_response(404 if self.path in unserved else 200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -10637,19 +10640,85 @@ class HermesHealthTests(unittest.TestCase):
         self.assertEqual((bots["default"]["answers"], bots["default"]["fix"]), ("yes", None))
 
     def test_a_stuck_gateway_holds_up_neither_the_page_nor_the_other_bots(self):
-        for words in (b"", b"H"):  # says nothing at all, or a letter at a time for ever
+        # Says nothing at all, or a letter at a time for ever, when there's no time left to ask for the next bot.
+        for words, family in ((b"", "stuck"), (b"H", None)):
             self.bot("default", env=f"API_SERVER_PORT={self.silent(words)}\n")
             self.bot("sales", env=f"API_SERVER_PORT={self.port}\n", config={"gateway": {"standalone": True}})
             started = time.monotonic()
             bots = self.bots()
             self.assertLess(time.monotonic() - started, 2)
-            self.assertEqual({name: one["answers"] for name, one in bots.items()}, {"default": "stuck", "family": "stuck", "sales": "yes"}, words)
-            self.assertEqual(bots["family"]["fix"], "hermes -p default gateway restart")
+            self.assertEqual({name: one["answers"] for name, one in bots.items()}, {"default": "stuck", "family": family, "sales": "yes"}, words)
+            self.assertEqual([bots[name]["fix"] for name in ("default", "family")],
+                             ["hermes -p default gateway restart", "hermes -p default gateway restart" if family else None])
         for _ in range(40):  # nothing is left waiting on it
             if not [t for t in threading.enumerate() if t._target is bridge.listener_answers]:
                 break
             time.sleep(0.05)
         self.assertFalse([t for t in threading.enumerate() if t._target is bridge.listener_answers])
+
+    def test_one_slow_bot_neither_blames_the_others_nor_suggests_a_restart(self):
+        self.slow.add("/health")
+        bots = self.bots()
+        self.assertEqual({name: one["answers"] for name, one in bots.items()}, {"default": "stuck", "sales": "yes", "family": "yes"})
+        self.assertIsNone(bots["default"]["fix"])
+
+    def test_only_hermes_counts_as_an_answer(self):
+        # The bridge's own /health says ok too.
+        for body in (b'{"status": "ok"}', b'"ok"', b"<html>ok</html>", b'["platform"]'):
+            self.bot("default", env=f"API_SERVER_PORT={self.gateway(body)}\n")
+            self.assertEqual({(one["answers"], one["fix"]) for one in self.bots().values()}, {(None, None)}, body)
+        self.bot("default", env=f"API_SERVER_PORT={self.serve(bridge.Handler).server_address[1]}\n")
+        self.assertEqual({one["answers"] for one in self.bots().values()}, {None})
+
+    def test_the_port_comes_from_where_hermes_takes_it(self):
+        port, block = self.port, {"api_server": {"port": self.port}}
+        for config in ({"gateway": block}, {"platforms": block}, {"gateway": {"platforms": block}}, block,
+                       {"platforms": {"api_server": {"extra": {"port": port}, "port": 1}}},
+                       {"gateway": {"api_server": {"port": port}}, "platforms": {"api_server": {"port": 1}}}):
+            self.bot("default", config=config)
+            self.assertEqual(bridge.api_address("sales"), (port, "/p/sales"), config)
+            self.assertEqual({one["answers"] for one in self.bots().values()}, {"yes"}, config)
+        # With a key Hermes accepts, the port beside it wins. With one it doesn't, the settings do.
+        self.bot("default", env="API_SERVER_PORT=1234\n", config=block)
+        self.assertEqual(bridge.api_address("default")[0], 1234)
+        (self.home / ".env").write_text("API_SERVER_KEY=short\nAPI_SERVER_PORT=1234\n")
+        self.assertEqual(bridge.api_address("default")[0], port)
+        # A standalone bot's own settings are its own.
+        self.bot("sales", config={"gateway": {"standalone": True, **block}})
+        self.assertEqual(bridge.api_address("sales"), (port, ""))
+        self.bot("default", config={})
+        (self.home / "gateway.json").write_text(json.dumps({"platforms": block}))
+        self.assertEqual(bridge.api_address("default")[0], port)
+
+    def test_a_port_that_cannot_be_told_is_not_known_and_chats_still_try_the_usual_one(self):
+        self.bot("default", config={"gateway": {"api_server": {"port": "${PORT}"}}})
+        self.assertEqual(bridge.api_address("sales"), (8642, "/p/sales"))
+        self.assertEqual({(one["answers"], one["fix"]) for one in self.bots().values()}, {(None, None)})
+        (self.home / "config.yaml").write_text("gateway: [unclosed")
+        self.assertEqual(bridge.api_address("default"), (8642, ""))
+        self.assertEqual({one["answers"] for one in self.bots().values()}, {None})
+        self.assertEqual(self.asked, [])
+
+    def test_on_linux_a_command_is_given_only_where_there_is_a_service_to_start(self):
+        with socket.create_server(("127.0.0.1", 0)) as spare:
+            closed = spare.getsockname()[1]
+        self.bot("default", env=f"API_SERVER_PORT={closed}\n")
+        self.bot("sales", env=f"API_SERVER_PORT={closed}\n", config={"gateway": {"standalone": True}})
+        units = self.home / "config/systemd/user"
+        units.mkdir(parents=True)
+
+        def fixes():
+            return {name: (one["answers"], one["fix"]) for name, one in self.bots().items()}
+        with mock.patch.object(bridge, "IS_MAC", False), mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(self.home / "config")), \
+                mock.patch.object(bridge, "SYSTEMD_RUNS", self.home):
+            self.assertEqual(set(fixes().values()), {("no", None)})
+            (units / "hermes-gateway.service").touch()
+            start = ("no", "hermes -p default gateway start")
+            self.assertEqual(fixes(), {"default": start, "family": start, "sales": ("no", None)})
+            (units / "hermes-gateway-sales.service").touch()
+            self.assertEqual(fixes()["sales"], ("no", "hermes -p sales gateway start"))
+            with mock.patch.object(bridge, "SYSTEMD_RUNS", self.home / "none"):  # a container with the file left in it
+                self.assertEqual(set(fixes().values()), {("no", None)})
 
     def test_what_cannot_be_told_is_not_known(self):
         self.bot("sales", config={"gateway": {"standalone": True}})  # a gateway of its own, with no port given
@@ -10670,6 +10739,38 @@ class HermesHealthTests(unittest.TestCase):
         self.ask(fresh=False)
         self.assertEqual(len(self.asked), 6)
 
+    def test_a_look_that_never_ends_holds_up_nobody(self):
+        gate, started = threading.Event(), []
+
+        def look():
+            started.append(1)
+            gate.wait(10)
+            return {"checked": 5, "bots": [], "signIns": []}
+        bridge.health_cache.clear()
+        with mock.patch.object(bridge, "look_at_hermes", look):
+            began = time.monotonic()
+            status, seen = self.ask(key="key-sales-0123456789", fresh=False)
+            self.assertLess(time.monotonic() - began, 2.5)
+            self.assertEqual((status, seen["signIns"], [one["profile"] for one in seen["bots"]]), (200, [], ["sales"]))
+            self.assertEqual({seen["bots"][0][key] for key in ("answers", "pausedItself", "pausedWithAll")}, {None})
+            began = time.monotonic()
+            self.assertEqual(len(self.ask(fresh=False)[1]["bots"]), 3)
+            self.assertLess(time.monotonic() - began, 0.5)  # it has had its time, so the next one isn't kept waiting
+            self.assertEqual(len(started), 1)
+            gate.set()
+            for _ in range(40):
+                if "looking" not in bridge.health_cache:
+                    break
+                time.sleep(0.05)
+            self.assertEqual(self.ask(fresh=False)[1]["checked"], 5)
+
+    def test_a_look_that_fails_is_not_known_and_the_next_one_looks_again(self):
+        bridge.health_cache.clear()
+        with mock.patch.object(bridge, "look_at_hermes", side_effect=OSError("/a/path")):
+            self.assertIsNone(self.ask(fresh=False)[1]["bots"][0]["answers"])
+            self.assertNotIn("path", self.raw)
+        self.assertEqual(self.ask(fresh=False)[1]["bots"][0]["answers"], "yes")
+
     # Paused
 
     def test_each_pause_marker_is_told_apart(self):
@@ -10684,7 +10785,7 @@ class HermesHealthTests(unittest.TestCase):
                                     "sales": (True, True, "hermes -p sales resume")})
         self.assertNotIn("Acme", self.raw)
 
-    def test_a_marker_that_cannot_be_checked_is_not_known(self):
+    def test_a_marker_that_cannot_be_checked_counts_as_paused_as_it_does_for_hermes(self):
         folder = self.folder("sales")
         real = pathlib.Path.stat
 
@@ -10693,7 +10794,8 @@ class HermesHealthTests(unittest.TestCase):
                 raise PermissionError(13, "no")
             return real(path, **how)
         with mock.patch.object(pathlib.Path, "stat", stat):
-            self.assertIsNone(self.bots()["sales"]["pausedItself"])
+            self.assertEqual({name: one["pausedItself"] for name, one in self.bots().items()},
+                             {"default": False, "sales": True, "family": False})
 
     # Sign-ins
 
@@ -10709,8 +10811,85 @@ class HermesHealthTests(unittest.TestCase):
         self.assertEqual(found["OpenAI Codex"], {"provider": "OpenAI Codex", "needed": True, "ended": False, "bots": ["default", "sales"],
                                                  "command": "hermes -p default auth add openai-codex --type oauth"})
         self.assertEqual((found["Nous Portal"]["command"], found["Nous Portal"]["bots"]), ("hermes -p family portal", ["family"]))
-        self.assertEqual((found["Qwen"]["command"], found["Qwen"]["ended"], found["Qwen"]["bots"]), ("hermes -p family model", True, []))
-        self.assertEqual(len(found), 3)
+        self.assertEqual(len(found), 2)  # no bot's model is Qwen's, so nobody has to change one
+
+    def test_qwen_names_each_bot_whose_model_has_to_change(self):
+        dead = {"credential_pool": {"qwen-oauth": [{"auth_type": "oauth", "access_token": "a", "last_status": "dead"}]}}
+        self.bot("default", env=f"API_SERVER_PORT={self.port}\n", config={"model": {"provider": "nous"}}, auth=dead)
+        self.bot("sales", config={"model": {"provider": "qwen-oauth"}})
+        self.bot("family", config={"model": {"provider": "Qwen-Portal"}})
+        self.assertEqual(sorted((one["command"], one["ended"], one["bots"]) for one in self.sign_ins() if one["needed"]),
+                         [("hermes -p family model", True, ["family"]), ("hermes -p sales model", True, ["sales"])])
+
+    def test_a_bot_with_its_own_sign_ins_never_counts_the_main_bots(self):
+        row = {"auth_type": "oauth", "access_token": "old", "last_status": "dead"}
+        for provider, over in (("openai-codex", True), ("xai-oauth", True), ("nous", True), ("minimax-oauth", False)):
+            live = {"providers": {provider: {"tokens": {"access_token": "new"}}}}
+            self.bot("default", env=f"API_SERVER_PORT={self.port}\n", auth=live)
+            self.bot("sales", config={"model": {"provider": provider}}, auth={"credential_pool": {provider: [row]}})
+            found = [one["command"] for one in self.sign_ins(key="key-sales-0123456789")]
+            self.assertEqual(found, [bridge.sign_in_command(provider, "sales")] if over else [], provider)
+            # Its own later sign-in does count, and so does the main bot's for one that saved none.
+            self.bot("sales", auth={"credential_pool": {provider: [row]}, **live})
+            self.assertEqual(self.sign_ins(key="key-sales-0123456789"), [], provider)
+            self.bot("sales", auth={})
+            self.assertEqual(self.sign_ins(key="key-sales-0123456789"), [], provider)
+
+    def test_a_key_in_the_settings_means_a_sign_in_that_is_over_is_only_not_known(self):
+        dead = {"auth_type": "oauth", "access_token": "a", "last_status": "dead"}
+        for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
+            for line, needed in ((f"{name}=sk-SECRET\n", False), (f"{name}=\n", True)):
+                self.bot("sales", env=line, config={"model": {"provider": "claude"}}, auth={"credential_pool": {"anthropic": [dead]}})
+                found = self.sign_ins(key="key-sales-0123456789")
+                self.assertEqual([(one["provider"], one["needed"]) for one in found], [("Anthropic", needed)], line)
+                self.assertNotIn("SECRET", self.raw)
+        # Hermes takes no key in place of the others.
+        self.bot("sales", env="OPENAI_API_KEY=sk-SECRET\n", config={"model": {"provider": "chatgpt"}},
+                 auth={"credential_pool": {"openai-codex": [dead]}})
+        self.assertTrue(self.sign_ins(key="key-sales-0123456789")[0]["needed"])
+
+    def test_saved_sign_ins_are_read_only_from_a_plain_file_of_a_sensible_size(self):
+        folder = self.folder("sales")
+        self.bot("sales", config={"model": {"provider": "nous"}})
+        saved = folder / "auth.json"
+        os.mkfifo(self.home / "pipe")
+
+        def unknown(what):
+            started = time.monotonic()
+            self.assertEqual({(one["provider"], one["needed"]) for one in self.sign_ins()}, {("Nous Portal", False), (None, False)}, what)
+            self.assertLess(time.monotonic() - started, 1, what)
+        for target in (self.home / "pipe", "/dev/zero", self.home):
+            saved.symlink_to(target)
+            unknown(target)
+            saved.unlink()
+        dead = json.dumps({"credential_pool": {"nous": [{"auth_type": "oauth", "access_token": "a", "last_status": "dead"}]}})
+        saved.write_text(dead + " " * bridge.SIGN_INS_SIZE)
+        unknown("too big")
+        saved.unlink()
+        (self.home / "elsewhere").write_text(dead)
+        saved.symlink_to(self.home / "elsewhere")
+        self.assertTrue([one for one in self.sign_ins() if one["needed"]])
+
+    def hermes_says(self, name, *files):
+        """A table read from the source of the Hermes on this computer, without running any of it."""
+        import ast
+        source = next((path for file in files if (path := pathlib.Path.home() / ".hermes/hermes-agent" / file).exists()), None)
+        if source is None:
+            self.skipTest("Hermes isn't on this computer")
+        for line in ast.walk(ast.parse(source.read_text())):
+            targets = line.targets if isinstance(line, ast.Assign) else [line.target] if isinstance(line, ast.AnnAssign) else []
+            if any(isinstance(one, ast.Name) and one.id == name for one in targets):
+                value = line.value.args[0] if isinstance(line.value, ast.Call) else line.value
+                return ast.literal_eval(value)
+        self.fail(f"Hermes no longer has {name} in {source.name}")
+
+    def test_the_reasons_that_end_a_sign_in_are_hermes_own(self):
+        self.assertEqual(set(self.hermes_says("_TERMINAL_AUTH_REASONS", "agent/credential_pool/entries.py", "agent/credential_pool.py")),
+                         bridge.SIGN_IN_ENDED)
+
+    def test_the_other_names_for_sign_ins_are_hermes_own(self):
+        names = self.hermes_says("_PROVIDER_ALIASES", "hermes_cli/auth.py")
+        self.assertEqual({name: real for name, real in names.items() if real in bridge.SIGN_INS and name != real}, bridge.SIGN_IN_ALIASES)
 
     def test_one_that_works_or_is_only_waiting_out_a_limit_is_not_listed(self):
         live = {"auth_type": "oauth", "access_token": "a", "refresh_token": "b"}

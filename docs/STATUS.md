@@ -8,10 +8,15 @@ Last updated 2026-12-31. Update this when something is confirmed, breaks, or the
   command to run for each. It only looks. An older bridge gets "update it in Settings".
 - **Found by reading Hermes's source** (1.1.2, and its 2026.9.24 release for the pause marker, the sign-in records and the
   commands): what a pause holds, and which of Hermes's own functions change something when read.
+- **Chats find Hermes's port in `config.yaml` too** now, not only in `.env`.
 - **Tested:** bridge tests over HTTP with stand-in gateways and made-up sign-ins, for who may read it, a gateway that's off,
-  stuck or answering a letter at a time, both pause markers, what isn't known, and that no secret, email, path or error
-  comes back and no file changes. App tests for decoding, an older bridge and the words.
-- **Seen on a simulator with demo data,** at the default and largest text sizes, and in dark.
+  stuck, slow for one bot or answering a letter at a time, another program on its port, every place the port can be set, both
+  pause markers, a check that never ends, a saved sign-ins file that's a pipe or endless, what isn't known, and that no
+  secret, email, path or error comes back and no file changes but the note of when a key was last used. Two tests compare
+  our lists with the installed Hermes's source. App tests for decoding, an older bridge and the words.
+- **Seen on a simulator with demo data,** and with a stand-in bridge: Hermes not running, and the bridge going away after a
+  good check. The largest text size and dark were looked at before the commands got their Copy buttons, not since.
+- **The page has no row in Settings yet.** Only a debug build opens it, with `HERMES_SCREEN=hermes`.
 - **Not tested:** a real Hermes, a real pause or ended sign-in, the commands themselves, a bot with its own gateway for real,
   Linux, the oldest Hermes running, a real phone, and the page on a Mac or iPad.
 

@@ -8,7 +8,7 @@ struct HermesHealth: Decodable, Equatable, Sendable {
         /// "yes", "no" when Hermes isn't running for it, "stuck" when it took too long, "unserved" when Hermes runs but
         /// not for this bot. Nil, or a word this app doesn't know, isn't known.
         var answers: String?
-        /// What to run on the computer about it.
+        /// What to run on the computer about it. Nil when no one command would help.
         var fix: String?
         var pausedItself: Bool?
         var pausedWithAll: Bool?
@@ -106,11 +106,25 @@ struct HermesHealth: Decodable, Equatable, Sendable {
         return bots.contains { $0.answers == "stuck" } ? "Not answering" : "Not running"
     }
 
-    func summary(steps: Int, compatible: Bool?, at time: String) -> String {
+    func summary(steps: Int, compatible: Bool?, now: Date = .now) -> String {
+        let known = compatible != nil && !bots.isEmpty && bots.allSatisfy(\.known)
+        // A key or sign-in Hermes doesn't track isn't something wrong with the check, and `unknownSignIns` explains it.
         let found = steps == 1 ? "1 thing needs attention." : steps > 1 ? "\(steps) things need attention."
-            : compatible != nil && !bots.isEmpty && bots.allSatisfy(\.known) && signIns.allSatisfy(\.needed)
-            ? "Nothing needs attention." : "No problems found, but some of this isn't known."
-        return "\(found) Checked at \(time)."
+            : !known ? "No problems found, but some of this isn't known."
+            : signIns.allSatisfy(\.needed) ? "Nothing needs attention." : "No problems found."
+        return "\(found) Checked \(Self.when(Date(timeIntervalSince1970: checked), now: now))."
+    }
+
+    /// For when it couldn't look: that, and when it last did. What it saw then isn't shown, since it may not be so now.
+    static func notChecked(since last: Date?, now: Date = .now) -> String {
+        "Hermes couldn't be checked just now." + (last.map { " Last checked \(when($0, now: now))." } ?? "")
+    }
+
+    /// "at 9:41", with the day when it wasn't today.
+    static func when(_ date: Date, now: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        return Calendar.current.isDate(date, inSameDayAs: now) ? "at \(time)"
+            : "on \(date.formatted(.dateTime.weekday(.wide).day().month(.wide))) at \(time)"
     }
 
     /// The providers Hermes can't speak for, in one line.
@@ -136,11 +150,13 @@ struct HermesHealth: Decodable, Equatable, Sendable {
         func names(_ some: [Bot]) -> String { Self.list(some.map(name)) }
         each("no") { some, fix in
             Step(title: "\(names(some)) \(some.count == 1 ? "isn't" : "aren't") running",
-                 detail: "Hermes is off for \(some.count == 1 ? "this bot" : "these bots"), so chats and routines don't work. To start it, \(run)", command: fix)
+                 detail: "Hermes is off for \(some.count == 1 ? "this bot" : "these bots"), so chats and routines don't work. "
+                    + (fix == nil ? "Start Hermes on your \(host) the way it was first set up." : "To start it, \(run)"), command: fix)
         }
         each("stuck") { some, fix in
             Step(title: "\(names(some)) \(some.count == 1 ? "isn't" : "aren't") answering",
-                 detail: "Hermes is running but took too long to answer. It may be busy, so check again in a minute. If it stays like this, restart it, which asks first if a bot is working: \(run)",
+                 detail: "Hermes took too long to answer for \(some.count == 1 ? "this bot" : "these bots"). It may be busy, so check again in a minute."
+                    + (fix == nil ? "" : " If it stays like this, restarting Hermes may help, though it can interrupt a bot that's working. To restart it, \(run)"),
                  command: fix)
         }
         each("unserved") { some, fix in
@@ -163,13 +179,13 @@ struct HermesHealth: Decodable, Equatable, Sendable {
         }
         if bots.contains(where: { $0.pausedWithAll == true }) {
             steps.append(Step(title: "Every bot is paused",
-                              detail: "Routines and the task board aren't starting anything. Messages from other apps, such as Telegram, only get a note that Hermes is paused. \(working(bots)) To lift the pause, \(run)",
+                              detail: "Routines and the task board (Kanban) aren't starting anything. Messages from other apps, such as Telegram, mostly get a note that Hermes is paused. \(working(bots)) To lift the pause, \(run)",
                               command: "hermes -p default resume"))
         }
         for bot in bots where bot.pausedItself == true {
             let also = bot.pausedWithAll == true ? " It lifts the pause on every bot too." : ""
             steps.append(Step(title: "\(name(bot)) is paused\(bot.pausedWithAll == true ? " by itself too" : "")",
-                              detail: "Its routines aren't starting. Messages to it from other apps, such as Telegram, only get a note that it's paused. \(working([bot])) To lift the pause, \(run)\(also)",
+                              detail: "Its routines aren't starting. Messages to it from other apps, such as Telegram, mostly get a note that it's paused. \(working([bot])) To lift the pause, \(run)\(also)",
                               command: bot.resume))
         }
         return steps

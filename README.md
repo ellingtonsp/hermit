@@ -718,8 +718,8 @@ already written stays; it never switches engines on its own. Dictation is off du
 
 **Hermes** (Settings) says whether Hermes is running and works with this Hermit, and whether each bot answers or is
 paused. It names sign-ins Hermes says are over, with the command to run on the computer for each. What Hermes doesn't
-say, such as whether a provider's key still works, is shown as not known. It only looks: nothing on the page changes
-Hermes. Pull down to check again. Needs Hermit plugin 0.75.70.
+say, such as whether a provider's key still works, is shown as not known. It only looks, and changes none
+of your settings. Pull down to check again. Needs Hermit plugin 0.75.70.
 
 **Send Feedback** (Settings) sends a problem, an idea or a question to the people who make Hermit, with a
 screenshot and a reply address if you like. It goes from inside the app through Hermit's relay into a private

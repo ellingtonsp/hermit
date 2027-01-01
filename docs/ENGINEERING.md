@@ -2201,23 +2201,45 @@ leaves routine runs out on purpose.
 ## The Hermes page
 
 - `GET /hermes-health` (`look_at_hermes`) says whether each bot answers, is paused, and has a sign-in that's over. The
-  version and whether it works with Hermit come from `/status`, as on Connection. Opening it must change nothing, which
-  rules out the obvious sources (read in Hermes 1.1.2):
+  version and whether it works with Hermit come from `/status`, as on Connection. Opening it must change none of the
+  owner's settings, start nothing and renew nothing, which rules out the obvious sources (read in Hermes 1.1.2):
   - RPC `provider.auth.status` starts a watcher that renews tokens (`_ensure_monitor_started`), and the bridge's way to
     any RPC (`ensure_gateway_runtime`) can start a gateway.
   - `load_pool` repairs and saves sign-ins. `_load_auth_store`, under every reader of them including
     `expired_oauth_pools`, copies a damaged file to `auth.json.corrupt`.
-- **Answering** is `GET /health` on the bot's own path, with no key. Hermes enters that bot's settings to answer, as for
-  any request. Each port is asked once at a time, bot by bot: 3 seconds for an answer, 5 for everything, then the
-  connections are cut. One look is kept 10 seconds and shared, so many devices can't add up to many checks.
-- **Paused** is the `ESTOP` file in the bot's home, in the root, or both (`agent/estop.py`). Routines look at both. The task
-  board is run once for the whole computer, from the gateway's own home, so one bot's pause doesn't hold it on a shared gateway.
-  Messages from other apps get a note in place of an answer. Hermit's chats are internal events, which skip the check
-  (`_hm_estop_gate`), so a paused bot is never called stopped. `hermes -p <bot> resume` lifts the root's pause too.
+- Two small things do happen. `/health` makes Hermes load that bot's settings, as any request to it does, which for a bot
+  with keys in 1Password can fetch them and save Hermes's own copy. And the bridge notes when a key was last used, as for
+  any route.
+- **Answering** is `GET /health` on the bot's own path, with no key, and only `"platform": "hermes-agent"` counts, since the
+  bridge's own `/health` says ok too. Each port is asked once at a time, bot by bot: 3 seconds for an answer, 5 for
+  everything, then the connections are cut. A bot there was no time to ask is not known. A restart is suggested only when
+  no bot on that gateway answered, and never with a promise that it asks first, since Hermes's check for live work can fail.
+- **The port** is worked out in `api_port`, for chats too: `API_SERVER_PORT` beside a key Hermes accepts (16 letters or
+  more), then `config.yaml` (`gateway.api_server.port` and the other places Hermes reads), then `API_SERVER_PORT` alone, then
+  8642. When the settings can't be read, chats try 8642 and the page says not known. A port set only in the service's own
+  environment can't be seen.
+- **Time limits:** one look is kept 10 seconds and shared, so many devices can't add up to many checks. It runs in its own
+  thread and never holds `health_lock`. After 8 seconds everyone gets "not known", and until it ends no other look starts.
+  `auth.json` is opened without waiting and read only if it's a plain file under 4 MB, once links are followed.
+- **Commands:** `hermes gateway start` sets up its own launch agent on a Mac. On Linux it needs the user service
+  `hermes gateway install` makes, and in a container it prints advice and exits as if it had worked. So `gateway_starts` looks
+  for that service, and without it the page says to start Hermes the way it was first set up.
+- **Paused** is the `ESTOP` file in the bot's home, in the root, or both (`agent/estop.py`). One that can't be checked
+  counts as paused, as it does for Hermes. Routines look at both. The task board (Kanban) is run once for the whole
+  computer, from the gateway's own home, so one bot's pause doesn't hold it on a shared gateway. Messages from other
+  apps mostly get a note in place of an answer: slash commands and replies to a turn already going still work, and a
+  muted chat gets nothing. Hermit's chats are internal events, which skip the check (`_hm_estop_gate`), so a paused
+  bot is never called stopped. `hermes -p <bot> resume` lifts the root's pause too.
 - **Sign-ins** are read straight from `auth.json` by `sign_in_over`, which follows Hermes's `_oauth_expiry` and
   `_cleared_login`: every saved row is dead, or the tokens were cleared and marked `relogin_required`. Tokens are compared in
   memory and never leave it. Only Hermes's own six sign-ins are judged. A key, a custom provider, or a sign-in kept by another
-  program is not known. A provider without a name in `PROVIDER_NAMES` isn't named, since it may be called after a server.
+  program is not known. A test compares the reasons and the providers' other names with the Hermes on this computer.
+  - A bot with saved sign-ins of its own never picks up the main bot's (`owned_profile_reads_root_state`), except MiniMax's.
+    Hermes 2026.9.24 lacked that rule and would copy them over, so on it the page can ask for a sign-in a bot could do without.
+  - A bot with an Anthropic key in its settings as well is not known, since Hermes takes the key instead. Only whether the
+    name is set is looked at.
+  - Qwen no longer offers its sign-in, so the command changes the model, one for each bot whose model is Qwen's.
+- A provider without a name in `PROVIDER_NAMES` isn't named, since it may be called after a server.
 - What it can't see: a token refused moments ago, which the gateway holds only in memory, and a usage limit.
 - **Who may read it:** a device's own key sees every bot. A bot's key sees that bot, and a sign-in it shares with the main bot
   without who else shares it. A bot can trade its key for a device key, as everywhere, unless only devices' keys are accepted.

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Whether Hermes is well, and what to do on the computer when it isn't. It only looks: nothing here changes Hermes.
+/// Whether Hermes is well, and what to do on the computer when it isn't. It only looks: nothing here changes a setting.
 struct HermesHealthView: View {
     static let title = "Hermes"
     static let subtitle = "Check your bots and sign-ins"
@@ -12,6 +12,7 @@ struct HermesHealthView: View {
     @State private var reached = true
     @State private var loading = true
     @State private var note: String?
+    @State private var lastChecked: Date?
 
     private var steps: [HermesHealth.Step] {
         let problem = hermes?.compatible == false ? hermes?.problem ?? "Update Hermes on your \(Host.name)." : nil
@@ -28,8 +29,7 @@ struct HermesHealthView: View {
                 }
                 if let note { quiet(note) }
                 if let health {
-                    quiet(health.summary(steps: steps.count, compatible: hermes?.compatible,
-                                         at: Date(timeIntervalSince1970: health.checked).formatted(date: .omitted, time: .shortened)))
+                    quiet(health.summary(steps: steps.count, compatible: hermes?.compatible))
                 }
                 if !steps.isEmpty {
                     SettingsCard {
@@ -82,7 +82,7 @@ struct HermesHealthView: View {
             Text(step.title).font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
             Text(step.detail).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
             if let command = step.command {
-                Text(command).font(.system(size: scaled(14), design: .monospaced)).foregroundStyle(Theme.primary).textSelection(.enabled)
+                CommandBox(command: command).padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -100,15 +100,17 @@ struct HermesHealthView: View {
             hermes = await status?.hermes
             health = found
             health?.bots.sort { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
+            lastChecked = found.map { Date(timeIntervalSince1970: $0.checked) }
             reached = true
             note = health == nil ? HermesHealth.tooOld : nil
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
-            // What was last seen stays, with the time it was checked.
-            hermes = await status?.hermes ?? hermes
+            // What was seen before may not be so now, so only the time it was seen stays.
+            hermes = await status?.hermes
+            health = nil
             reached = !(error is URLError)
-            note = AppStore.friendly(error)
+            note = "\(HermesHealth.notChecked(since: lastChecked)) \(AppStore.friendly(error))"
         }
     }
 }
