@@ -221,6 +221,38 @@ final class PairedMacTests: XCTestCase {
         XCTAssertEqual(Set(store.bots.map(\.profile)), ["default", "family"])
     }
 
+    func testPairingMoreBotsKeepsThisDevicesKeyAndGivesTheNewOneBack() async throws {
+        let one = try await mac(keys: ["hd_one", "hd_two"], profiles: ["default", "family", "travel"])
+        let store = AppStore()
+        try await pair(store, one, device: "hd_one")
+        one.forget()
+        // Even when it can't be given back, which leaves only an unused entry in the list.
+        one.refusePath("/app/access/revoke", true)
+        try await store.pair(PairingCode(url: one.address, bots: [.init(profile: "default"), .init(profile: "travel")], token: "hd_two", device: "d2"),
+                             approvedHTTPOrigin: one.origin)
+        XCTAssertEqual(store.api(for: "default")?.key, "hd_one")
+        XCTAssertEqual(store.api(for: "travel")?.key, "hd_one")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "deviceKeyID"), "d1")
+        XCTAssertEqual(Set(store.bots.map(\.profile)), ["default", "family", "travel"])
+        try await until("The new key is given back") { one.requests.contains { $0.path == "/app/access/revoke" } }
+        let back = one.requests.filter { $0.path == "/app/access/revoke" }
+        XCTAssertEqual(back.map(\.key), ["hd_two"])
+        XCTAssertEqual(back.first.flatMap { try? JSONSerialization.jsonObject(with: $0.body) as? [String: String] }, ["id": "d2"])
+    }
+
+    func testAFreshKeyReplacesOneTheServerNoLongerTakes() async throws {
+        let one = try await mac(keys: ["hd_one", "hd_two"])
+        let store = AppStore()
+        try await pair(store, one, device: "hd_one")
+        one.drop(key: "hd_one")
+        one.forget()
+        try await store.pair(PairingCode(url: one.address, bots: [.init(profile: "default")], token: "hd_two", device: "d2"),
+                             approvedHTTPOrigin: one.origin)
+        XCTAssertEqual(store.api(for: "default")?.key, "hd_two")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "deviceKeyID"), "d2")
+        XCTAssertFalse(one.requests.contains { $0.path == "/app/access/revoke" })
+    }
+
     func testPairingTheSameServerAgainReplacesADeviceKeyItNoLongerTakes() async throws {
         let one = try await mac(keys: ["hd_one", "key-default", "key-family"])
         let store = AppStore()
@@ -483,7 +515,7 @@ final class PairedMacTests: XCTestCase {
         XCTAssertFalse(store.hasDeviceKey)
         XCTAssertEqual(store.api(for: "default")?.key, "key-default")
         XCTAssertEqual(one.requests.filter { $0.path == "/app/access/enroll" }.count, 1, "It's tried once a day")
-        XCTAssertEqual(one.requests.filter { $0.path == "/app/access/revoke" }.count, 1)
+        XCTAssertEqual(one.requests.filter { $0.path == "/app/access/revoke" }.map(\.key), ["hd_new"], "Only a device's own key can give it back")
         XCTAssertFalse(store.needsPairingAgain)
     }
 

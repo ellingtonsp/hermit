@@ -224,7 +224,7 @@ struct HermesAPI: Sendable {
     }
 
     /// Hermes answers an approval or a question someone else already answered with a 200 that says so. The bridge
-    /// makes that a refusal since 0.75.67, but an older one and Hermes's own API don't.
+    /// makes that a refusal since 0.75.68, but an older one and Hermes's own API don't.
     private static func checkTaken(_ data: Data) throws {
         if (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["status"] as? String == "already_resolved" {
             throw APIError(status: 409, message: "That was already answered.", code: APIError.alreadyAnswered)

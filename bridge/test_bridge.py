@@ -3,6 +3,7 @@ import ast
 import asyncio
 import base64
 import io
+import itertools
 import datetime
 import email.message
 import hashlib
@@ -10060,6 +10061,7 @@ class ApprovalAnswerTests(unittest.TestCase):
         for patcher in (mock.patch.object(bridge, "homes", return_value={"family": pathlib.Path("/nowhere")}),
                         mock.patch.object(bridge, "authorized", return_value=True),
                         mock.patch.object(bridge, "session_title", return_value="Bot Chat"),
+                        mock.patch.object(bridge, "safety_refusal", return_value=None),  # a device allowed the computer
                         mock.patch.object(bridge, "watcher", return_value=self.watch)):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -10139,7 +10141,10 @@ class ApprovalAnswerTests(unittest.TestCase):
             self.assertIs(watch.snapshot()["choosesJobs"], True)
 
 
-class HermesProxyTests(unittest.TestCase):
+ASKING = {"kind": "approval", "prompt_id": "p1", "execution_generation": 3, "choices": ["once", "deny", "session", "always"]}
+
+
+class HermesFront(unittest.TestCase):
     """A stand-in for Hermes's API on a real port, with the bridge's handler in front of it."""
 
     def setUp(self):
@@ -10147,6 +10152,7 @@ class HermesProxyTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = pathlib.Path(folder.name)
         seen = self.seen = []
+        kinds = self.types = []
 
         class Hermes(bridge.BaseHTTPRequestHandler):
             def log_message(self, *_):
@@ -10165,6 +10171,8 @@ class HermesProxyTests(unittest.TestCase):
                 body = b'{"ok": true}'
                 if self.path.split("?")[0].endswith("/messages"):
                     body = MESSAGES_PAGE if "broken" not in self.path else b"not json"
+                if self.path.endswith("/runs/asking"):
+                    body = json.dumps({"status": "waiting_for_approval", "pending_controls": [dict(ASKING)]}).encode()
                 self.send_response(200 if "missing" not in self.path else 404)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Cache-Control", "no-store")
@@ -10175,10 +10183,13 @@ class HermesProxyTests(unittest.TestCase):
             def do_POST(self):
                 sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 seen.append((self.command, self.path, self.headers.get("Authorization"), sent))
+                kinds.append(self.headers.get("Content-Type"))
                 self.send_response(200)
                 self.send_header("Content-Length", "2")
                 self.end_headers()
                 self.wfile.write(b"{}")
+
+            do_PATCH = do_DELETE = do_PUT = do_POST
 
         hermes = bridge.ThreadingHTTPServer(("127.0.0.1", 0), Hermes)
         front = bridge.ThreadingHTTPServer(("127.0.0.1", 0), bridge.Handler)
@@ -10209,6 +10220,8 @@ class HermesProxyTests(unittest.TestCase):
         answer = connection.getresponse()
         return answer.status, answer.read(), answer
 
+
+class HermesProxyTests(HermesFront):
     def test_a_devices_request_reaches_hermes_with_the_real_key_in_place_of_its_own(self):
         status, body, _ = self.ask("GET", "/hermes/default/v1/capabilities?x=1")
         self.assertEqual((status, body), (200, b'{"ok": true}'))
@@ -10274,6 +10287,7 @@ class HermesProxyTests(unittest.TestCase):
         self.enterContext(mock.patch.object(bridge, "DEVICES", self.root / "devices.json"))
         self.enterContext(mock.patch.dict(bridge.live, {}, clear=True))
         lost, lost_key = bridge.new_device("Lost phone")
+        bridge.allow_device_here(bridge.device_for(self.token), "computer")
         for key, push in ((lost_key, "a" * 64), (self.token, "b" * 64)):
             self.assertEqual(self.ask("POST", "/devices", key=key, body=json.dumps({"token": push}))[0], 200)
             self.assertEqual(self.ask("POST", "/live/register", key=key,
@@ -10406,6 +10420,7 @@ class HermesProxyTests(unittest.TestCase):
         listed = json.loads(self.ask("GET", "/access/devices", key=mine)[1])["devices"]
         self.assertEqual(sorted(entry["name"] for entry in listed), ["Old phone", "Phone"])
         other = next(entry["id"] for entry in listed if entry["name"] == "Phone")
+        bridge.allow_device_here(next(entry["id"] for entry in listed if entry["this"]), "computer")
         self.assertEqual(self.ask("POST", "/access/revoke", key=mine, body=json.dumps({"id": other}))[0], 200)
         self.assertEqual(self.ask("GET", "/access/devices")[0], 401)
 
@@ -10416,6 +10431,282 @@ class HermesProxyTests(unittest.TestCase):
             self.assertEqual(self.ask("GET", "/access/devices", headers={"X-Forwarded-For": "203.0.113.9"})[0], 401)
             self.assertEqual(self.ask("GET", "/access/devices", headers={"X-Forwarded-For": "203.0.113.9, 198.51.100.7"})[0], 200)
             self.assertEqual(self.ask("GET", "/access/devices")[0], 200)
+
+
+# A few of Hermes's own commands, as its registry names them: each with its other names.
+HERMES_COMMANDS = {"help": (), "usage": (), "context": ("ctx",), "version": ("v",), "title": (), "goal": (), "loop": (), "model": (),
+                   "reasoning": (), "compress": ("compact",), "queue": ("q",), "steer": ("s",), "pause": (), "approve": (), "deny": (),
+                   "approvals": (), "yolo": (), "memory": (), "skills": (), "debug": (), "autoprune": (), "curator": (),
+                   "login": (), "billing": (), "cron": (), "kanban": (), "suggestions": ("suggest",), "update": (), "plan": (),
+                   "branch": ("fork",), "save": ()}
+
+
+def hermes_registry():
+    """Stands in for hermes_cli.commands, which a test machine may not have."""
+    names = {name: main for main, others in HERMES_COMMANDS.items() for name in (main, *others)}
+    module = types.ModuleType("hermes_cli.commands")
+    plain = lambda name: name.strip().lstrip("/").lower().replace("_", "-")
+    module.resolve_command = lambda name: types.SimpleNamespace(name=names[plain(name)]) if plain(name) in names else None
+    module.retired_command = lambda name: {"reload-mcp": "reload mcp"}.get(plain(name))
+    return {"hermes_cli": types.ModuleType("hermes_cli"), "hermes_cli.commands": module}
+
+
+# Every way to give a loop a command: the interval, its flags and odd spaces can all come before it.
+LOOPED_COMMANDS = ("/loop 5m /yolo", "/loop /yolo", "/loop every 5m /yolo", "/LOOP --forever 5m /yolo", "/loop 5m --times 1 /yolo",
+                   "/loop \u2014forever 5m /yolo", "/loop 5m\u2003/yolo", "/loop \u2003 /yolo", "/loop 5m /yolo --until done",
+                   "/loop --later --forever 5m /approvals off")
+
+
+class SafetySettingsTests(HermesFront):
+    """Over HTTP, as a bot's own key, a device, and a device allowed the computer."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner_id, self.owner = bridge.new_device("Owner's phone")
+        bridge.allow_device_here(self.owner_id, "computer")
+        self.calls = calls = []
+        self.catalog = {"pairs": [["/usage", "Tokens"], ["/yolo", "Skip approvals"], ["/pause", "Pause"], ["/trip-notes", "A skill"],
+                                  ["/ship", "alias"], ["/Lunch_Order", "plugin"]],
+                        "canon": {"/usage": "/usage", "/yolo": "/yolo", "/ship": "/ship", "/lunch_order": "/Lunch_Order"},
+                        "plugin_commands": {"Lunch_Order": "plugin", "hidden-plugin": "x"},
+                        "skills": {"/trip-notes": {}, "/ship": {}, "/lunch-order": {}, "/hidden-plugin": {}}}
+
+        def call(method, **params):
+            calls.append((method, params))
+            return self.catalog if method == "commands.catalog" else {"output": "done"}
+        self.pending = {}
+        watch = types.SimpleNamespace(call=call, generation=3, pending=self.pending, snapshot=lambda: {"running": True, "pending": [dict(ASKING)]})
+        for patcher in (mock.patch.object(bridge, "watcher", return_value=watch), mock.patch.object(bridge, "session_title", return_value="Bot Chat"),
+                        mock.patch.dict(sys.modules, hermes_registry()), mock.patch.dict(os.environ), mock.patch.object(sys, "path", list(sys.path))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def post(self, path, key, **fields):
+        status, body, _ = self.ask("POST", path, key=key, body=json.dumps(fields))
+        return status, json.loads(body)
+
+    def slash(self, command, key):
+        before = len(self.calls)
+        status, reply = self.post("/controls/session", key, profile="family", session="s1", action="slash", command=command)
+        ran = [params["command"] for method, params in self.calls[before:] if method == "slash.exec"]
+        self.assertEqual(ran, [command.strip()] if status == 200 else [], command)
+        return status, reply
+
+    def test_ordinary_commands_run_for_any_key(self):
+        for command in ("/help", "/usage", "/ctx all", "/V", "/title Acme deal", "/goal Plan the trip", "/goal pause", "/loop 1h check the site",
+                        "/loop stop", "/model reset", "/reasoning high", "/compact", "/q later", "/approvals", "/approve", "/approve session",
+                        "/approve all 1,3", "/deny not today", "/memory", "/memory pending it's", "/skills diff 4", "/debug", "/debug local",
+                        "/autoprune", "/curator status", "/cron list --all", "/kanban show 4",
+                        "/kanban --help", "/kanban -h", "/loop every 5m read and/or sort --times 2", "/loop pause", "/trip-notes Lisbon", "/Trip_Notes", "/reload-mcp"):
+            for key in ("real-key", self.token, self.owner):
+                self.assertEqual(self.slash(command, key)[0], 200, command)
+
+    def test_what_loosens_a_bots_guards_takes_a_device_allowed_the_computer(self):
+        for command in ("/approvals off", "/APPROVALS   Off", "/approvals preapproved", "/yolo", "/YOLO ", "/memory approval off",
+                        "/memory  Approval  off", "/memory mode off", "/memory approve all", "/skills approval off", "/skills approve 1",
+                        "/pause off", "/pause   OFF ", "/pause resume", "/pause Stop", "/pause disengage", "/debug upload", "/debug nous upload",
+                        "/autoprune on", "/autoprune later", "/curator run", "/curator pause", "/approve always", "/approve all ALWAYS",
+                        "/approve permanently", "/approve permanent", "/approve 1 always", "/goal gate add make test", "/goal  GATE clear",
+                        "/model --runtime codex_app_server", "/model \u2014runtime auto", "/login", "/billing topup", "/usage reset", "/cron add x",
+                        "/kanban create x", "/kanban --board a create x", *LOOPED_COMMANDS, "/suggest accept 1", "/update", "/save md",
+                        # A shortcut and plugins, also where a skill has the same name, and names nobody knows.
+                        "/ship", "/Ship now", "/lunch-order", "/hidden_plugin", "/never-heard-of-it"):
+            for key in ("real-key", self.token):
+                status, reply = self.slash(command, key)
+                self.assertEqual(status, 403, command)
+                self.assertIn("own key" if key == "real-key" else "isn't allowed to use your", reply["error"]["message"])
+            self.assertEqual(self.slash(command, self.owner)[0], 200, command)
+
+    def test_pausing_takes_a_devices_own_key_and_no_more(self):
+        for command in ("/pause", "/pause back at noon", "/pause stop everything"):
+            self.assertEqual(self.slash(command, self.token)[0], 200, command)
+            self.assertEqual(self.slash(command, "real-key")[0], 403, command)
+
+    def test_a_command_that_cant_be_looked_up_is_not_run(self):
+        self.catalog = {"skills": {"/trip-notes": {}}, "plugin_discovery_error": "broken"}
+        self.assertEqual(self.slash("/trip-notes", self.token)[0], 403)
+        self.catalog = None
+        self.assertEqual(self.slash("/trip-notes", self.token)[0], 403)
+        with mock.patch.dict(sys.modules, {"hermes_cli.commands": None}):
+            self.assertEqual(self.slash("/usage", self.token)[0], 403)
+            self.assertEqual(self.slash("/usage", self.owner)[0], 200)
+
+    def test_the_list_says_which_commands_this_device_cant_run(self):
+        def listed(key):
+            return {c["name"]: c for c in self.post("/controls/session", key, profile="family", session="s1", action="commands")[1]["commands"]}
+        mine = listed(self.token)
+        self.assertEqual({name for name, c in mine.items() if c.get("allowed") is False}, {"/yolo", "/ship", "/Lunch_Order"})
+        self.assertIn("allowed to use your", mine["/yolo"]["description"])
+        self.assertEqual(mine["/usage"], {"name": "/usage", "description": "Tokens"})
+        self.assertIs(listed("real-key")["/pause"]["allowed"], False)
+        self.assertFalse([c for c in listed(self.owner).values() if "allowed" in c])
+
+    def test_always_allow_takes_a_device_allowed_the_computer(self):
+        def answer(key, choice, **more):
+            return self.post("/controls/respond", key, profile="family", session="s1", kind="approval", prompt="p1", generation=3, choice=choice, **more)
+        for key in ("real-key", self.token):
+            for choice in ("once", "session", "deny"):
+                self.assertEqual(answer(key, choice)[0], 200)
+            for choice in ("always", " Always", "forever", None, ["always"]):
+                status, reply = answer(key, choice)
+                self.assertEqual(status, 403)
+            self.assertIn("Always Allow", reply["error"]["message"])
+        self.assertEqual(answer(self.owner, "always")[0], 200)
+        self.assertEqual([params["choice"] for _, params in self.calls], ["once", "session", "deny"] * 2 + ["always"])
+
+    def test_always_allow_is_offered_only_where_it_can_be_given(self):
+        for path in ("/controls?profile=family&session=s1", "/hermes/default/v1/runs/asking"):
+            for key, offered in (("real-key", False), (self.token, False), (self.owner, True)):
+                view = json.loads(self.ask("GET", path, key=key)[1])
+                prompt = (view.get("pending") or view.get("pending_controls"))[0]
+                self.assertEqual(prompt["choices"], ["once", "deny", "session"] + ["always"] * offered)
+                self.assertEqual(prompt["prompt_id"], "p1")
+
+    def test_a_runs_approval_is_checked_on_its_way_to_hermes(self):
+        path = "/hermes/family/v1/runs/r1/approval"
+        for key in ("real-key", self.token):
+            self.assertEqual(self.post(path, key, request_id="p1", choice="once", include=[1])[0], 200)
+            self.assertEqual(json.loads(self.seen[-1][3]), {"request_id": "p1", "choice": "once", "include": [1]})
+            count = len(self.seen)
+            self.assertEqual(self.post(path, key, request_id="p1", choice="always")[0], 403)
+            self.assertEqual(self.post("/hermes/family/v1/runs/r1/%61pprova%6C", key, request_id="p1", choice="always")[0], 403)
+            for body in (b"", b"[]", b"not json"):
+                self.assertEqual(self.ask("POST", path, key=key, body=body)[0], 400)
+            self.assertEqual(len(self.seen), count, "Hermes should have heard none of these")
+        self.assertEqual(self.post(path, self.owner, request_id="p1", choice="always")[0], 200)
+
+    def test_hermes_is_sent_the_answer_that_was_checked(self):
+        # In UTF-7 the second name also reads "choice", so a body passed on as it came would mean "always" to Hermes.
+        self.ask("POST", "/hermes/default/v1/runs/r1/approval", body=b'{"choice": "once", "cho+AGk-ce": "always"}',
+                 headers={"Content-Type": "application/json; charset=utf-7"})
+        sent = self.seen[-1][3]
+        self.assertEqual(json.loads(sent)["choice"], "once")
+        self.assertEqual(self.types[-1], "application/json")
+
+    def test_only_what_the_app_uses_is_passed_on(self):
+        for method, path in (("POST", "/api/sessions"), ("PATCH", "/api/sessions/s1"), ("POST", "/v1/runs"), ("POST", "/v1/runs/r1/stop"),
+                             ("POST", "/v1/runs/r1/clarify"), ("POST", "/api/jobs"), ("PATCH", "/api/jobs/j1"), ("DELETE", "/api/jobs/j1"),
+                             ("POST", "/api/jobs/j1/pause"), ("POST", "/api/jobs/j1/resume"), ("POST", "/api/jobs/j1/run"),
+                             ("GET", "/v1/skills"), ("GET", "/v1/toolsets"), ("GET", "/api/jobs"), ("GET", "/api/model/options"),
+                             ("GET", "/api/sessions?title=Bot%20Chat&include_hidden=1&limit=200"), ("GET", "/api/sessions/bot:a%20b")):
+            status, _, _ = self.ask(method, "/hermes/family" + path, body=b"{}" if method != "GET" else None)
+            self.assertEqual((status, self.seen[-1][:2]), (200, (method, "/p/family" + path)))
+        count = len(self.seen)
+        for method, path in (("DELETE", "/api/sessions/s1"), ("POST", "/api/sessions/s1/model"), ("DELETE", "/v1/responses/x"), ("PUT", "/api/jobs/j1"),
+                             ("POST", "/v1/room-members/invitations"), ("POST", "/api/platforms/x/events"), ("POST", "/v1/chat/completions"),
+                             ("GET", "/p/family/api/sessions"), ("POST", "/p/family/v1/runs"), ("GET", "/%70/family/v1/skills"),
+                             ("DELETE", "/api/jobs/../sessions/s1"), ("DELETE", "/api/jobs/%2e%2e/sessions/s1"), ("DELETE", "/api/jobs/..%2Fsessions%2Fs1"),
+                             ("DELETE", "//api/jobs/j1"), ("POST", "/api/jobs/")):
+            # Nobody is passed these, allowed the computer or not.
+            self.assertEqual(self.ask(method, "/hermes/default" + path, key=self.owner, body=b"{}" if method != "GET" else None)[0], 403, path)
+        self.assertEqual(len(self.seen), count)
+
+    def test_any_devices_own_key_removes_a_lost_one_and_a_bots_cant(self):
+        mine = bridge.device_for(self.token)
+        for device in (self.owner_id, mine, "nobody"):
+            status, reply = self.post("/access/revoke", "real-key", id=device)
+            self.assertEqual(status, 403)
+            self.assertIn("own key", reply["error"]["message"])
+        self.assertEqual(set(bridge.load_access()["devices"]), {mine, self.owner_id})
+        with mock.patch.object(bridge, "DEVICES", self.root / "devices.json"):
+            # The lost one may be the only one allowed the computer.
+            self.assertEqual(self.post("/access/revoke", self.token, id=self.owner_id)[0], 200)
+            self.assertEqual(self.ask("GET", "/access/devices", key=self.owner)[0], 401)
+            self.assertEqual(self.post("/access/revoke", self.token, id="nobody")[0], 404)
+            self.assertEqual(self.post("/access/revoke", self.token, id=mine)[0], 200)
+
+    def test_a_loop_with_a_command_says_why_it_was_refused(self):
+        for command in ("/loop 5m /yolo", "/loop 5m tidy /tmp"):
+            status, reply = self.slash(command, self.token)
+            self.assertEqual(status, 403)
+            self.assertIn("starting with / in a loop", reply["error"]["message"])
+
+    def test_typing_approve_never_schedules_several_jobs_unread(self):
+        self.pending["p1"] = {"kind": "approval", "prompt_id": "p1", "jobs": [{"index": 1, "name": "News"}, {"index": 2, "name": "Mail"}]}
+        for key in ("real-key", self.token, self.owner):
+            for command in ("/approve", "/APPROVE all", "/approve session", "/approve 1"):
+                status, body, _ = self.ask("POST", "/controls/session", key=key, body=json.dumps(
+                    {"profile": "family", "session": "s1", "action": "slash", "command": command}))
+                self.assertEqual((status, json.loads(body)["error"]["message"]), (409, "Open the chat to choose which jobs to schedule."))
+            self.assertEqual(self.slash("/deny", key)[0], 200)
+        self.assertFalse([params for _, params in self.calls if "approve" in params.get("command", "").lower()])
+        self.pending["p1"] = dict(ASKING)
+        self.assertEqual(self.slash("/approve", self.token)[0], 200)
+
+    def test_a_device_that_cant_lift_a_pause_is_told_who_can(self):
+        def described(key):
+            listed = self.post("/controls/session", key, profile="family", session="s1", action="commands")[1]["commands"]
+            return next(c["description"] for c in listed if c["name"] == "/pause")
+        self.assertRegex(described(self.token), r"^Pause\. Only a device allowed to use your .* can lift it\.$")
+        self.assertEqual(described(self.owner), "Pause")
+        self.assertIn("can lift it", self.slash("/pause", self.token)[1]["output"])
+        self.assertEqual(self.slash("/pause", self.owner)[1]["output"], "done")
+
+    def test_a_mini_apps_program_is_allowed_by_a_device_and_not_by_its_bot(self):
+        with mock.patch.object(bridge, "allow_server", return_value={"ok": True}) as allow:
+            path = "/bots/family/apps/meal-plan/server"
+            status, reply = self.post(path, "real-key", allow=True, mark="m")
+            self.assertEqual(status, 403)
+            self.assertIn("own key", reply["error"]["message"])
+            allow.assert_not_called()
+            self.assertEqual(self.post(path, self.token, allow=True, mark="m")[0], 200)
+            # Stopping it only takes something away.
+            self.assertEqual(self.post(path, "real-key", allow=False)[0], 200)
+
+    def test_any_device_can_refuse_the_shared_keys_and_only_an_allowed_one_lets_them_back(self):
+        self.assertEqual(self.post("/access/settings", "real-key", only=False)[0], 403)
+        self.assertEqual(self.post("/access/settings", "real-key", only=True)[0], 409)
+        self.assertEqual(self.post("/access/settings", self.token, only=True)[0], 200)
+        self.assertEqual(self.post("/access/settings", self.token, only=False)[0], 403)
+        self.assertIs(bridge.load_access()["only"], True)
+        self.assertEqual(self.post("/access/settings", self.owner, only=False)[0], 200)
+        self.assertIs(bridge.load_access()["only"], False)
+
+    def test_an_older_device_can_still_trade_its_key(self):
+        status, made = self.post("/access/enroll", "real-key", name="Old phone")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.slash("/usage", made["token"])[0], 200)
+        self.assertEqual(self.slash("/yolo", made["token"])[0], 403)
+
+
+class HermesOwnCommandsTests(unittest.TestCase):
+    """Against the Hermes installed here, when there is one: its real names, and what its own source says they do."""
+
+    def setUp(self):
+        try:
+            bridge.hermes_on_path()
+            from hermes_cli import commands
+        except Exception:
+            self.skipTest("No Hermes here")
+        self.commands = commands
+
+    def test_its_aliases_lead_to_the_same_answer(self):
+        for command in self.commands.COMMAND_REGISTRY:
+            for name in (command.name, *command.aliases, command.name.upper(), command.name.replace("-", "_")):
+                self.assertEqual(bridge.built_in_command(name), command.name)
+        self.assertIsNone(bridge.built_in_command("never-heard-of-it"))
+        for name in ("yolo", "login", "update", "restart", "tools", "mcp", "plugins"):
+            self.assertEqual(bridge.command_needs("/" + name, set), "computer", name)
+        self.assertIsNone(bridge.command_needs("/ctx", set))
+
+    def test_no_loop_hermes_would_run_as_a_command_gets_through(self):
+        from hermes_cli.loops import parse_loop_args
+        for command in LOOPED_COMMANDS:
+            self.assertEqual(bridge.command_needs(command, set), "computer", command)
+        # Ours refuses at least whatever Hermes's own reading turns into a prompt that starts with a slash.
+        bits = ("5m", "every", "--forever", "--later", "--times 2", "/yolo", "tidy", "--until /x")
+        for line in itertools.product(bits, repeat=4):
+            text = " ".join(line)
+            if (parse_loop_args(text).get("prompt") or "").startswith("/"):
+                self.assertEqual(bridge.command_needs("/loop " + text, set), "computer", text)
+
+    def test_everything_that_lifts_a_pause_or_approves_for_good_is_known(self):
+        agent = bridge.HOME / "hermes-agent"
+        lifters = re.search(r"args\.lower\(\) in \{([^}]*)\}", (agent / "agent/estop.py").read_text())
+        self.assertEqual(set(re.findall(r'"(\w+)"', lifters.group(1))), bridge.PAUSE_LIFTERS)
+        words = re.search(r"_APPROVE_CHOICE_BY_ARG = \{\*\*dict\.fromkeys\(\(([^)]*)\), \"always\"", (agent / "gateway/slash_commands.py").read_text())
+        for word in re.findall(r'"(\w+)"', words.group(1)):
+            self.assertEqual(bridge.command_needs(f"/approve {word}", set), "computer")
 
 
 class BrowserMuxTests(unittest.TestCase):

@@ -1059,6 +1059,14 @@ final class SlashCommandTests: XCTestCase {
         XCTAssertTrue(SlashCommand.matches("hello", in: known).isEmpty)
     }
 
+    func testACommandThisDeviceCantRunIsntOfferedButStillGoesToHermesForTheReason() throws {
+        let json = #"{"commands":[{"name":"/yolo","description":"Only on a device allowed to use your Mac","allowed":false},{"name":"/usage","description":"Tokens"}]}"#
+        let listed = try JSONDecoder().decode(SlashCommand.List.self, from: Data(json.utf8)).commands
+        XCTAssertEqual(SlashCommand.matches("/", in: listed).map(\.name), ["/usage"])
+        XCTAssertTrue(SlashCommand.matches("/yo", in: listed).isEmpty)
+        XCTAssertEqual(SlashCommand.command(in: "/yolo", known: listed), "/yolo")
+    }
+
     func testOnlyAKnownCommandIsRunAsOne() {
         XCTAssertEqual(SlashCommand.command(in: " /usage ", known: known), "/usage")
         XCTAssertEqual(SlashCommand.command(in: "/compress focus on billing", known: known), "/compress focus on billing")
