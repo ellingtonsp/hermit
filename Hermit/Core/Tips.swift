@@ -5,8 +5,8 @@ import SwiftUI
 /// this device's own settings, so they need no bots chosen and no model run. Each is dismissed for good, or
 /// until later, by this device.
 enum Tips {
-    enum Destination {
-        case settings, tidingsSettings, terminal
+    enum Destination: Equatable {
+        case settings(SettingsPage), tidingsSettings, terminal
     }
 
     struct Tip: Identifiable, Equatable {
@@ -44,12 +44,12 @@ enum Tips {
         if !store.hasDeviceKey, !store.isDemo {
             tips.append(Tip(id: "device.key", symbol: "key.fill", tint: .orange, title: "Give this \(Device.name) its own key",
                             text: "Then it can be shut out by itself if it's ever lost, and it can use the terminal.",
-                            button: "Open Settings", destination: .settings))
+                            button: "Open Devices", destination: .settings(.devices)))
         }
         if store.hasDeviceKey, !Integrations.isOn(Integrations.terminal, default: false) {
             tips.append(Tip(id: "terminal", symbol: "apple.terminal.fill", tint: .green, title: "A terminal in your pocket",
                             text: "Open a shell on your \(Host.name), or SSH and Mosh to your servers, and it keeps running while you're away.",
-                            button: "Turn On in Settings", destination: .settings))
+                            button: "Open Integrations", destination: .settings(.integrations)))
         }
         let pillsUsed = store.bots.contains { SessionPills.isOn($0) }
         if !pillsUsed, store.bots.contains(where: \.usesBotChat) {
@@ -60,23 +60,24 @@ enum Tips {
             tips.append(Tip(id: "inbox.summary", symbol: "text.line.first.and.arrowtriangle.forward", tint: .purple,
                             title: "Your inbox in a line",
                             text: "A short summary above the search field says what matters across your bots.",
-                            button: "Open Settings", destination: .settings))
+                            button: "Open Summaries", destination: .settings(.summaries)))
         }
         if !Integrations.isOn(Integrations.calendar) || !Integrations.isOn(Integrations.reminders) {
             tips.append(Tip(id: "calendar", symbol: "calendar.badge.plus", tint: .red, title: "Cards that add to your calendar",
                             text: "Let bots' cards add events and reminders, and check them for clashes before you say yes.",
-                            button: "Open Settings", destination: .settings))
+                            button: "Open Integrations", destination: .settings(.integrations)))
         }
-        if !Integrations.isOn(Integrations.liveActivities) {
+        // A Mac has no Live Activities, so its Settings has no switch for them.
+        if !Device.isMac, !Integrations.isOn(Integrations.liveActivities) {
             tips.append(Tip(id: "live", symbol: "iphone.badge.play", tint: .blue, title: "Watch bots work from the Lock Screen",
                             text: "Live Activities show a bot working in the Dynamic Island, so you can put the phone down.",
-                            button: "Open Settings", destination: .settings))
+                            button: "Open Settings", destination: .settings(.liveActivities)))
         }
         if Integrations.isOn(Integrations.terminal, default: false), store.hasDeviceKey,
            !defaults.bool(forKey: TerminalStore.faceIDKey) {
             tips.append(Tip(id: "terminal.faceid", symbol: "faceid", tint: .green, title: "Lock the terminal with Face ID",
                             text: "Ask for Face ID before the terminal opens, so a phone left unlocked isn't a shell.",
-                            button: "Open Settings", destination: .settings))
+                            button: "Open Integrations", destination: .settings(.integrations)))
         }
         if let tidings, tidings.on, !tidings.allowed.isEmpty, !tidings.calendar, Integrations.isOn(Integrations.calendar) {
             tips.append(Tip(id: "tidings.calendar", symbol: "calendar", tint: .yellow, title: "Let Tidings see your calendar",

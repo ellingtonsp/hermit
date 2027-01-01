@@ -22,6 +22,8 @@ enum DemoFixtures {
         let cron: String
         let prompt: String
         var paused = false
+        /// Where its results go, as Hermes names it.
+        var deliver = "bot-chat"
     }
 
     struct Past: Sendable {
@@ -206,7 +208,7 @@ enum DemoFixtures {
                      Skill(name: "incident-notes", about: "Write up an incident as a short timeline",
                            steps: "Times in Pacific. What we saw, what we did, what fixed it. End with one change that would have caught it sooner.", uses: 4)],
             routines: [Routine(name: "Deploy health check", cron: "0 */2 * * *", prompt: "Check the last deploy's error rate and response time. Tell me only if something looks wrong."),
-                       Routine(name: "Cost report", cron: "0 8 1 * *", prompt: "Explain last month's cloud bill and what changed from the month before.")],
+                       Routine(name: "Cost report", cron: "0 8 1 * *", prompt: "Explain last month's cloud bill and what changed from the month before.", deliver: "telegram")],
             past: [Past(title: "Checkout latency", source: "slack", daysAgo: 2,
                         turns: ["Checkout felt slow this morning. Anything in the numbers?",
                                 "Yes. Response time rose from 180 ms to 420 ms between 9:10 and 9:35 AM. It lines up with the 9:08 deploy, which added a second call to the pricing service.",

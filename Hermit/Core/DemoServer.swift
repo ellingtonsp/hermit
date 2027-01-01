@@ -81,6 +81,7 @@ enum DemoServer {
         var prompt: String
         var paused: Bool
         var lastRun: Date
+        var deliver = "bot-chat"
     }
 
     private struct File {
@@ -124,7 +125,7 @@ enum DemoServer {
             if let known = routines[profile] { return known }
             let made = DemoFixtures.profile(profile).routines.enumerated().map { index, routine in
                 Routine(id: "demo-\(profile)-routine-\(index + 1)", name: routine.name, cron: routine.cron, prompt: routine.prompt,
-                        paused: routine.paused, lastRun: Date().addingTimeInterval(-86_400))
+                        paused: routine.paused, lastRun: Date().addingTimeInterval(-86_400), deliver: routine.deliver)
             }
             routines[profile] = made
             return made
@@ -219,6 +220,7 @@ enum DemoServer {
                 list[index].name = call.text("name") ?? list[index].name
                 list[index].cron = call.text("schedule") ?? list[index].cron
                 list[index].prompt = call.text("prompt") ?? list[index].prompt
+                list[index].deliver = call.text("deliver") ?? list[index].deliver
             case ("POST", "pause"): list[index].paused = true
             case ("POST", "resume"): list[index].paused = false
             case ("POST", "run"): list[index].lastRun = Date()
@@ -489,7 +491,7 @@ enum DemoServer {
 
     private static func job(_ routine: Routine) -> [String: Any] {
         let stamp = ISO8601DateFormatter()
-        var row: [String: Any] = ["id": routine.id, "name": routine.name, "prompt": routine.prompt, "schedule_display": routine.cron,
+        var row: [String: Any] = ["id": routine.id, "name": routine.name, "prompt": routine.prompt, "deliver": routine.deliver, "schedule_display": routine.cron,
                                   "schedule": ["kind": "cron", "expr": routine.cron, "display": routine.cron],
                                   "enabled": !routine.paused, "state": routine.paused ? "paused" : "scheduled", "last_status": "ok",
                                   "last_run_at": stamp.string(from: routine.lastRun)]

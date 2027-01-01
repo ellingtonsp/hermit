@@ -1259,6 +1259,19 @@ final class AppStore {
         return (defaults.stringArray(forKey: "ringingRoutines") ?? []).contains("\(profile)/\(routine)")
     }
 
+    /// Notifications were turned off for this routine by hand. It doesn't ring either, whatever its call switch says.
+    func isRoutineMuted(_ profile: String, _ routine: String) -> Bool {
+        (defaults.stringArray(forKey: "mutedRoutines") ?? []).contains("\(profile)/\(routine)")
+    }
+
+    /// How many of these routines still ring this device when they finish. "Bots can call you" doesn't stop them.
+    func routinesThatRing(_ jobs: [String: [Job]]) -> Int {
+        jobs.reduce(0) { count, entry in
+            guard !isMuted(entry.key) else { return count }
+            return count + Set(entry.value.compactMap(\.name)).filter { isRoutineRinging(entry.key, $0) && !isRoutineMuted(entry.key, $0) }.count
+        }
+    }
+
     func setRoutineRinging(_ rings: Bool, profile: String, routine: String) {
         var list = Set(defaults.stringArray(forKey: "ringingRoutines") ?? [])
         if rings { list.insert("\(profile)/\(routine)") } else { list.remove("\(profile)/\(routine)") }

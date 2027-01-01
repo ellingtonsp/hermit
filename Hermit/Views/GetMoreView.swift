@@ -56,8 +56,8 @@ struct GetMoreView: View {
                             dismiss()
                         }
                         CardDivider()
-                        link("Projects", "One page for each thing you're working on, with what to do next. Turn it on in Settings, under Features.",
-                             symbol: "circle.hexagongrid.fill", status: projects ? .on : .ready) { IntegrationsView() }
+                        link("Projects", "One page for each thing you're working on, with what to do next.",
+                             symbol: "circle.hexagongrid.fill", status: projects ? .on : .ready) { ProjectsSettingsView() }
                     }
                     section(.actions) {
                         link("Connect your apps", "Sign in to Notion, Linear and others, so a tap finishes the job where it lives.",
@@ -68,10 +68,12 @@ struct GetMoreView: View {
                         CardDivider()
                         link("Bot browser", "Watch a bot use a website, and step in for a sign-in.",
                              symbol: "globe", status: .of(on: botBrowser, allowed: computerAllowed)) { IntegrationsView() }
-                        CardDivider()
-                        link("Your \(Host.name)'s screen", "See and use the computer Hermes runs on.",
-                             symbol: "display", status: .of(on: macScreen, allowed: computerAllowed)) { IntegrationsView() }
-                        if Host.isMac {
+                        if Integrations.offersScreen {
+                            CardDivider()
+                            link("Your \(Host.name)'s screen", "See and use the computer Hermes runs on.",
+                                 symbol: "display", status: .of(on: macScreen, allowed: computerAllowed)) { IntegrationsView() }
+                        }
+                        if Integrations.offersAndroid(hasDeviceKey: store.hasDeviceKey) {
                             CardDivider()
                             link("Android phone", "Beta. Let a bot use apps that have no good website, on a phone that runs on your \(Host.name).",
                                  symbol: "candybarphone", status: .of(on: androidPhone, allowed: computerAllowed)) { AndroidSettingsView() }

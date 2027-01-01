@@ -317,7 +317,6 @@ struct MacScreenButton: View {
 /// What the computer still has to allow before its screen shows, and when the small picture comes up.
 struct MacScreenSettingsView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @AppStorage(BrowserPiP.screenAutoKey) private var auto = true
     @State private var state: ScreenState?
     @State private var errorText: String?
@@ -326,7 +325,7 @@ struct MacScreenSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Screen permissions")
                 SettingsCard {
                     if let state, state.supported {
                         SettingsRow(title: "Screen Recording", subtitle: "Lets the \(Host.name) send pictures of its screen",

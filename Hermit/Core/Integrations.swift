@@ -67,6 +67,10 @@ enum Integrations {
     /// drafts and questions. On by default; the plugin on the Mac leaves the request out while it's off.
     static let infoCards = "integration.infoCards"
 
+    /// What only a Mac running Hermes has. Integrations and Get more both ask, so neither offers what the other can't.
+    static var offersScreen: Bool { Host.isMac }
+    static func offersAndroid(hasDeviceKey: Bool) -> Bool { Host.isMac && hasDeviceKey }
+
     static func isOn(_ key: String, default value: Bool) -> Bool {
         UserDefaults.standard.object(forKey: key) as? Bool ?? value
     }

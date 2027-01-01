@@ -15,6 +15,9 @@ struct ConnectorsView: View {
     @State private var catalog: [CatalogConnector] = []
     @State private var filter = ""
 
+    /// `bot` is whose connectors to open on. Without one it's the first paired.
+    init(bot profile: String = "") { _profile = State(initialValue: profile) }
+
     private var api: HermesAPI? { store.api(for: profile) }
     private var botName: String { store.bots.first { $0.profile == profile && $0.usesBotChat }?.name ?? Bot.displayName(for: profile) }
 

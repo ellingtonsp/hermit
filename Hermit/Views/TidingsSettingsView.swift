@@ -1,5 +1,34 @@
 import SwiftUI
 
+/// The model that writes Tidings and every summary, chosen in either's settings.
+struct TidingsModelCard: View {
+    let tidings: Tidings
+    let models: [ConfiguredModel]
+    let pick: (ConfiguredModel?) -> Void
+
+    var body: some View {
+        SettingsCard {
+            row("Same as your default", detail: tidings.defaultModel?.model, choice: nil)
+            ForEach(models, id: \.self) { model in
+                CardDivider()
+                row(model.model, detail: model.provider, choice: model)
+            }
+        }
+    }
+
+    private func row(_ name: String, detail: String?, choice: ConfiguredModel?) -> some View {
+        Button { pick(choice) } label: {
+            HStack {
+                SettingsRow(title: name, subtitle: detail, showsChevron: false)
+                if tidings.model == choice {
+                    Image(systemName: "checkmark").font(.system(size: scaled(15), weight: .semibold)).padding(.trailing, 18)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// Tidings is off until it's switched on here, and reads nothing until a bot is switched on below.
 /// The Mac holds these switches and enforces them, so every device shows the same ones.
 struct TidingsSettingsView: View {
@@ -64,12 +93,8 @@ struct TidingsSettingsView: View {
                         // A Mac whose bridge is older has none of these, so they'd be switches that do nothing.
                         if tidings.kinds != nil { more(tidings) }
                         title("Model")
-                        SettingsCard {
-                            modelRow("Same as your default", detail: tidings.defaultModel?.model, choice: nil)
-                            ForEach(models, id: \.self) { model in
-                                CardDivider()
-                                modelRow(model.model, detail: model.provider, choice: model)
-                            }
+                        TidingsModelCard(tidings: tidings, models: models) { choice in
+                            change(Tidings.modelFields(choice)) { $0.model = choice }
                         }
                     }
                 } else if errorText == nil {
@@ -318,20 +343,6 @@ struct TidingsSettingsView: View {
 
     private func note(_ text: String) -> some View {
         Text(text).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
-    }
-
-    private func modelRow(_ name: String, detail: String?, choice: ConfiguredModel?) -> some View {
-        Button {
-            change(["model": choice.map { ["model": $0.model, "provider": $0.provider] } ?? NSNull()]) { $0.model = choice }
-        } label: {
-            HStack {
-                SettingsRow(title: name, subtitle: detail, showsChevron: false)
-                if tidings?.model == choice {
-                    Image(systemName: "checkmark").font(.system(size: scaled(15), weight: .semibold)).padding(.trailing, 18)
-                }
-            }
-        }
-        .buttonStyle(.plain)
     }
 
     private func toggle(_ path: WritableKeyPath<Tidings, Bool>, _ name: String) -> Binding<Bool> {

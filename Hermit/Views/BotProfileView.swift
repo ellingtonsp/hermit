@@ -283,6 +283,11 @@ struct BotProfileView: View {
             }
             .buttonStyle(.plain)
             CardDivider()
+            NavigationLink { ConnectorsView(bot: bot.profile) } label: {
+                SettingsRow(title: "Connectors")
+            }
+            .buttonStyle(.plain)
+            CardDivider()
             Button { showRoutines = true } label: {
                 SettingsRow(title: "Routines", value: jobs.count.formatted())
             }

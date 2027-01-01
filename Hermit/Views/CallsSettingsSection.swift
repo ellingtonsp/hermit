@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// Settings → Notifications → Calls: whether bots may ring this device, which routines always do, and a test.
-/// A ringing routine has to post to its bot's chat, so turning one on moves its results there.
+/// Settings → Notifications → Calls: whether bots may ring this device, how many routines still do, and a test.
 struct CallsSettingsSection: View {
     @Environment(AppStore.self) private var store
-    /// Each paired bot's routines, as Notifications loaded them.
-    let jobs: [String: [Job]]
+    /// How many routines are set to call, which the switch here doesn't stop.
+    let ringing: Int
     @State private var testing = false
     @State private var testText: String?
     @State private var errorText: String?
@@ -16,6 +15,12 @@ struct CallsSettingsSection: View {
             ToggleRow(title: "Bots can call you",
                       subtitle: "A bot rings this \(Device.name) when it decides something needs a talk, or you ask it to. Each bot rings at most every five minutes.",
                       isOn: Binding(get: { store.botsCanCall }, set: { store.botsCanCall = $0 }))
+            if ringing > 0 {
+                CardDivider()
+                SettingsRow(title: ringing == 1 ? "1 routine calls you" : "\(ringing) routines call you",
+                            subtitle: "When it finishes, even with the switch above off. Change it under Routines, below.",
+                            showsChevron: false)
+            }
             CardDivider()
             Button {
                 Task { await test() }
@@ -35,40 +40,6 @@ struct CallsSettingsSection: View {
             Text(note).font(.system(size: scaled(13)))
                 .foregroundStyle(errorText == nil ? Theme.secondary : Theme.danger).padding(.horizontal, 4)
         }
-        let profiles = store.pairedProfiles.filter { !(jobs[$0] ?? []).isEmpty }
-        if !profiles.isEmpty {
-            Text("Routines that call you").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
-            Text("When one of these finishes, its bot rings you to talk the result through, even if bots can't otherwise call.")
-                .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
-            ForEach(profiles, id: \.self) { profile in
-                Text(store.displayName(handle: profile)).font(.system(size: scaled(13))).foregroundStyle(Theme.tertiary).padding(.horizontal, 4)
-                SettingsCard {
-                    let list = (jobs[profile] ?? []).filter { $0.name != nil }
-                    ForEach(list) { job in
-                        ToggleRow(title: job.name ?? "", subtitle: nil,
-                                  isOn: Binding(get: { store.isRoutineRinging(profile, job.name ?? "") },
-                                                set: { on in Task { await setRinging(on, job: job, profile: profile) } }))
-                        if job.id != list.last?.id { CardDivider() }
-                    }
-                }
-            }
-        }
-    }
-
-    private func setRinging(_ on: Bool, job: Job, profile: String) async {
-        guard let name = job.name else { return }
-        errorText = nil
-        // It rings once its result reaches the bot's chat. A routine kept inside Hermes never would.
-        if on, job.deliver != MorningBrief.deliver, let api = store.api(for: profile) {
-            do {
-                try await api.updateJob(job.id, name: name, schedule: job.scheduleText, prompt: job.prompt ?? "",
-                                        deliver: MorningBrief.deliver)
-            } catch {
-                errorText = AppStore.friendly(error)
-                return
-            }
-        }
-        store.setRoutineRinging(on, profile: profile, routine: name)
     }
 
     private func test() async {
@@ -83,6 +54,111 @@ struct CallsSettingsSection: View {
         } catch {
             errorText = (error as? APIError)?.status == 404
                 ? "Calls need the latest Hermit bridge on your \(Host.name)." : AppStore.friendly(error)
+        }
+    }
+}
+
+/// Settings → Notifications → Routines: each routine once, with whether it notifies and whether it calls.
+/// A call starts from the bot's chat, so a routine that posts elsewhere has to move there first, which is asked.
+struct RoutineAlertsSection: View {
+    @Environment(AppStore.self) private var store
+    @Binding var jobs: [String: [Job]]
+    /// Bumped when a notification setting changes, since those are kept in UserDefaults.
+    @Binding var refresh: Int
+    @State private var moving: Move?
+    /// What the last change did or why it didn't, under the routine it was for.
+    @State private var said: (routine: String, text: String, failed: Bool)?
+
+    /// A routine to call about whose results go somewhere else for now.
+    private struct Move {
+        let profile: String
+        let name: String
+        let place: String
+    }
+
+    var body: some View {
+        let _ = refresh
+        Text("Routines").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+        Text("Routines that keep running post to their chat quietly. Turn one on to be notified of every result. A question with choices always notifies.")
+            .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+        ForEach(store.pairedProfiles.filter { !names($0).isEmpty }, id: \.self) { profile in
+            Text(botName(profile)).font(.system(size: scaled(13))).foregroundStyle(Theme.tertiary).padding(.horizontal, 4)
+            SettingsCard {
+                let names = names(profile)
+                ForEach(names, id: \.self) { name in
+                    row(name, profile: profile)
+                    if name != names.last { CardDivider() }
+                }
+            }
+            .disabled(store.isMuted(profile))
+            .opacity(store.isMuted(profile) ? 0.5 : 1)
+        }
+    }
+
+    private func row(_ name: String, profile: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(name).font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
+            Toggle(isOn: Binding(
+                get: { store.routineNotifies(profile, name, keepsRunning: same(name, profile).contains(where: \.keepsRunning)) },
+                set: { store.setRoutineNotifies($0, profile: profile, routine: name); refresh += 1 })) { label("Notify me") }
+                .accessibilityLabel("Notify me about \(name)")
+            if IncomingCalls.isSupported {
+                Toggle(isOn: Binding(get: { store.isRoutineRinging(profile, name) },
+                                     set: { setRinging($0, name: name, profile: profile) })) { label("Call me") }
+                    .accessibilityLabel("Call me about \(name)")
+                if store.isRoutineRinging(profile, name), store.isRoutineMuted(profile, name) {
+                    note("Its notifications are off, so it won't call either.")
+                }
+            }
+            if let said, said.routine == "\(profile)/\(name)" { note(said.text, failed: said.failed) }
+        }
+        .tint(.green)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .alert("Send \u{201C}\(name)\u{201D} to \(botName(profile))'s chat?",
+               isPresented: Binding(get: { moving?.profile == profile && moving?.name == name }, set: { if !$0 { moving = nil } }),
+               presenting: moving) { move in
+            Button("Send There and Call Me") { Task { await self.move(move) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { move in
+            Text("Its results go to \(move.place) now. A call needs them in the bot's chat instead, for all your devices.")
+        }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
+    }
+
+    private func note(_ text: String, failed: Bool = false) -> some View {
+        Text(text).font(.system(size: scaled(13))).foregroundStyle(failed ? Theme.danger : Theme.tertiary)
+    }
+
+    private func botName(_ profile: String) -> String { store.bots.first { $0.profile == profile }?.name ?? store.displayName(handle: profile) }
+    /// Settings are kept by name, so two routines with one name share a row.
+    private func names(_ profile: String) -> [String] { Array(Set((jobs[profile] ?? []).compactMap(\.name))).sorted() }
+    private func same(_ name: String, _ profile: String) -> [Job] { (jobs[profile] ?? []).filter { $0.name == name } }
+
+    private func setRinging(_ on: Bool, name: String, profile: String) {
+        said = nil
+        let places = same(name, profile).compactMap { $0.resultsElsewhere(bot: profile, botName: botName) }
+        if on, let place = places.first {
+            moving = Move(profile: profile, name: name, place: place)
+            return
+        }
+        store.setRoutineRinging(on, profile: profile, routine: name)
+        if !on, places.isEmpty { said = ("\(profile)/\(name)", "It won't call. Its results still go to \(botName(profile))'s chat.", false) }
+    }
+
+    private func move(_ move: Move) async {
+        guard let api = store.api(for: move.profile) else { return }
+        do {
+            for job in same(move.name, move.profile) where job.resultsElsewhere(bot: move.profile, botName: botName) != nil {
+                try await api.sendJob(job.id, to: MorningBrief.deliver)
+                if let index = jobs[move.profile]?.firstIndex(where: { $0.id == job.id }) { jobs[move.profile]?[index].deliver = MorningBrief.deliver }
+            }
+            store.setRoutineRinging(true, profile: move.profile, routine: move.name)
+        } catch {
+            said = ("\(move.profile)/\(move.name)", AppStore.friendly(error), true)
         }
     }
 }

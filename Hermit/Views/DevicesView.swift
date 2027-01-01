@@ -50,18 +50,17 @@ struct DevicesView: View {
                                     }
                                     if keys.mailApproving != nil {
                                         allowance("Send mail and invites", device, isOn: device.mail == true,
-                                                  enabled: keys.mailApproving == true && device.computer != true && device.terminal != true) { api, on in
+                                                  enabled: keys.mailApproving == true, includedIn: device.mailIncludedIn) { api, on in
                                             try await api.allowMail(device: device.id, on)
                                         }
                                     }
                                     if keys.computerApproving != nil {
-                                        // The terminal reaches all of this anyway, so it can't be taken away alone.
                                         allowance("Computer", device, isOn: device.computer == true,
-                                                  enabled: keys.computerApproving == true && device.terminal != true) { api, on in
+                                                  enabled: keys.computerApproving == true, includedIn: device.computerIncludedIn) { api, on in
                                             try await api.allowComputer(device: device.id, on)
                                         }
                                     }
-                                    if terminalOn {
+                                    if device.showsTerminal(switchedOn: terminalOn) {
                                         allowance("Terminal", device, isOn: device.terminal == true, enabled: keys.terminalApproving == true) { api, on in
                                             try await api.allowTerminal(device: device.id, on)
                                         }
@@ -166,12 +165,17 @@ struct DevicesView: View {
         }
     }
 
-    private func allowance(_ title: String, _ device: DeviceKeys.Device, isOn: Bool, enabled: Bool,
+    private func allowance(_ title: String, _ device: DeviceKeys.Device, isOn: Bool, enabled: Bool, includedIn stronger: String? = nil,
                            save: @escaping (HermesAPI, Bool) async throws -> DeviceKeys) -> some View {
         Toggle(isOn: Binding(get: { isOn }, set: { on in allow { try await save($0, on) } })) {
-            Text(title).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
+                if let stronger {
+                    Text("Included in \(stronger)").font(.system(size: scaled(13))).foregroundStyle(Theme.tertiary)
+                }
+            }
         }
-        .disabled(!enabled)
+        .disabled(!enabled || stronger != nil)
         .accessibilityLabel("\(title) on \(device.name ?? "this device")")
     }
 

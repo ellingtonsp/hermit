@@ -77,10 +77,6 @@ struct CardsSettingsCard: View {
 
 /// What bots do for you beyond the chat.
 struct FeaturesSettingsCard: View {
-    @AppStorage(Integrations.subjects) private var projects = false
-    @AppStorage(Integrations.prepareWork) private var prepareWork = true
-    @AppStorage(Integrations.pageRefresh) private var pageRefresh = true
-    @AppStorage(Integrations.nextStep) private var nextStep = true
     @AppStorage(Integrations.nextMessage) private var nextMessage = true
     @AppStorage(Recap.afterKey) private var recapAfter = 0
     @AppStorage(MessageMedia.key) private var images = true
@@ -95,23 +91,7 @@ struct FeaturesSettingsCard: View {
                       isOn: $nextMessage, held: "nextMessage")
             if nextMessage { NextMessageModelRow() }
             CardDivider()
-            ToggleRow(title: "Projects", subtitle: "Preview: cards about the same thing, such as a trip or a deal, gather into areas and projects",
-                      isOn: $projects, held: "subjects")
-            if projects {
-                CardDivider()
-                ToggleRow(title: "Next steps", subtitle: "Each project's page suggests what to do next, even if that's to archive it. Nothing happens until you tap.",
-                          isOn: $nextStep, held: "nextStep")
-                CardDivider()
-                ToggleRow(title: "Prepared work", subtitle: "Replies, calendar time and record changes, ready to approve in your projects. Nothing is sent until you tap.",
-                          isOn: $prepareWork, held: "prepareWork")
-                CardDivider()
-                ToggleRow(title: "Refresh project pages", subtitle: "Each morning, and during the day after something new comes in. Covers projects in Focus and Active.",
-                          isOn: $pageRefresh, held: "pageRefresh")
-                CardDivider()
-                NavigationLink { FinderSettingsView() } label: {
-                    SettingsRow(title: "Find projects", subtitle: "Suggests projects from the chats you choose", value: nil)
-                }
-            }
+            ProjectsSettingsRows()
             CardDivider()
             NavigationLink { TidingsSettingsView() } label: {
                 SettingsRow(title: "Tidings", subtitle: "Suggestions drawn from the chats you allow",
@@ -135,11 +115,58 @@ struct FeaturesSettingsCard: View {
                 SettingsRow(title: "Watching", subtitle: "What Hermit may keep an eye on without being asked")
             }
         }
-        .onChange(of: projects) { store.syncIntegrations(changed: ["subjects"]) }
-        .onChange(of: prepareWork) { store.syncIntegrations(changed: ["prepareWork"]) }
-        .onChange(of: pageRefresh) { store.syncIntegrations(changed: ["pageRefresh"]) }
         .onChange(of: nextMessage) { store.syncIntegrations(changed: ["nextMessage"]) }
-        .onChange(of: nextStep) { store.syncIntegrations(changed: ["nextStep"]) }
+    }
+}
+
+/// The Projects switch and what it brings, inside a card. Each switch tells the computer itself, so these work
+/// wherever they're shown.
+struct ProjectsSettingsRows: View {
+    @AppStorage(Integrations.subjects) private var projects = false
+    @AppStorage(Integrations.prepareWork) private var prepareWork = true
+    @AppStorage(Integrations.pageRefresh) private var pageRefresh = true
+    @AppStorage(Integrations.nextStep) private var nextStep = true
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        ToggleRow(title: "Projects", subtitle: "Preview: cards about the same thing, such as a trip or a deal, gather into areas and projects",
+                  isOn: $projects, held: "subjects")
+            .onChange(of: projects) { store.syncIntegrations(changed: ["subjects"]) }
+        if projects {
+            CardDivider()
+            ToggleRow(title: "Next steps", subtitle: "Each project's page suggests what to do next, even if that's to archive it. Nothing happens until you tap.",
+                      isOn: $nextStep, held: "nextStep")
+                .onChange(of: nextStep) { store.syncIntegrations(changed: ["nextStep"]) }
+            CardDivider()
+            ToggleRow(title: "Prepared work", subtitle: "Replies, calendar time and record changes, ready to approve in your projects. Nothing is sent until you tap.",
+                      isOn: $prepareWork, held: "prepareWork")
+                .onChange(of: prepareWork) { store.syncIntegrations(changed: ["prepareWork"]) }
+            CardDivider()
+            ToggleRow(title: "Refresh project pages", subtitle: "Each morning, and during the day after something new comes in. Covers projects in Focus and Active.",
+                      isOn: $pageRefresh, held: "pageRefresh")
+                .onChange(of: pageRefresh) { store.syncIntegrations(changed: ["pageRefresh"]) }
+            CardDivider()
+            NavigationLink { FinderSettingsView() } label: {
+                SettingsRow(title: "Find projects", subtitle: "Suggests projects from the chats you choose", value: nil)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+/// The same controls on a page of their own, for a way in from somewhere other than Settings.
+struct ProjectsSettingsView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                SettingsPageTitle("Projects")
+                SettingsCard { ProjectsSettingsRows() }
+            }
+            .padding(16)
+        }
+        .foregroundStyle(Theme.primary)
+        .background(Theme.surface)
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 

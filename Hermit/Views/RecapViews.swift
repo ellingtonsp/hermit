@@ -195,6 +195,10 @@ struct RecapSettingsView: View {
     @State private var status: SpeechStatus?
     /// Whether Hermes on the Mac is signed in to ChatGPT, which is what its voice needs.
     @State private var chatGPT: Bool?
+    /// Which model writes summaries. It's kept with Tidings, and is the same one whether or not Tidings is on.
+    @State private var tidings: Tidings?
+    @State private var models: [ConfiguredModel] = []
+    @State private var modelProblem: String?
     @State private var player = RecapPlayer()
 
     private var voices: [(String, String)] {
@@ -254,6 +258,11 @@ struct RecapSettingsView: View {
                     }
                     SwitchNote(name: "recaps").padding(.horizontal, 18).padding(.bottom, 12)
                 }
+                if let tidings {
+                    title("Model")
+                    TidingsModelCard(tidings: tidings, models: models, pick: choose)
+                    if let modelProblem { Text(modelProblem).font(.system(size: scaled(13))).foregroundStyle(Theme.danger).padding(.horizontal, 4) }
+                }
                 title("Voice")
                 SettingsCard {
                     menu("Voice", subtitle: "Reads the summary when you press play", options: voices, current: voice) { voice = $0 }
@@ -280,6 +289,10 @@ struct RecapSettingsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task {
             await store.refreshOverview()
+            if let latest = try? await store.bridgeAPI?.tidings() {
+                models = (try? await store.bridgeAPI?.configuredModels()) ?? []
+                tidings = latest
+            }
             guard let profile = store.pairedProfiles.first else { return }
             status = try? await store.api(for: profile)?.speechStatus()
             chatGPT = try? await store.api(for: profile)?.voiceStatus().subscription.available
@@ -313,6 +326,20 @@ struct RecapSettingsView: View {
     private func change(_ fields: [String: any Sendable]) {
         guard let api = store.bridgeAPI, let body = try? JSONSerialization.data(withJSONObject: fields) else { return }
         Task { if let latest = try? await api.changeOverview(body) { store.take(latest) } }
+    }
+
+    private func choose(_ model: ConfiguredModel?) {
+        guard let api = store.bridgeAPI, let body = try? JSONSerialization.data(withJSONObject: Tidings.modelFields(model)) else { return }
+        Task {
+            do {
+                let latest = try await api.changeTidings(body)
+                tidings = latest
+                store.take(latest)
+                modelProblem = nil
+            } catch {
+                modelProblem = AppStore.friendly(error)
+            }
+        }
     }
 
     private func menu<Value: Hashable>(_ title: String, subtitle: String, options: [(Value, String)], current: Value,

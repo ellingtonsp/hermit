@@ -69,7 +69,6 @@ struct DictationWave: View {
 /// Which engine the Dictate button uses, and the Whisper models on this device.
 struct DictationSettingsView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @AppStorage(DictationEngine.key) private var engine = DictationEngine.apple.rawValue
     @AppStorage(Integrations.macDictation) private var macDictation = true
     @AppStorage(StretchDictation.liveKey) private var live = true
@@ -83,7 +82,7 @@ struct DictationSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Dictation")
                 SettingsCard {
                     option(.apple, note: nil)
                     CardDivider()

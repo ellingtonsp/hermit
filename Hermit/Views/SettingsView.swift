@@ -1,7 +1,17 @@
 import LocalAuthentication
 import SwiftUI
 
+/// A part of Settings that something elsewhere in the app, such as a tip, opens directly.
+enum SettingsPage: String, Identifiable {
+    case devices, integrations, summaries, projects, liveActivities
+
+    var id: String { rawValue }
+}
+
 struct SettingsView: View {
+    /// Where to start, or nil for the top. Back from there is the rest of Settings.
+    @Binding var opens: SettingsPage?
+    @State private var page: SettingsPage?
     @AppStorage(Whimsy.key) private var whimsy = true
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -21,154 +31,181 @@ struct SettingsView: View {
     @AppStorage("chatTextSize") private var textSize = 17.0
     @AppStorage(FaceFrame.key) private var faceFrame = FaceFrame.none
 
+    init(opens: Binding<SettingsPage?> = .constant(nil)) { _opens = opens }
+
     private var host: String { URL(string: store.serverURL)?.host() ?? (store.isDemo ? "Demo" : "Not connected") }
 
     var body: some View {
         @Bindable var store = store
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    GlassCircleButton(systemName: "xmark", label: "Close") { dismiss() }
-
-                    SettingsCard {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
                         HStack(spacing: 14) {
-                            InitialsBadge(name: store.userName, size: 50)
-                            TextField("Your name", text: $store.userName)
-                                .font(.system(size: scaled(19)))
+                            GlassCircleButton(systemName: "xmark", label: "Close") { dismiss() }
+                            Text("Settings").font(.system(size: scaled(19)))
                         }
-                        .padding(14)
-                        CardDivider()
-                        NavigationLink { AchievementsView() } label: {
-                            SettingsRow(title: "Achievements", subtitle: "Badges earned from how you use your bots")
-                        }
-                        CardDivider()
-                        NavigationLink { UsageView() } label: {
-                            SettingsRow(title: "Usage", value: usage)
-                        }
-                        CardDivider()
-                        NavigationLink { ConnectionView() } label: {
-                            SettingsRow(title: "Connection", subtitle: host)
-                        }
-                    }
 
-                    BridgeUpdateSection()
-
-                    sectionTitle("Bots")
-                    BotsSettingsCard(model: model, enabledTools: enabledTools,
-                                     onModel: { Task { await loadSummary() } }, onPair: { showPairing = true })
-
-                    sectionTitle("Cards")
-                    CardsSettingsCard()
-
-                    sectionTitle("Features")
-                    FeaturesSettingsCard()
-
-                    sectionTitle("Voice")
-                    VoiceSettingsCard()
-
-                    sectionTitle("Chat")
-                    SettingsCard {
-                        ToggleRow(title: "Return key sends",
-                                  subtitle: Device.isMac ? "Shift-Return starts a new line. Command-Return always sends."
-                                                         : "Otherwise it starts a new line", isOn: $returnSends)
-                        CardDivider()
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("While a bot is working").font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
-                                Text(busySendMode.detail).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                        SettingsCard {
+                            HStack(spacing: 14) {
+                                InitialsBadge(name: store.userName, size: 50)
+                                TextField("Your name", text: $store.userName)
+                                    .font(.system(size: scaled(19)))
                             }
-                            Spacer()
-                            Picker("While a bot is working", selection: $busySendMode) {
-                                ForEach(BusySend.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 11)
-                        CardDivider()
-                        ToggleRow(title: "Haptics", subtitle: nil, isOn: $haptics)
-                        if haptics {
+                            .padding(14)
                             CardDivider()
-                            ToggleRow(title: "Typing haptics", subtitle: "A faint tap as replies appear", isOn: $typingHaptics)
-                        }
-                        // Not a haptic, so it stays reachable with haptics off.
-                        CardDivider()
-                        ToggleRow(title: "Show scrolling stats", subtitle: "Late frames and open time, at the top of each chat", isOn: $scrollStats)
-                    }
-
-                    sectionTitle("Appearance")
-                    SettingsCard {
-                        SegmentRow(title: "Theme") {
-                            Picker("Theme", selection: $appearance) {
-                                ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
+                            NavigationLink { ConnectionView() } label: {
+                                SettingsRow(title: "Connection", subtitle: host)
+                            }
+                            CardDivider()
+                            NavigationLink { DevicesView() } label: {
+                                SettingsRow(title: "Devices", subtitle: "Who can send mail, use the \(Host.name) and open the terminal")
                             }
                         }
-                        CardDivider()
-                        SegmentRow(title: "Text size") {
-                            Picker("Text size", selection: $textSize) {
-                                ForEach(TextScale.choices, id: \.size) { choice in
-                                    Text(choice.name).tag(choice.size)
+
+                        BridgeUpdateSection()
+
+                        sectionTitle("Notifications and privacy").id(SettingsPage.liveActivities)
+                        SettingsCard {
+                            NavigationLink { NotificationSettingsView() } label: {
+                                SettingsRow(title: "Notifications", subtitle: "Choose which bots can alert you")
+                            }
+                            LiveActivitiesRow()
+                            CardDivider()
+                            ToggleRow(title: Self.lockTitle, subtitle: "Also hides chats in the app switcher", isOn: $appLock)
+                        }
+
+                        SettingsCard {
+                            NavigationLink { IntegrationsView() } label: {
+                                SettingsRow(title: "Integrations", subtitle: "Calendar, Reminders, Health, Files, Messages, Notes, Terminal and more")
+                            }
+                        }
+
+                        sectionTitle("Bots")
+                        BotsSettingsCard(model: model, enabledTools: enabledTools,
+                                         onModel: { Task { await loadSummary() } }, onPair: { showPairing = true })
+
+                        sectionTitle("Cards")
+                        CardsSettingsCard()
+
+                        sectionTitle("Features")
+                        FeaturesSettingsCard()
+
+                        sectionTitle("Voice")
+                        VoiceSettingsCard()
+
+                        sectionTitle("Chat")
+                        SettingsCard {
+                            ToggleRow(title: "Return key sends",
+                                      subtitle: Device.isMac ? "Shift-Return starts a new line. Command-Return always sends."
+                                                             : "Otherwise it starts a new line", isOn: $returnSends)
+                            CardDivider()
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("While a bot is working").font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
+                                    Text(busySendMode.detail).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                                }
+                                Spacer()
+                                Picker("While a bot is working", selection: $busySendMode) {
+                                    ForEach(BusySend.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.menu)
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 11)
+                            CardDivider()
+                            ToggleRow(title: "Haptics", subtitle: nil, isOn: $haptics)
+                            if haptics {
+                                CardDivider()
+                                ToggleRow(title: "Typing haptics", subtitle: "A faint tap as replies appear", isOn: $typingHaptics)
+                            }
+                            // Not a haptic, so it stays reachable with haptics off.
+                            CardDivider()
+                            ToggleRow(title: "Show scrolling stats", subtitle: "Late frames and open time, at the top of each chat", isOn: $scrollStats)
+                        }
+
+                        sectionTitle("Appearance")
+                        SettingsCard {
+                            SegmentRow(title: "Theme") {
+                                Picker("Theme", selection: $appearance) {
+                                    ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
                                 }
                             }
-                            // Everything in the app is sized from this, not only messages.
-                            .onChange(of: textSize) { TextScale.shared.refresh() }
+                            CardDivider()
+                            SegmentRow(title: "Text size") {
+                                Picker("Text size", selection: $textSize) {
+                                    ForEach(TextScale.choices, id: \.size) { choice in
+                                        Text(choice.name).tag(choice.size)
+                                    }
+                                }
+                                // Everything in the app is sized from this, not only messages.
+                                .onChange(of: textSize) { TextScale.shared.refresh() }
+                            }
+                            CardDivider()
+                            SegmentRow(title: "Bot icon border") {
+                                Picker("Bot icon border", selection: $faceFrame) {
+                                    ForEach(FaceFrame.allCases, id: \.self) { Text($0.title).tag($0) }
+                                }
+                            }
+                            CardDivider()
+                            ToggleRow(title: "Playful touches", subtitle: "Little celebrations, and a hermit when you're caught up",
+                                      isOn: $whimsy)
                         }
-                        CardDivider()
-                        SegmentRow(title: "Bot icon border") {
-                            Picker("Bot icon border", selection: $faceFrame) {
-                                ForEach(FaceFrame.allCases, id: \.self) { Text($0.title).tag($0) }
+
+                        SettingsCard {
+                            NavigationLink { UsageView() } label: {
+                                SettingsRow(title: "Usage", value: usage)
+                            }
+                            CardDivider()
+                            NavigationLink { AchievementsView() } label: {
+                                SettingsRow(title: "Achievements", subtitle: "Badges earned from how you use your bots")
                             }
                         }
-                        CardDivider()
-                        ToggleRow(title: "Playful touches", subtitle: "Little celebrations, and a hermit when you're caught up",
-                                  isOn: $whimsy)
-                    }
 
-                    sectionTitle("Notifications and privacy")
-                    SettingsCard {
-                        NavigationLink { NotificationSettingsView() } label: {
-                            SettingsRow(title: "Notifications", subtitle: "Choose which bots can alert you")
+                        sectionTitle("Help")
+                        SettingsCard {
+                            Button { showGetMore = true } label: {
+                                SettingsRow(title: "Get more from Hermit", subtitle: "What it can do for you, and what's set up")
+                            }
+                            CardDivider()
+                            NavigationLink { FeedbackView() } label: {
+                                SettingsRow(title: "Send Feedback", subtitle: "A problem, an idea or a question")
+                            }
                         }
-                        LiveActivitiesRow()
-                        CardDivider()
-                        ToggleRow(title: Self.lockTitle, subtitle: "Also hides chats in the app switcher", isOn: $appLock)
-                    }
 
-                    SettingsCard {
-                        NavigationLink { IntegrationsView() } label: {
-                            SettingsRow(title: "Integrations", subtitle: "Calendar, Reminders, Health, Files, Messages, Notes, Terminal and more")
+                        Button(store.isDemo ? "Leave Demo" : "Disconnect", role: .destructive) {
+                            if store.isDemo {
+                                store.disconnect()
+                                dismiss()
+                            } else {
+                                confirmDisconnect = true
+                            }
                         }
+                            .foregroundStyle(Theme.danger)
+                            .frame(maxWidth: .infinity)
+                        IndependentNote()
                     }
-
-                    sectionTitle("Help")
-                    SettingsCard {
-                        Button { showGetMore = true } label: {
-                            SettingsRow(title: "Get more from Hermit", subtitle: "What it can do for you, and what's set up")
-                        }
-                        CardDivider()
-                        NavigationLink { FeedbackView() } label: {
-                            SettingsRow(title: "Send Feedback", subtitle: "A problem, an idea or a question")
-                        }
-                    }
-
-                    Button(store.isDemo ? "Leave Demo" : "Disconnect", role: .destructive) {
-                        if store.isDemo {
-                            store.disconnect()
-                            dismiss()
-                        } else {
-                            confirmDisconnect = true
-                        }
-                    }
-                        .foregroundStyle(Theme.danger)
-                        .frame(maxWidth: .infinity)
-                    IndependentNote()
+                    .buttonStyle(.plain)
+                    .padding(16)
                 }
-                .buttonStyle(.plain)
-                .padding(16)
+                .task {
+                    guard opens == .liveActivities else { return }
+                    scroll.scrollTo(SettingsPage.liveActivities, anchor: .top)
+                    opens = nil
+                }
             }
             .background(Theme.surface)
             .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(item: $page) { page in
+                switch page {
+                case .devices: DevicesView()
+                case .integrations: IntegrationsView()
+                case .summaries: RecapSettingsView()
+                case .projects: ProjectsSettingsView()
+                case .liveActivities: EmptyView()
+                }
+            }
             .confirmationDialog("Remove all bots and keys from this \(Device.name)?", isPresented: $confirmDisconnect,
                                 titleVisibility: .visible) {
                 Button("Disconnect", role: .destructive) {
@@ -182,6 +219,11 @@ struct SettingsView: View {
             .sheet(isPresented: $showGetMore) { GetMoreView().environment(store) }
         }
         .presentationCornerRadius(40)
+        .onAppear {
+            guard let opens, opens != .liveActivities else { return }
+            page = opens
+            self.opens = nil
+        }
         .task { await loadSummary() }
     }
 
@@ -212,6 +254,21 @@ struct SettingsView: View {
         if let sessions = try? await api.sessions(limit: 200) {
             let cost = sessions.compactMap(\.estimatedCostUsd).reduce(0, +)
             usage = cost.formatted(.currency(code: "USD"))
+        }
+    }
+}
+
+/// The top of a page in Settings: the way back, and what the page is.
+struct SettingsPageTitle: View {
+    let title: String
+    @Environment(\.dismiss) private var dismiss
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+            Text(title).font(.system(size: scaled(19)))
         }
     }
 }
@@ -326,13 +383,12 @@ struct SettingsRow: View {
 /// Cost and token totals from each paired profile's API sessions.
 struct UsageView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var rows: [(profile: String, cost: Double, tokens: Int)] = []
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Usage")
                 SettingsCard {
                     ForEach(rows, id: \.profile) { row in
                         SettingsRow(title: store.displayName(handle: row.profile),
@@ -363,7 +419,6 @@ struct UsageView: View {
 /// Shows what's actually working, so a silent fallback can't hide.
 struct ConnectionView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var api = "Checking"
     @State private var live = "Checking"
     @State private var push = "Checking"
@@ -377,7 +432,7 @@ struct ConnectionView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Connection")
                 SettingsCard {
                     SettingsRow(title: "Server", subtitle: store.isDemo ? "Demo" : store.serverURL, showsChevron: false)
                     if URL(string: store.serverURL)?.scheme == "http" {
@@ -387,11 +442,6 @@ struct ConnectionView: View {
                             .padding(.horizontal, 16)
                             .padding(.bottom, 12)
                     }
-                    CardDivider()
-                    NavigationLink { DevicesView() } label: {
-                        SettingsRow(title: "Devices", subtitle: store.hasDeviceKey ? "This \(Device.name) has its own key" : "Keys for each device, to remove one by itself")
-                    }
-                    .buttonStyle(.plain)
                     CardDivider()
                     NavigationLink { ProxySettingsView() } label: {
                         SettingsRow(title: "Proxy Sign-In", subtitle: ProxyAuth.shared.signedInHost.map { "Signed in to \($0)" }
@@ -440,7 +490,6 @@ struct ConnectionView: View {
 }
 
 struct IntegrationsView: View {
-    @Environment(\.dismiss) private var dismiss
     @AppStorage(Integrations.calendar) private var calendar = true
     @AppStorage(Integrations.reminders) private var reminders = true
     @AppStorage(Integrations.health) private var health = false
@@ -464,7 +513,7 @@ struct IntegrationsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Integrations")
                 title("On this \(Device.name)")
                 SettingsCard { deviceRows }
                 title("On your \(Host.name)")
@@ -578,7 +627,7 @@ struct IntegrationsView: View {
             SettingsRow(title: "Remote desktop", subtitle: "Adds a computer button to the app")
         }
         .buttonStyle(.plain)
-        if Host.isMac {
+        if Integrations.offersScreen {
             CardDivider()
             ToggleRow(title: "Computer screen", subtitle: "Preview: watch and use the \(Host.name)'s own screen from here",
                       isOn: $macScreen, held: "macScreen")
@@ -590,7 +639,7 @@ struct IntegrationsView: View {
                 .buttonStyle(.plain)
             }
         }
-        if Host.isMac, store.hasDeviceKey {
+        if Integrations.offersAndroid(hasDeviceKey: store.hasDeviceKey) {
             CardDivider()
             NavigationLink { AndroidSettingsView() } label: {
                 SettingsRow(title: "Android phone", subtitle: "Beta: a phone on the \(Host.name) that your bots can use apps on",
@@ -636,19 +685,15 @@ struct IntegrationsView: View {
 
 struct NotificationSettingsView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var refresh = 0
-    @State private var routines: [String: [String]] = [:]
     @State private var jobs: [String: [Job]] = [:]
-
-    private func keepsRunning(_ profile: String, _ routine: String) -> Bool {
-        (jobs[profile] ?? []).contains { $0.name == routine && $0.keepsRunning }
-    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Notifications")
+                if IncomingCalls.isSupported { CallsSettingsSection(ringing: store.routinesThatRing(jobs)) }
+                heading("Bots")
                 SettingsCard {
                     ForEach(store.pairedProfiles, id: \.self) { profile in
                         ToggleRow(title: store.bots.first { $0.profile == profile }?.name ?? profile, subtitle: nil,
@@ -657,25 +702,7 @@ struct NotificationSettingsView: View {
                         if profile != store.pairedProfiles.last { CardDivider() }
                     }
                 }
-                if IncomingCalls.isSupported { CallsSettingsSection(jobs: jobs) }
-                Text("Routines").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
-                Text("Routines that keep running post to their chat quietly. Turn one on to be notified of every result. A question with choices always notifies.")
-                    .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
-                ForEach(store.pairedProfiles.filter { !(routines[$0] ?? []).isEmpty }, id: \.self) { profile in
-                    Text(store.bots.first { $0.profile == profile }?.name ?? profile)
-                        .font(.system(size: scaled(13))).foregroundStyle(Theme.tertiary).padding(.horizontal, 4)
-                    SettingsCard {
-                        let names = routines[profile] ?? []
-                        ForEach(names, id: \.self) { routine in
-                            ToggleRow(title: routine, subtitle: nil,
-                                      isOn: Binding(get: { _ = refresh; return store.routineNotifies(profile, routine, keepsRunning: keepsRunning(profile, routine)) },
-                                                    set: { store.setRoutineNotifies($0, profile: profile, routine: routine); refresh += 1 }))
-                            if routine != names.last { CardDivider() }
-                        }
-                    }
-                    .disabled(store.isMuted(profile))
-                    .opacity(store.isMuted(profile) ? 0.5 : 1)
-                }
+                RoutineAlertsSection(jobs: $jobs, refresh: $refresh)
                 Button(Device.isMac ? "Open System Settings" : "Open \(Device.name) Settings") {
                     // Opened directly: the app's filter for links a bot wrote lets only web, mail and phone links out.
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -690,21 +717,23 @@ struct NotificationSettingsView: View {
             for profile in store.pairedProfiles {
                 guard let found = try? await store.api(for: profile)?.jobs() else { continue }
                 jobs[profile] = found.sorted { ($0.name ?? "") < ($1.name ?? "") }
-                routines[profile] = Array(Set(found.compactMap(\.name))).sorted()
             }
         }
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
     }
 }
 
 /// Opens a VNC link in whichever viewer the person has installed.
 struct ComputerSettingsView: View {
-    @Environment(\.dismiss) private var dismiss
     @AppStorage("vncURL") private var address = ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Remote desktop")
                 SettingsCard {
                     TextField("your-mac:5900", text: $address)
                         .textInputAutocapitalization(.never)
@@ -766,7 +795,6 @@ struct ComputerMenuItem: View {
 /// Chooses what pays for voice calls. Credentials stay on the Mac.
 struct VoiceSettingsView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @AppStorage("voiceBilling") private var billing = VoiceCatalog.defaultBilling
     @AppStorage("typingSound") private var typingSound = true
     @AppStorage(MacCallModel.key) private var macModel = ""
@@ -781,7 +809,7 @@ struct VoiceSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Voice service")
                 SettingsCard {
                     option(.api, problem: status?.api.available == false ? (status?.api.reason ?? "Not set up yet") : nil)
                     if VoiceCatalog.offersSubscription(available: status?.subscription.available, selected: billing) {

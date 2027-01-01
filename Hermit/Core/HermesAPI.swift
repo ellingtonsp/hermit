@@ -1178,6 +1178,11 @@ struct HermesAPI: Sendable {
         _ = try await send(request("/api/jobs/\(id)", method: "PATCH", json: fields))
     }
 
+    /// Changes only where a routine's results go.
+    func sendJob(_ id: String, to deliver: String) async throws {
+        _ = try await send(request("/api/jobs/\(id)", method: "PATCH", json: ["deliver": deliver]))
+    }
+
     func deleteJob(_ id: String) async throws {
         _ = try await send(request("/api/jobs/\(id)", method: "DELETE"))
     }

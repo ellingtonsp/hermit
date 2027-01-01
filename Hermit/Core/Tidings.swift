@@ -201,6 +201,13 @@ struct TidingsItem: Sendable {
     let open: String
 }
 
+extension Tidings {
+    /// What to send to choose a model, or nil for Hermes's default.
+    static func modelFields(_ choice: ConfiguredModel?) -> [String: Any] {
+        ["model": choice.map { ["model": $0.model, "provider": $0.provider] } ?? NSNull()]
+    }
+}
+
 extension HermesAPI {
     func tidings() async throws -> Tidings {
         try JSONDecoder().decode(Tidings.self, from: await send(bridgeRequest("/tidings")))

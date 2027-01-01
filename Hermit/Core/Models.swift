@@ -993,6 +993,25 @@ struct Job: Decodable, Identifiable, Sendable {
     }
 
     var isPaused: Bool { state == "paused" || enabled == false }
+
+    /// Where its results go instead of its own bot's chat, for a sentence such as "Its results go to Telegram."
+    /// Nil when they already reach that chat. Hermes takes several places, with commas between them.
+    func resultsElsewhere(bot profile: String, botName: (String) -> String) -> String? {
+        let places = (deliver ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let named = (places.isEmpty ? ["local"] : places).map { place -> String? in
+            let parts = place.split(separator: ":", maxSplits: 1).map(String.init)
+            let detail = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+            switch parts[0].lowercased() {
+            case "bot-chat": return detail.isEmpty || detail.lowercased() == profile.lowercased() ? nil : "\(botName(detail))'s chat"
+            case "local": return "Hermes's own records, not a chat"
+            case "origin": return "the chat it was set up in"
+            case "room": return "a group chat"
+            case "all": return "every app Hermes is connected to"
+            case let app: return app.capitalized
+            }
+        }
+        return named.contains(nil) ? nil : ListFormatter.localizedString(byJoining: named.compactMap { $0 })
+    }
 }
 
 struct JobList: Decodable, Sendable { let jobs: [Job] }
@@ -1086,6 +1105,13 @@ struct DeviceKeys: Decodable, Equatable, Sendable {
         var computer: Bool?
         /// Allowed to send mail and invites as the owner. The terminal and the computer bring it.
         var mail: Bool?
+
+        /// The stronger permission that brings this one, which then can't be taken away by itself.
+        var mailIncludedIn: String? { terminal == true ? "Terminal" : computer == true ? "Computer" : nil }
+        var computerIncludedIn: String? { terminal == true ? "Terminal" : nil }
+
+        /// A device keeps the terminal, and all it brings, while Terminal is switched off. So it still shows, to take away.
+        func showsTerminal(switchedOn: Bool) -> Bool { switchedOn || terminal == true }
     }
     /// True when the Mac refuses the profile keys, so only these devices get in.
     let only: Bool
