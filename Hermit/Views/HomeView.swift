@@ -1562,11 +1562,11 @@ struct InitialsBadge: View {
 private struct PluginUpdateBanner: View {
     @Environment(AppStore.self) private var store
     @State private var confirming = false
-    @State private var errorText: String?
+
+    private var waiting: Bool { store.pluginUpdate?.request?.waiting == true }
 
     private var detail: String {
-        if let errorText { return errorText }
-        if store.pluginUpdating { return "Updating. Bots will be back in about a minute." }
+        if let said = store.pluginProblem ?? store.pluginProgress { return said }
         if store.pluginUpdate?.failed == true { return "It didn't install by itself on your \(Host.name)." }
         if HomeNotices.needsPluginUpdate(store.pluginUpdate) { return "This version of Hermit needs it on your \(Host.name)." }
         if store.pluginUpdate?.canUpdate == true { return "New features and fixes for your \(Host.name)." }
@@ -1580,10 +1580,15 @@ private struct PluginUpdateBanner: View {
                 Text("Plugin update \(store.pluginUpdate?.latest ?? "")")
                     .font(.system(size: scaled(15), weight: .semibold)).lineLimit(1)
                 Text(detail).font(.system(size: scaled(12)))
-                    .foregroundStyle(errorText == nil ? Theme.secondary : Theme.danger)
+                    .foregroundStyle(store.pluginProblem == nil ? Theme.secondary : Theme.danger)
             }
             Spacer(minLength: 4)
-            if store.pluginUpdating {
+            if waiting {
+                Button("Cancel") { send(cancel: true) }
+                    .font(.system(size: scaled(15), weight: .semibold))
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Cancel the update")
+            } else if store.pluginUpdating || store.pluginUpdate?.request?.going == true {
                 ProgressView()
             } else {
                 if store.pluginUpdate?.canUpdate == true {
@@ -1597,23 +1602,15 @@ private struct PluginUpdateBanner: View {
                 .accessibilityLabel("Close")
             }
         }
+        .disabled(store.pluginSending)
         .padding(14)
         .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .padding(.horizontal, 14)
-        .confirmationDialog("Update and restart?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Update and Restart") {
-                Task {
-                    do {
-                        try await store.installPluginUpdate()
-                        errorText = nil
-                    } catch {
-                        errorText = AppStore.friendly(error)
-                    }
-                }
-            }
-        } message: {
-            Text("Every gateway and dashboard on your \(Host.name) will restart. Any reply in progress will stop.")
-        }
+        .pluginUpdateConfirmation(store.pluginUpdate, isPresented: $confirming) { send(cancel: false) }
+    }
+
+    private func send(cancel: Bool) {
+        Task { await store.installPluginUpdate(cancel: cancel) }
     }
 }
 

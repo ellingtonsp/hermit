@@ -790,11 +790,15 @@ send the crash report. Nothing leaves the device until someone taps Send.
   subscription, OpenAI API key, Hermes on your Mac with its model, or Apple on the device), default model, and a Connection screen showing Hermes, the Hermit plugin and
   whether this device allows notifications.
 - **Plugin updates:** Settings shows the Hermit plugin's version and offers **Update** when a newer one is
-  published. It updates the plugin and bridge on the Mac and restarts every gateway, so a reply in progress
-  stops. The inbox says so too: a notice above the search field offers the same **Update**, asks before restarting anything, and can be closed until the app next starts.
+  published, from a device with Computer on. It waits until no bot, routine or helper is running and no call, terminal or
+  live view is in use, then updates the plugin and bridge and restarts every gateway, so the bots are away for about a minute.
+  While it waits it says what for, and you can cancel. It gives up after an hour. The inbox has the same **Update** in a
+  notice above the search field, which can be closed until the app next starts. With a plugin older than 0.75.73 it
+  restarts at once and a reply in progress stops, and Hermit says so first.
   **Update automatically**, off until you turn it on, has the computer install new versions by itself. It waits until no
   bot, routine or helper is running and no chat, call, terminal or live view is in use, then the bots are away for about a
-  minute. A version that doesn't install is left for six hours, and Hermit offers **Update** again.
+  minute. A version that doesn't install is left for six hours, and Hermit offers **Update** again. Turning it on takes a
+  device with Computer on.
 - **Demo:** **Try a Demo** on the pairing screen opens the app with six made-up bots and no server. Every
   screen has content: chats with cards, Tidings, Waiting on You, both summaries, profiles, routines, usage
   and connectors. A made-up bot answers with a streamed reply that says it's a demo, and nothing is sent
@@ -1346,7 +1350,8 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /access/revoke` | Any device's own key | Take a device's key away |
 | `POST /access/settings` | A device key. To accept profile keys again, one with Computer on | Stop accepting profile keys, or accept them again |
 | `POST /access/terminal`, `/access/computer`, `/access/mail` | A device key already allowed it | Allow another device the terminal, or the screen, bot browser, saved logins and Watching, or sending mail and invites |
-| `GET /updates/bridge`, `POST /updates/bridge` | Any key | The installed and published plugin versions, and start an update |
+| `GET /updates/bridge` | Any key | The installed and published plugin versions, and how an update that was asked for is going. What it's waiting for only goes to a device with Computer on |
+| `POST /updates/bridge`, `/updates/bridge/cancel` | A device with Computer on | Update the plugin once nothing is running, or cancel while it waits |
 | `GET /updates/mac`, `/updates/mac/download` | Any key | A Mac build hosted on this Mac, from an older setup. The app reads `mac.json` on `hermit-bridge` first |
 | `GET /bots/<profile>/files`, `GET` and `POST /bots/<profile>/file` | That profile's key | A bot's soul, memory and skills: the list, one file, and saving one |
 | `GET /files?profile=&path=` | That profile's key | A document or image a bot named, from its folder |
@@ -1673,6 +1678,7 @@ types. Inside one, they inherit its isolation and crash at runtime. `VoiceSessio
 | Linux: setup says systemd is MISSING | Your user has no systemd session. Log in over SSH, or turn on lingering, then run setup again |
 | Linux: the bridge stops when you log out | Lingering is off. An administrator runs `loginctl enable-linger <you>` |
 | A bridge change isn't live | launchd runs the installed plugin's copy. Publish, then update from Settings in Hermit |
+| An update keeps waiting | Settings says what for. An open terminal or live view holds it, as does a bot at work. A Hermes that can't say what's running ends the wait after a minute, with the command to run instead |
 | Settings offers no plugin update | The Mac compares its `plugin.yaml` with the published one. A plugin copied in by hand has to be updated on the Mac |
 | Tidings shows nothing new | Check its switch, its sources and run times in Settings → Tidings, then `tidings-evals.jsonl` for the run's `problem` |
 | Tidings settings show only switches | The Mac's bridge is older than the app. Update the plugin |

@@ -864,14 +864,21 @@ struct HermesAPI: Sendable {
         var auto: Bool?
         /// The computer tried this version by itself and it isn't running.
         var failed: Bool?
+        /// Whether an update asked for here waits until nothing is running. Nil from a bridge that restarts at once.
+        var waits: Bool?
+        var request: PluginUpdateRequest?
     }
 
     func bridgeUpdate() async throws -> BridgeUpdate {
         try JSONDecoder().decode(BridgeUpdate.self, from: await send(bridgeRequest("/updates/bridge")))
     }
 
-    func installBridgeUpdate() async throws {
-        try await bridgePost("/updates/bridge", body: Data("{}".utf8))
+    /// Asks for an update, or takes that back while it waits. Answers with how it stands, or nil from a bridge that has just
+    /// started updating without waiting.
+    func installBridgeUpdate(cancel: Bool = false) async throws -> PluginUpdateRequest? {
+        struct Reply: Decodable { let request: PluginUpdateRequest? }
+        let data = try await bridgePost(cancel ? "/updates/bridge/cancel" : "/updates/bridge", body: Data("{}".utf8))
+        return try JSONDecoder().decode(Reply.self, from: data).request
     }
 
     func stopTurn(session: String) async throws {

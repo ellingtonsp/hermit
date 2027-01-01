@@ -1140,17 +1140,17 @@ struct VoicePickerView: View {
 private struct BridgeUpdateSection: View {
     @Environment(AppStore.self) private var store
     @AppStorage(Integrations.autoUpdate) private var auto = false
-    @State private var status: HermesAPI.BridgeUpdate?
+    /// The demo's own answer, which the store doesn't keep.
+    @State private var demo: HermesAPI.BridgeUpdate?
     @State private var confirming = false
-    @State private var started = false
-    @State private var errorText: String?
 
-    private var api: HermesAPI? { store.pairedProfiles.first.flatMap { store.api(for: $0) } }
+    private var status: HermesAPI.BridgeUpdate? { store.pluginUpdate ?? demo }
+    private var going: Bool { store.pluginUpdating || status?.request?.going == true }
 
     private var detail: String {
-        if let errorText { return errorText }
-        if started { return "Updating. Bots will be back in about a minute." }
+        if let problem = store.pluginProblem { return problem }
         guard let status else { return "" }
+        if going || (status.available && status.request?.stage != "done"), let progress = store.pluginProgress { return progress }
         let latest = status.latest ?? ""
         if status.available, status.canUpdate {
             if auto, status.failed == true { return "Version \(latest) didn't install by itself. Tap Update to try again." }
@@ -1158,55 +1158,61 @@ private struct BridgeUpdateSection: View {
             return HomeNotices.needsPluginUpdate(status) ? "This version of Hermit needs \(latest)" : "Version \(latest) is available"
         }
         if status.available { return "Version \(status.latest ?? "") is available. Update it on the \(Host.name)." }
-        return "Up to date"
+        return status.request?.stage == "done" ? store.pluginProgress ?? "Up to date" : "Up to date"
     }
 
     var body: some View {
-        if let status {
-            SettingsCard {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Hermit plugin \(status.installed ?? "")").font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
-                        Text(detail).font(.system(size: scaled(14))).foregroundStyle(errorText == nil ? Theme.secondary : Theme.danger)
+        // A stack even with nothing in it, so there's something to look from each time the page opens.
+        VStack(spacing: 0) {
+            if let status {
+                SettingsCard {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Hermit plugin \(status.installed ?? "")").font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
+                            Text(detail).font(.system(size: scaled(14))).foregroundStyle(store.pluginProblem == nil ? Theme.secondary : Theme.danger)
+                        }
+                        Spacer()
+                        if status.request?.waiting == true {
+                            Button("Cancel") { send(cancel: true) }.font(.system(size: scaled(16), weight: .semibold))
+                                .accessibilityLabel("Cancel the update")
+                        } else if status.available, status.canUpdate, !going {
+                            Button("Update") { confirming = true }.font(.system(size: scaled(16), weight: .semibold))
+                        }
                     }
-                    Spacer()
-                    if status.available, status.canUpdate, !started {
-                        Button("Update") { confirming = true }.font(.system(size: scaled(16), weight: .semibold))
+                    .disabled(store.pluginSending)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 11)
+                    if status.canUpdate, status.auto != nil {
+                        CardDivider()
+                        ToggleRow(title: "Update automatically",
+                                  subtitle: "When no bot is working and you aren't using Hermit. Bots are away for about a minute.",
+                                  isOn: $auto, held: "autoUpdate")
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 11)
-                if status.canUpdate, status.auto != nil {
-                    CardDivider()
-                    ToggleRow(title: "Update automatically",
-                              subtitle: "When no bot is working and you aren't using Hermit. Bots are away for about a minute.",
-                              isOn: $auto, held: "autoUpdate")
-                }
+                .onChange(of: auto) { store.syncIntegrations(changed: ["autoUpdate"]) }
+                .pluginUpdateConfirmation(status, isPresented: $confirming) { send(cancel: false) }
             }
-            .onChange(of: auto) { store.syncIntegrations(changed: ["autoUpdate"]) }
-            .confirmationDialog("Update and restart?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Update and Restart") { install() }
-            } message: {
-                Text("Your bots and the Hermes dashboard on your \(Host.name) restart, and are away for about a minute. Any reply in progress stops.")
-            }
-        } else {
-            Color.clear.frame(height: 0).task {
-                await store.refreshPluginUpdate(now: true)
-                if let known = store.pluginUpdate { status = known } else { status = try? await api?.bridgeUpdate() }
-            }
+        }
+        .task {
+            await store.refreshPluginUpdate(now: true)
+            if store.pluginUpdate == nil { demo = try? await store.bridgeAPI?.bridgeUpdate() }
         }
     }
 
-    private func install() {
-        Task {
-            do {
-                // Through the store, so the inbox's own notice says it's updating too.
-                try await store.installPluginUpdate()
-                errorText = nil
-                started = true
-            } catch {
-                errorText = AppStore.friendly(error)
-            }
+    private func send(cancel: Bool) {
+        // Through the store, so the inbox's own notice says the same.
+        Task { await store.installPluginUpdate(cancel: cancel) }
+    }
+}
+
+extension View {
+    /// Asked before updating the plugin, in Settings and on the inbox.
+    func pluginUpdateConfirmation(_ update: HermesAPI.BridgeUpdate?, isPresented: Binding<Bool>, update go: @escaping () -> Void) -> some View {
+        let words = update?.confirmation(host: Host.name)
+        return confirmationDialog(words?.title ?? "", isPresented: isPresented, titleVisibility: .visible) {
+            Button(words?.button ?? "Update", action: go)
+        } message: {
+            Text(words?.detail ?? "")
         }
     }
 }

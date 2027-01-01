@@ -20,6 +20,7 @@ enum HomeNotices {
     /// lasts until the app next starts. A computer that updates itself is left to it, unless that didn't work.
     nonisolated static func showsPluginUpdate(_ update: HermesAPI.BridgeUpdate?, closed: Bool, demo: Bool) -> Bool {
         guard let update, !demo, !closed else { return false }
+        if update.request?.going == true { return true }
         return update.available && (update.auto != true || update.failed == true)
     }
 

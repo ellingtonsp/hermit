@@ -42,6 +42,57 @@ struct HomeNoticeTests {
         #expect(try JSONDecoder().decode(HermesAPI.BridgeUpdate.self, from: new).auto == true)
     }
 
+    private func read(_ fields: String) throws -> HermesAPI.BridgeUpdate {
+        try JSONDecoder().decode(HermesAPI.BridgeUpdate.self, from: Data(#"{"installed": "0.75.72", "latest": "0.75.73", "available": true, "canUpdate": true\#(fields)}"#.utf8))
+    }
+
+    private func line(_ request: String, now: Double = 1000) throws -> String? {
+        try read(#", "waits": true, "request": {\#(request)}"#).request?.line(now: Date(timeIntervalSince1970: now)) { $0.name ?? $0.profile.capitalized }
+    }
+
+    /// Only a bridge that waits may be said to wait. An older one stops replies, and the question still says so.
+    @Test func theQuestionIsTrueOfTheBridgeThatAnswersIt() throws {
+        let old = try read("")
+        #expect(old.waits == nil && old.request == nil)
+        #expect(old.confirmation(host: "Mac").detail.hasSuffix("Any reply in progress stops."))
+        #expect(old.confirmation(host: "Mac").button == "Update and Restart")
+        let new = try read(#", "waits": true, "request": null"#)
+        #expect(new.request == nil)
+        #expect(new.confirmation(host: "Mac").button == "Update when idle")
+        #expect(new.confirmation(host: "Mac").detail.hasPrefix("It waits for your bots to finish"))
+        #expect(!new.confirmation(host: "Mac").detail.contains("reply in progress"))
+    }
+
+    @Test func anUpdateSaysWhatItWaitsFor() throws {
+        let then = " Then your bots are away for about a minute."
+        #expect(try line(#""stage": "waiting", "bots": [{"profile": "sales", "name": null}, {"profile": "family", "name": "Family"}], "more": true, "holding": "a bot is working""#)
+            == "Waiting for Sales and Family to finish." + then)
+        #expect(try line(#""stage": "waiting", "bots": [], "more": true, "holding": "a bot is working""#) == "Waiting for work to finish." + then)
+        #expect(try line(#""stage": "waiting", "bots": [], "more": false, "holding": "a terminal""#) == "Waiting for a terminal to end." + then)
+        #expect(try line(#""stage": "waiting", "holding": "a restart""#) == "Waiting for Hermes to restart." + then)
+        #expect(try line(#""stage": "waiting", "holding": "the download""#) == "Downloading the update." + then)
+        #expect(try line(#""stage": "waiting", "holding": "something newer""#) == "Waiting for work to finish." + then)
+        // All a device that may not ask is told.
+        #expect(try line(#""stage": "waiting", "since": 990, "why": null"#) == "Waiting for a quiet moment." + then)
+    }
+
+    @Test func howAnUpdateWentIsSaidForAWhile() throws {
+        #expect(try line(#""stage": "restarting""#) == "Updating. Your bots are away for about a minute.")
+        #expect(try line(#""stage": "done", "since": 990"#) == "Updated")
+        #expect(try line(#""stage": "done", "since": 990"#, now: 9000) == nil)
+        #expect(try line(#""stage": "done", "since": 990, "why": "Restart Hermes to finish.""#, now: 9000) == "Restart Hermes to finish.")
+        #expect(try line(#""stage": "cancelled", "since": 990, "why": "It was downloaded.""#) == "The update was cancelled. It was downloaded.")
+        #expect(try line(#""stage": "failed", "since": 990, "why": "There was no quiet moment.""#, now: 9000) == "There was no quiet moment.")
+        #expect(try line(#""stage": "failed", "since": 990, "why": "There was no quiet moment.""#, now: 90_000) == nil)
+        #expect(try line(#""stage": "a word from a newer bridge", "since": 990"#) == nil)
+    }
+
+    @Test func anUpdateThatWasAskedForShowsOnAComputerThatUpdatesItself() throws {
+        #expect(try HomeNotices.showsPluginUpdate(read(#", "auto": true, "request": {"stage": "waiting"}"#), closed: false, demo: false))
+        #expect(try !HomeNotices.showsPluginUpdate(read(#", "auto": true, "request": {"stage": "cancelled"}"#), closed: false, demo: false))
+        #expect(try !HomeNotices.showsPluginUpdate(read(#", "request": {"stage": "waiting"}"#), closed: true, demo: false))
+    }
+
     @Test func tidingsIsOfferedOnceWhenItsOffAndNothingElseNeedsDoing() {
         #expect(HomeNotices.showsTidingsOffer(tidingsOn: false, seen: false, demo: false, busy: false))
         #expect(!HomeNotices.showsTidingsOffer(tidingsOn: true, seen: false, demo: false, busy: false))

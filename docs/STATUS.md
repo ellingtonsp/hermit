@@ -1,6 +1,22 @@
 # Status
 
-Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2027-01-01. Update this when something is confirmed, breaks, or the plan changes.
+
+## Updating the plugin waits for a quiet moment (2027-01-01, bridge 0.75.73)
+
+- **Update** in Settings and the inbox now waits until nothing is running, says what it's waiting for, and can be cancelled. It
+  takes a device with Computer on. Any bot's key could start one before, and it cut off replies. Turning on **Update
+  automatically** takes the same.
+- **Tested:** bridge tests over HTTP with a stand-in for Hermes's answers, the install and the restarts: who may ask, a
+  device that loses Computer while it waits or downloads, each thing that holds it, an open chat that doesn't, cancelling
+  before, during and after, giving up, a restart of Hermes before and after, the computer's own update at the same time, a
+  version that won't install, and a bridge that restarts meanwhile. App tests for the words, an older bridge, and following an
+  update through the bridge going away.
+- **Seen on a simulator** against this bridge with the install, the restart and what runs made up: the confirmation, waiting for two
+  bots, cancelling, the wait still there after closing the app, downloading, updating, and done, in Settings or the inbox. In
+  light mode and the default text size. An update that fails or is refused was only tested in code.
+- **Not tested:** a real update or restart, holding a real gateway's routines through one, Linux, a real phone, and the page
+  on a Mac or iPad.
 
 ## Restart when idle, and people who message a bot (2026-12-31, bridge 0.75.72)
 

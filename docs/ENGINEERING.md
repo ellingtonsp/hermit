@@ -1293,7 +1293,29 @@ from Apple runs alongside as a preview. Only the microphone is asked for, not Sp
   the old one runs. `auto-update.json` keeps the last version tried, so a refused version or a restart that didn't
   take can't loop. The install is `hermes plugins update` with no terminal and never `--force`, so Hermes's security
   scan still decides. The switch trusts whoever can push to `hermit-bridge`, which is why it's off to begin with.
-  Any key can turn it on, as any key can already start an update.
+  A device with Computer on turns it on, and any key turns it off.
+- **Update in Settings or the inbox asks the same loop** (`start_bridge_update`, kept in `bridge-update.json`), so there is one
+  way to update. A request sets `update_wake`, since the loop may be asleep for ten minutes. It counts with the switch off and
+  for a version just tried, and an open chat doesn't hold it, since whoever asked is looking at Hermit. It waits an hour at
+  most, or a minute when Hermes can't say what's running.
+  - **Who:** `safety_refusal`, as for restarting Hermes, and again right before the restart. Any bot's key could do it before.
+  - **Nothing follows a request.** `asked_update` works its state out from the file each time it's read: once it's
+    restarting, a bridge running a newer version than the one that was asked means it's done, and five minutes without that means
+    it failed. A bridge that came back by itself after the download says the bots still need a restart. So
+    a bridge that restarts meanwhile goes on waiting, and the app never shows a wait nobody is carrying out.
+  - **Locks** are taken in one order: `bridge_update_lock`, routines, `restart_lock`, `update_asked_lock`. The last is held only
+    to change the file and start the restart, so Cancel answers during a download and can't cross the restart.
+  - **Restart when idle** goes first. An update isn't taken while one waits or is going, and one that waits lets a restart
+    asked for later go ahead. Once the files are being fetched a restart is refused, as before.
+  - **Cancelling** also holds the computer's own update for six hours, or it would install the version just called off. The
+    files may be there already. Then the new version starts at the next restart, and the app says so.
+  - **Routines are held** (`routines_held`) in every bot, ones with a gateway of their own included, from the last look until
+    the restarts are done. The new bridge ends that by replacing the old one. A Hermes without that lock updates as before.
+  - **What's left:** a message that reaches a bot between the last look and its gateway stopping is cut off, as
+    `launchctl kickstart -k` doesn't wait. That's a moment for the first gateway and longer for each one after it, since they
+    restart in turn and only the first look covered them all.
+  - `GET /updates/bridge` asks GitHub at most once a minute, since the app looks every three seconds while it waits. `waits`
+    in the answer tells the app that the bridge waits. Without it the app keeps the old warning that replies stop.
 - `HomeNotices.neededPlugin` is the oldest plugin with everything the app uses. Preflight checks it isn't newer than the
   plugin here, and `scripts/check-bridge-published.sh` stops a release whose bridge isn't the published one.
 - The signature check is a requirement given to `codesign` (`MacUpdater.requirement`): Apple's own chain, a
@@ -2288,7 +2310,7 @@ debug too, were fine. The answer is now a flat enum. Don't return an optional in
 - The aim is that nothing running is cut off, and the app says only that Hermes waits until nothing is running, since a small
   gap is left (below). `hermes gateway restart` can't do it: `refuse_while_sessions_live` goes
   ahead when the gateway's control socket doesn't answer, and later steps kill the process. The bridge's restart after a
-  plugin update interrupts too, so neither is used.
+  plugin update doesn't ask the gateway to wait, so neither is used.
 - The bridge asks the running gateway on its control socket (`hermes_control`, verb `pause-for-update` with no force). Hermes
   goes on serving, and `_try_idle_cutover` (`gateway/restart_when_idle.py`) closes the door only on a fresh look that finds
   nothing running. Its wait has no time limit that ends in a restart. It then exits 75 and its own service starts it again, so
