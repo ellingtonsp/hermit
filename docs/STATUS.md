@@ -37,8 +37,8 @@ Last updated 2026-12-31. Update this when something is confirmed, breaks, or the
 - **Seen on a simulator with demo data:** with the lock on, a Live Activity on the Lock Screen says "Hermit, Needs you" with
   no bot, request or buttons, and the copy the widgets read holds no bots or cards.
 - **Not tested:** any of it on a real phone, the locked widgets on a Home Screen, turning the lock on and off while an
-  activity runs, the project page's email line or Read the email on screen, whether bots keep to being told not to search, a real project page after the update, and the mini app approval
-  on Linux.
+  activity runs, the project page's email line or Read the email on screen, whether bots keep to being told not to
+  search, a real project page after the update, and the mini app approval on Linux.
 
 ## Hermes 1.1.2 (2026-12-31, bridge 0.75.66)
 
