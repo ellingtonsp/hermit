@@ -439,6 +439,9 @@ class CardCallTests(unittest.TestCase):
     def test_calls_are_checked_when_the_card_is_made(self):
         action = self.card["actions"][0]
         self.assertEqual((action["call"], action["with"], action["confirm"]), ("mcp__notion__notion_update_page", {"page": "abc", "status": "Done"}, True))
+        # A bot can't have one run unasked: an older app reads `confirm`, and this one always asks.
+        self.assertIs(cards.build_call({"call": "mcp__notion__search", "confirm": False})["confirm"], True)
+        self.assertNotIn("confirm", cards.SCHEMA["parameters"]["properties"]["actions"]["items"]["properties"])
         for bad in ("terminal", "mcp__x; rm -rf /", "hermes_card"):
             self.assertIn("connector tool", json.loads(cards.handle({"app": "X", "title": "T", "actions": [{"label": "Go", "call": bad}]}))["error"])
 
@@ -456,6 +459,7 @@ class CardCallTests(unittest.TestCase):
     def test_the_switch_stops_it_and_failures_say_why(self):
         self.switches["cardActions"] = False
         self.assertIn("card actions are off", self.tap("Mark Done")["message"])
+        self.assertIn("Settings → Cards → Card actions", self.tap("Mark Done")["message"])
         self.assertEqual(self.calls, [])
         self.switches["cardActions"] = True
         broken = cards.build_card({"app": "Notion", "title": "Gone", "actions": [

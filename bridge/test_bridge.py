@@ -1,6 +1,7 @@
 """Tests for mail sending. Run with a Python that has jwt and yaml, such as the Hermes venv."""
 import ast
 import asyncio
+import atexit
 import base64
 import io
 import datetime
@@ -31,6 +32,10 @@ import hermit_setup
 # No test may start a real bot. One that needs Hermes puts its own stand-in here.
 bridge.hermes_binary = lambda: "/usr/bin/false"
 BUILD_PROJECT = bridge.build_project
+# Nor may one read what the owner has Hermit watch. Everything is off until a test turns it on.
+bridge.WATCHING = pathlib.Path(tempfile.gettempdir()) / f"hermit-tests-{os.getpid()}-watching.json"
+atexit.register(lambda: bridge.WATCHING.unlink(missing_ok=True))
+bridge.write_json(bridge.WATCHING, {"sources": {}})
 # Nor may one notify the owner's real devices.
 DEVICE_NOTICE = bridge.device_notice
 bridge.device_notice = lambda title, text, data: None
@@ -87,7 +92,8 @@ class AddressTests(unittest.TestCase):
         thread = {"thread": {"messages": [{"id": "m1", "internalDate": "1000", "payload": {"headers": [
             {"name": "From", "value": f"Pat O'Brien <{address}>"}, {"name": "To", "value": "me@example.com"},
             {"name": "Cc", "value": f"\"{address}\" <{address}>"}]}}]}}
-        with mock.patch.object(bridge, "run_gog", return_value=finished(stdout=json.dumps(thread))):
+        with mock.patch.object(bridge, "run_gog", return_value=finished(stdout=json.dumps(thread))), \
+                mock.patch.object(bridge, "watching_on", return_value=True):
             newest = bridge.thread_read("me@example.com", "t1", {})["newest"]
         self.assertEqual((newest["reply"], newest["to"]), ([address], ["me@example.com"]))
         self.assertEqual(set(newest["cc"]), {address})
@@ -843,7 +849,8 @@ class BriefTests(unittest.TestCase):
             {"internalDate": "1000", "labelIds": ["INBOX"], "payload": {"headers": [{"name": "From", "value": "Tina <t@a.com>"}]}},
             {"internalDate": "2000", "labelIds": ["SENT"], "snippet": "Here is that short overview video: https://drive",
              "payload": {"headers": [{"name": "From", "value": "me@n.io"}, {"name": "To", "value": "t@a.com, c@a.com"}]}}]}}
-        with mock.patch.object(bridge, "run_gog", return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps(thread), stderr="")):
+        with mock.patch.object(bridge, "run_gog", return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps(thread), stderr="")), \
+                mock.patch.object(bridge, "watching_on", return_value=True):
             read = bridge.thread_read("me@n.io", "x", {})
         self.assertTrue(read["newest"]["sent"])
         self.assertIn("overview video", read["newest"]["says"])
@@ -1255,12 +1262,18 @@ class UpdateTests(RecordTests):
         failed = subprocess.CompletedProcess([], 1, stdout="", stderr="locked")
         with self.brief(), mock.patch.object(bridge, "calendar_accounts", return_value=["me@acme.com"]), \
                 mock.patch.object(bridge, "project_people", return_value=(["pam@birch.com"], {"me@acme.com"})), \
-                mock.patch.object(bridge, "run_gog", return_value=failed), \
+                mock.patch.object(bridge, "run_gog", return_value=failed), mock.patch.object(bridge, "watching_on", return_value=True), \
                 mock.patch.object(bridge, "prepare_actions", side_effect=AssertionError("prepared")):
             bridge.update_project("Birch", run=self.bot("Contacted"), wait=True)
         self.assertEqual(self.wrote, [])
         self.assertEqual(bridge.load_projects()["projects"]["birch"]["brief"]["line"], "Pricing went out Dec 1.")
         self.assertIn("mail couldn't be checked", bridge.update_view("birch")["problem"])
+        # Its page tells that apart from Mail being off, until a brief is written with the mail read.
+        store = bridge.load_projects()
+        store["projects"]["birch"]["brief"]["mail"] = 1  # written with mail, before a brief kept whether it was
+        with mock.patch.object(bridge, "watching_on", return_value=True):
+            self.assertEqual(bridge.page_mail(store["projects"]["birch"]), "unread")
+        self.assertEqual(bridge.page_mail(store["projects"]["birch"]), "off")
 
     def test_one_update_at_a_time_and_opening_the_page_waits_for_it(self):
         bridge.updates["birch"] = {"running": True, "steps": [{"key": "brief", "label": "Checking mail", "done": False}]}
@@ -1581,6 +1594,7 @@ class FinishedStageTests(RecordTests):
 
 class AskedBeforeTests(unittest.TestCase):
     """A bot is asked for an item once, however briefs reword it, and again only when something newer calls for it."""
+    watched = True
     note, day, project = FinishedStageTests.note, FinishedStageTests.day, FinishedStageTests.project
 
     def setUp(self):
@@ -1631,6 +1645,7 @@ class AskedBeforeTests(unittest.TestCase):
                 mock.patch.object(bridge, "calendar_accounts", return_value=["me@acme.com"]), \
                 mock.patch.object(bridge, "project_people", return_value=(["pam@birch.com"], {"me@acme.com"})), \
                 mock.patch.object(bridge, "project_mail", return_value=[dict(m) for m in mail]), \
+                mock.patch.object(bridge, "watching_on", return_value=self.watched), \
                 mock.patch.object(bridge, "thread_read", return_value={"newest": None}), mock.patch.object(bridge, "write_drafts"), \
                 mock.patch.object(bridge, "catch_up_asked", lambda slug, real=bridge.catch_up_asked: real(slug, self.clock)), \
                 mock.patch.object(bridge, "prepare_actions", lambda slug, brief, cards: self.real(slug, brief, cards, post=self.take, now=self.clock)):
@@ -1639,6 +1654,17 @@ class AskedBeforeTests(unittest.TestCase):
 
     def item(self, text, *evidence, **fields):
         return {"text": text, "evidence": list(evidence), **fields}
+
+    def test_turning_mail_off_doesnt_ask_for_the_same_things_again(self):
+        mail = {"id": "t1", "account": "me@acme.com", "subject": "Dates", "from": "Pam", "at": self.clock - 7200, "sent": False, "count": 1}
+        card = {"profile": "sales-lead", "session": "main", "message": "9", "at": self.clock - 7200, "card": {"title": "Pam asked for dates"}}
+        self.assertEqual(len(self.brief(self.item("Reply to Pam about dates", "c1", "m1"), cards=[card], mail=[mail])[0]), 1)
+        self.watched = False
+        posts, (_prompt, read) = self.brief(self.item("Send Pam the dates", "c1"), cards=[card], mail=[mail])
+        self.assertEqual(posts, [])
+        self.assertNotIn("m1", [e["id"] for e in read["evidence"]])
+        # Something else from the same card, as the brief says it is, is still asked for.
+        self.assertEqual(len(self.brief(self.item("Book the room", "c1", same_as=None), cards=[card])[0]), 1)
 
     def test_a_waiting_item_is_asked_for_once_when_what_it_waits_on_happens(self):
         start = self.clock
@@ -2614,6 +2640,7 @@ class DecisionTests(BuildTests):
     def setUp(self):
         super().setUp()
         self.ran, self.events, self.sent, self.pages = [], [], [], []
+        self.watched = {"mail", "google-calendar"}
         self.newest = {"id": "a1", "from": "Dana <dana@acme.io>", "to": "me@own.io, lee@acme.io", "sent": False,
                        "at": time.time() - 3600, "says": "Can you do 60 days?"}
         for name, value in (("MAIL_SENT", "sent.json"), ("INVITES_SENT", "invites.json")):
@@ -2622,7 +2649,8 @@ class DecisionTests(BuildTests):
             self.addCleanup(patch.stop)
         for name, how in (("calendar_accounts", {"return_value": [self.ME]}), ("run_gog", {"side_effect": self.gog}),
                           ("owner_name", {"return_value": "Kim Park"}), ("integration_on", {"return_value": True}),
-                          ("mail_accounts", {"return_value": [{"email": self.ME, "account": self.ME}]})):
+                          ("mail_accounts", {"return_value": [{"email": self.ME, "account": self.ME}]}),
+                          ("watching_on", {"side_effect": lambda source: source in self.watched})):
             patch = mock.patch.object(bridge, name, **how)
             patch.start()
             self.addCleanup(patch.stop)
@@ -2736,6 +2764,86 @@ class DecisionTests(BuildTests):
                 self.assertRaisesRegex(bridge.VoiceError, "Nothing went out"):
             self.send(name, draft)
         self.assertEqual(len(self.kept(name)["drafts"]), 1)
+
+    def whole(self, name, cards=(), drafts=(), **answer):
+        """A brief with only Google and the model standing in, so what's read is really what would be."""
+        self.ran.clear()
+        self.wrote = []
+
+        def front(_model, messages, *_args, **_kwargs):
+            self.wrote.append((messages[0]["content"], json.loads(messages[1]["content"])))
+            return {"choices": [{"message": {"content": json.dumps({"line": "Under way.", **answer} if len(self.wrote) == 1 else
+                                                                   {"drafts": list(drafts)})}}]}
+        with mock.patch.object(bridge, "front_request", side_effect=front):
+            bridge.write_brief(bridge.subject_slug(name), list(cards))
+        with mock.patch.object(bridge, "start_brief", return_value=False):
+            return bridge.subject_view(name)
+
+    def test_nothing_is_read_from_google_while_its_switch_is_off(self):
+        name = self.project()
+        card = {"profile": "sales", "session": "s", "message": "9", "at": time.time() - 3600, "card": {
+            "title": "Dana wrote", "url": f"https://mail.google.com/mail/?authuser={self.ME}#all/1a2b", "fields": [{"label": "From", "value": self.DANA}]}}
+        item = {"text": "Answer Dana on terms", "who": "you", "evidence": ["c1"]}
+        letter = {"item": 1, "kind": "mail", "to": self.DANA, "subject": "Terms", "body": "Hi Dana, 60 days works."}
+        for watched, told in ((set(), True), ({"google-calendar"}, True), ({"mail"}, False)):
+            self.watched = watched
+            with bridge.projects_lock:  # asked afresh each time
+                store = bridge.load_projects()
+                for key in ("drafts", "drafted"):
+                    store["projects"][bridge.subject_slug(name)].pop(key, None)
+                bridge.write_json(bridge.PROJECTS, store)
+            page = self.whole(name, [card], [letter], actions=[item])
+            self.assertEqual(any(a[0] == "gmail" for a in self.ran), "mail" in watched, self.ran)
+            self.assertEqual(any("events" in a for a in self.ran), "google-calendar" in watched, self.ran)
+            # Still written from its cards, and told what it can't know, as the drafts are.
+            self.assertEqual((page["brief"]["line"], len(page["brief"]["actions"]), len(page["drafts"])), ("Under way.", 1, 1))
+            self.assertEqual(["wasn't looked at" in prompt for prompt, _read in self.wrote], [told, told])
+            self.assertEqual(page["mail"], "off" if told else "read")
+            self.assertEqual("busy" in self.wrote[1][1], "google-calendar" in watched)
+
+    def test_an_email_the_owner_opens_is_read_whatever_the_switch_says(self):
+        self.watched = set()
+        self.assertEqual(bridge.thread_read(self.ME, "t1", {}), {"people": [], "newest": None})
+        self.assertEqual(bridge.thread_read(self.ME, "t1", {}, opened=True)["newest"]["id"], "a1")
+        with mock.patch.object(bridge, "load_projects", side_effect=AssertionError("looked for mail to read")):
+            self.assertEqual(bridge.note_waiting_mail(), 0)
+
+    def test_what_was_prepared_from_mail_stays_when_its_turned_off(self):
+        name = self.project()
+        [draft] = self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]
+        self.watched = set()
+        own = {"text": "Settle the terms with Dana", "who": "you", "evidence": ["o1"]}
+        again = {"item": 1, "kind": "mail", "to": self.DANA, "subject": "Terms", "body": "Hi Dana, 60 days works."}
+        page = self.write(name, [again], mail=False, actions=[own])
+        self.assertEqual([d["id"] for d in page["drafts"]], [draft["id"]])  # as it was, and not written to them twice
+        self.assertEqual([d["id"] for d in self.write(name, mail=False)["drafts"]], [draft["id"]])
+        # Back on, the same open item has its draft already.
+        self.watched = {"mail", "google-calendar"}
+        page = self.write(name, [self.LETTER], actions=[self.REPLY])
+        self.assertEqual(([d["id"] for d in page["drafts"]], len(self.wrote)), ([draft["id"]], 1))
+
+    def test_turning_mail_on_or_off_has_the_page_written_again(self):
+        name = self.project()
+        cards = [{"profile": "sales", "session": "s", "message": "9", "at": time.time(), "card": {"title": "Terms"}}]
+        self.whole(name, cards)
+        slug, brief = bridge.subject_slug(name), self.kept(name)["brief"]
+        self.assertFalse(bridge.mail_switched(brief))
+        started = []
+        with mock.patch.object(bridge, "run_brief", side_effect=lambda slug, cards, **_how: (started.append(slug), bridge.briefing.discard(slug))):
+            self.assertFalse(bridge.start_brief(slug, cards))
+            self.watched = set()
+            self.assertTrue(bridge.start_brief(slug, cards))
+        # A brief from before this was kept always had the mail.
+        self.assertTrue(bridge.mail_switched({"line": "Under way."}))
+        self.assertFalse(bridge.mail_switched({}))
+        # With no Google account there's nothing to turn on, so the page doesn't offer it.
+        self.assertIsNone(bridge.page_mail({"brief": {"line": "Under way.", "seen": {"mail": "off", "google": False}}}))
+
+    def test_a_brief_says_it_didnt_see_the_mail_when_accounts_cant_be_listed(self):
+        name = self.project()
+        with mock.patch.object(bridge, "calendar_accounts", side_effect=RuntimeError):
+            self.assertEqual(self.whole(name)["mail"], "unread")
+        self.assertIn("wasn't looked at", self.wrote[0][0])
 
     def test_what_a_draft_cant_be(self):
         name = self.project()
@@ -5211,6 +5319,11 @@ class StatusAndMiniAppTests(unittest.TestCase):
         self.assertEqual(self.server_state(), {"state": "needs_ok"})
         bridge.tend_servers()
         self.assertEqual(bridge.running_servers, {})
+        # What the owner reads before allowing it says whether macOS fences it in, as it will when it starts.
+        for on_mac, there, fenced in ((True, True, True), (True, False, False), (False, True, False)):
+            with mock.patch.object(bridge, "IS_MAC", on_mac), mock.patch.object(bridge, "SANDBOX", "/usr/bin/true" if there else "/nowhere"):
+                self.assertIs(bridge.server_detail("bot", "home-os")["sandboxed"], fenced)
+                self.assertIs(bridge.sandboxed(["python3"], self.app, self.app)[0] == bridge.SANDBOX, fenced)
         ticket = bridge.open_mini_app("bot", "home-os")["path"].split("/")[2]
         self.assertEqual(self.ask(ticket, "api/state")[0], 503)
         self.assertEqual(self.allow()["state"], "running")
@@ -8813,7 +8926,7 @@ class LocalCallTests(unittest.TestCase):
     def test_status_says_why_it_cant_be_used(self):
         self.assertEqual(bridge.mac_call_status()["available"], True)
         bridge.write_json(bridge.INTEGRATIONS, {"macCalls": False})
-        self.assertEqual(bridge.mac_call_status()["reason"], "Switched off in Integrations")
+        self.assertEqual(bridge.mac_call_status()["reason"], "Switched off under Voice in Settings")
         bridge.write_json(bridge.INTEGRATIONS, {})
         self.write_config({**self.CONFIG, "stt": {"enabled": False}})
         self.assertIn("speech-to-text", bridge.mac_call_status()["reason"])
@@ -8821,11 +8934,11 @@ class LocalCallTests(unittest.TestCase):
         self.assertFalse(bridge.mac_call_status()["available"])
         self.write_config(self.CONFIG)
         (self.root / "hermes-agent/tools/tts_tool.py").unlink()
-        self.assertEqual(bridge.mac_call_status()["reason"], "Update Hermes on your Mac first")
+        self.assertEqual(bridge.mac_call_status()["reason"], f"Update Hermes on your {bridge.host_word()} first")
 
     def test_a_newer_hermes_keeps_its_speech_somewhere_else(self):
         (self.root / "hermes-agent/tools/transcription_tools.py").unlink()
-        self.assertEqual(bridge.mac_call_status()["reason"], "Update Hermes on your Mac first")
+        self.assertEqual(bridge.mac_call_status()["reason"], f"Update Hermes on your {bridge.host_word()} first")
         self.assertFalse(bridge.dictation_status()["available"])
         moved = self.root / "hermes-agent/speech/transcription/transcriber.py"
         moved.parent.mkdir(parents=True)
@@ -8938,7 +9051,7 @@ class LocalCallTests(unittest.TestCase):
             self.assertIn("Be brief.", call["system"])
             self.assertEqual(self.request("/voice/local/start", fields | {"model": "cloud/unknown"})[0], 409)
             bridge.write_json(bridge.INTEGRATIONS, {"macCalls": False})
-            self.assertEqual(self.request("/voice/local/start", fields), (409, {"error": {"message": "Switched off in Integrations"}}))
+            self.assertEqual(self.request("/voice/local/start", fields), (409, {"error": {"message": "Switched off under Voice in Settings"}}))
             bridge.write_json(bridge.INTEGRATIONS, {})
             bridge.set_voice_prefs("family", {"voiceCalls": False})
             self.assertEqual(self.request("/voice/local/start", fields)[0], 403)
@@ -9096,7 +9209,7 @@ class DictationTests(unittest.TestCase):
 
     def test_it_says_plainly_when_the_mac_cant_write_it_out(self):
         bridge.write_json(bridge.INTEGRATIONS, {"macDictation": False})
-        self.assertEqual(self.post(self.wav(1)), (409, {"error": {"message": "Switched off in Integrations"}}))
+        self.assertEqual(self.post(self.wav(1)), (409, {"error": {"message": "Switched off under Voice in Settings"}}))
         bridge.write_json(bridge.INTEGRATIONS, {})
         self.write_config({"stt": {"enabled": False}})
         self.assertIn("Turn on Hermes's speech-to-text", self.post(self.wav(1))[1]["error"]["message"])

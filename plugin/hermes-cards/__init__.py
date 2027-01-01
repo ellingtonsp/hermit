@@ -355,11 +355,9 @@ SCHEMA = {
                         "call": {"type": "string", "description": (
                             "Instead of a message, run one of your connector tools directly when tapped, with no turn of "
                             "yours in between: its exact tool name, such as mcp__notion__notion_update_page. Only "
-                            "connector tools (mcp__...) can be called this way.")},
+                            "connector tools (mcp__...) can be called this way. The user always sees what it will "
+                            "run and confirms it first, reads included.")},
                         "with": {"type": "object", "description": "The arguments for call, exactly as the tool takes them."},
-                        "confirm": {"type": "boolean", "description": (
-                            "Ask the user before running call. On by default; set false only for harmless, read-only "
-                            "tools.")},
                         "done": {"type": "string", "description": "Short status the card shows once call has run, such as 'Marked done'."},
                         "show": {"type": "boolean", "description": "Show what call returned in the chat, for a read the user wants to see."},
                         "solo": {"type": "boolean", "description": (
@@ -672,7 +670,8 @@ def build_call(raw: dict) -> dict | None:
     arguments = raw.get("with") if isinstance(raw.get("with"), dict) else {}
     if len(json.dumps(arguments)) > MAX_CALL_ARGS:
         raise ValueError("the arguments in with are too long for a card")
-    call = {"call": tool, "with": arguments, "confirm": raw.get("confirm") is not False}
+    # Always asked about, whatever the bot wrote. An app before that rule reads `confirm`, so it's still sent.
+    call = {"call": tool, "with": arguments, "confirm": True}
     if raw.get("show") is True:
         call["show"] = True
     if (done := _short(raw.get("done"), 40)):
@@ -718,7 +717,7 @@ def run_card_call(user_message: str, history, session_id=None) -> str | None:
     title, label = _text(asked.get("title")) or "", _text(asked.get("label")) or ""
     if _integrations().get("cardActions") is not True:
         return ("Nothing ran: card actions are off. They can be turned on in the Hermit app, in Settings → "
-                "Integrations → Card actions.")
+                "Cards → Card actions.")
     token = asked.get("decision")
     if token:
         try:

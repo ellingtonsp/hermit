@@ -116,6 +116,13 @@ BREW_FOLDERS = ("/opt/homebrew/bin", "/usr/local/bin")
 # folders Hermes and other installers use in a home folder on any system.
 TOOL_FOLDERS = (*BREW_FOLDERS, str(pathlib.Path.home() / ".local/bin"), str(HOME / "bin"))
 IS_MAC = sys.platform == "darwin"
+
+
+def host_word() -> str:
+    """What messages call this computer, as the app does."""
+    return "Mac" if IS_MAC else "server"
+
+
 SERVICE_UNIT = "hermit-bridge.service"
 
 
@@ -2362,7 +2369,7 @@ def save_bot_secret(home: pathlib.Path, name: str, value: str) -> None:
     # Nothing that could end the line, or the quotes, and so start a setting of its own.
     breaks = any(ord(char) < 32 or ord(char) == 127 or char in "\u0085\u2028\u2029" for char in value)
     if breaks or "'" in value or "${" in value or not value.strip() or len(value) > 4000:
-        raise FileProblem(400, "That value can't be saved here. Add it to this bot's .env on your Mac instead.")
+        raise FileProblem(400, f"That value can't be saved here. Add it to this bot's .env on your {host_word()} instead.")
     path = home / ".env"
     try:
         lines = path.read_text().splitlines()
@@ -2414,9 +2421,13 @@ def sandbox_profile(folder: pathlib.Path, program: str, temp: pathlib.Path) -> s
     ])
 
 
+def can_sandbox() -> bool:
+    return IS_MAC and os.path.exists(SANDBOX)
+
+
 def sandboxed(command: list[str], folder: pathlib.Path, temp: pathlib.Path) -> list[str]:
     """The command wrapped in macOS's sandbox. Elsewhere it runs as it is, as the bot's own commands do."""
-    if sys.platform != "darwin" or not os.path.exists(SANDBOX):
+    if not can_sandbox():
         return command
     return [SANDBOX, "-p", sandbox_profile(folder, command[0], temp), *command]
 
@@ -2479,7 +2490,7 @@ def server_detail(profile: str, name: str) -> dict:
     detail = server_summary(profile, name, spec)
     if spec:
         have = bot_secrets(home, spec["secrets"])
-        detail |= {"command": shlex.join(spec["command"]), "mark": spec["mark"],
+        detail |= {"command": shlex.join(spec["command"]), "mark": spec["mark"], "sandboxed": can_sandbox(),
                    "secrets": [{"name": secret, "have": secret in have, "allowed": secret_allowed(secret)} for secret in spec["secrets"]]}
         log = APP_LOGS / f"{profile}-{name}.log"
         try:
@@ -2530,7 +2541,7 @@ def add_server_secret(profile: str, name: str, fields: dict) -> dict:
         raise FileProblem(400, "That mini app doesn't ask for a secret by that name.")
     if secret in bot_secrets(home, [secret]) or secret in plain_env(home):
         # Never over a value that's already there: a bot could ask to "add" a name that means something else.
-        raise FileProblem(409, "That secret is already saved. Change it on your Mac, where Hermes keeps it.")
+        raise FileProblem(409, f"That secret is already saved. Change it on your {host_word()}, where Hermes keeps it.")
     save_bot_secret(home, secret, str(fields.get("value") or ""))
     with servers_lock:
         server_notes.pop((profile, name), None)
@@ -2591,7 +2602,7 @@ def start_server(profile: str, name: str, home: pathlib.Path, spec: dict) -> boo
             return False
         program = server_program(spec["command"][0])
         if program is None:
-            note["problem"] = f"{spec['command'][0]} isn't installed on this Mac."
+            note["problem"] = f"{spec['command'][0]} isn't installed on this {host_word()}."
             return False
         try:
             folder = app_folder(home, name)
@@ -3479,7 +3490,7 @@ def delete_terminal_host(ident: str) -> None:
 def terminal_program(name: str) -> str:
     found = shutil.which(name, path=TERMINAL_PATH)
     if not found:
-        raise ValueError(f"{name} isn't installed on the Mac. Install it with: brew install {name}")
+        raise ValueError(f"{name} isn't installed on your {host_word()}." + (f" Install it with: brew install {name}" if IS_MAC else ""))
     return found
 
 
@@ -3702,7 +3713,7 @@ def announce_device(device: str, moved: bool = False) -> None:
 def terminal_open(fields: dict, device: str | None = None) -> dict:
     host = next((item for item in terminal_hosts() if item.get("id") == fields.get("host")), None)
     if host is None:
-        raise ValueError("That connection isn't saved on the Mac.")
+        raise ValueError(f"That connection isn't saved on your {host_word()}.")
     terminal_list()
     with terminal_lock:
         if sum(1 for item in terminals.values() if item.ended is None) >= TERMINAL_LIMIT:
@@ -4437,7 +4448,7 @@ def mail_message(account: str, message: str, now: float | None = None) -> dict:
                "at": int(body.get("internalDate") or 0) / 1000}
     thread = str(body.get("threadId") or "")
     if thread:
-        newest = thread_read(account, thread, {})["newest"]
+        newest = thread_read(account, thread, {}, opened=True)["newest"]
         if newest and newest["sent"] and newest["at"] > preview["at"]:
             preview["replied"] = newest["at"]  # the owner wrote since
     mail_previews[(account, message)] = (now, preview)
@@ -4474,6 +4485,8 @@ owner_names: dict[str, str] = {}
 def owner_name(account: str) -> str:
     """The owner's name as their own sent mail gives it, for writing as them when the email only has the address."""
     if account not in owner_names:
+        if not watching_on("mail"):
+            return ""
         try:
             done = run_gog(["gmail", "search", "in:sent", "--account", account, "--max", "10"], timeout=30)
             found = mail_threads(json.loads(done.stdout)) if done.returncode == 0 else []
@@ -4569,8 +4582,9 @@ def mail_note(account: str, message: str, post=None) -> dict:
 
 
 def note_waiting_mail(limit: int = 8) -> int:
-    """From the settle loop, by day: the mail notices waiting on the owner get their summary and draft ahead."""
-    if not integration_on("prepareWork") or not integration_on("subjects"):
+    """From the settle loop, by day: the mail notices waiting on the owner get their summary and draft ahead. With Mail
+    off in Watching, an email is only read once its notice is opened."""
+    if not integration_on("prepareWork") or not integration_on("subjects") or not watching_on("mail"):
         return 0
     if not PREPARE_HOURS[0] <= datetime.datetime.now().hour < PREPARE_HOURS[1]:
         return 0
@@ -5390,7 +5404,7 @@ def subject_view(name: str) -> dict:
             "own_due": not (store["areas"].get(project.get("area") or "") or {}).get("record"),
             "dashboard_choice": project.get("dashboard") or "auto",
             "private": is_private(project),
-            "drafts": shown_drafts(project, store),
+            "drafts": shown_drafts(project, store), "mail": page_mail(project) if briefed else None,
             "sent": [x for x in project.get("sent") or [] if time.time() - float(x.get("at") or 0) < DRAFT_SENT_SHOWN][-3:],
             "next": shown_step(next_step(project, store, entries)) if briefed else None, "did": step_done(project),
             "brief": shown_brief(project) if briefed else None}
@@ -5662,7 +5676,7 @@ def shape_project(fields: dict) -> None:
     """Shapes one project, by its name: create, rename, Focus / Active / Quiet / Archived, order, merge into
     another, or forget (its cards stay, they just stop being gathered). The Hermes Projects follow."""
     if not integration_on("subjects"):
-        raise VoiceError("Turn on Projects in Settings first.")
+        raise VoiceError("Turn on Projects in Settings, under Features.")
     name = " ".join(str(fields.get("name") or "").split())[:60]
     if not subject_slug(name):
         raise VoiceError("A project needs a name.")
@@ -6380,10 +6394,24 @@ def log_number(fields: dict) -> None:
 
 
 
-def thread_read(account: str, thread: str, cache: dict) -> dict:
+class SourceOff(RuntimeError):
+    """Something that's off in Watching, which isn't the same as one that couldn't be read."""
+
+
+def project_gog(source: str, arguments: list[str], timeout: int = 40) -> subprocess.CompletedProcess:
+    """Everything a project's page, brief and drafts read from Google goes through here, so a source that's off in
+    Watching isn't read whoever asks. What a person opens or sends themselves doesn't."""
+    if not watching_on(source):
+        raise SourceOff(source)
+    return run_gog(arguments, timeout=timeout)
+
+
+def thread_read(account: str, thread: str, cache: dict, opened: bool = False) -> dict:
     """A thread as the brief needs it: everyone on it, and its newest message's sender, time and whether the
     owner sent it. A search only says who started a thread, which once read as "Tina replied" when the newest
-    message was the owner's."""
+    message was the owner's. Empty while Mail is off in Watching, unless the owner `opened` the email."""
+    if not opened and not watching_on("mail"):
+        return {"people": [], "newest": None}
     key = ("thread", account, thread)
     if key not in cache:
         try:
@@ -6443,7 +6471,7 @@ def project_mail(people: list[str], accounts: set[str]) -> list[dict]:
     found = []
     for account in sorted(accounts):
         try:
-            done = run_gog(["gmail", "search", query, "--account", account, "--max", "12"], timeout=40)
+            done = project_gog("mail", ["gmail", "search", query, "--account", account, "--max", "12"])
             data = json.loads(done.stdout) if done.returncode == 0 else None
         except (ValueError, OSError, subprocess.SubprocessError):
             data = None
@@ -6658,18 +6686,68 @@ def still_true(brief: dict, basis: str, now: float) -> bool:
     return brief.get("basis") == basis and now - float(brief.get("written") or 0) < BRIEF_KEEPS and not PASSING.search(words)
 
 
+# Added to a brief or a draft's instructions when there is mail that wasn't looked at.
+MAIL_UNSEEN = """
+
+{owner}'s email wasn't looked at this time, so you can't know what was sent, answered or received. Never say or imply that
+somebody hasn't replied, that there's no news, or that something wasn't sent, and don't suggest chasing a reply unless what
+you're given says it's still owed. What a card says about an email was true when the card was made: give its date."""
+MAIL_UNSEEN_BRIEF = MAIL_UNSEEN.replace("{owner}", "The owner")
+
+
+def brief_seen(brief: dict) -> dict:
+    """Whether a brief was written with the owner's mail, and whether there's a Google account at all. One from before
+    this was kept always read it."""
+    return brief.get("seen") or {"mail": "read", "google": bool(brief.get("mail"))}
+
+
+def mail_switched(brief: dict) -> bool:
+    """Whether Mail was turned on or off in Watching since a brief was written."""
+    return bool(brief) and (brief_seen(brief)["mail"] == "off") == watching_on("mail")
+
+
+def page_mail(project: dict) -> str | None:
+    """What a project's page says about mail: "off" in Watching, "unread" when it couldn't be read, or "read". Nothing
+    with no Google account, where the switch would change nothing."""
+    seen = brief_seen(project.get("brief") or {})
+    if not seen["google"]:
+        return None
+    if not watching_on("mail"):
+        return "off"
+    return "unread" if project.get("mail_unread") or seen["mail"] == "unread" else "read"
+
+
+def mark_mail_unread(slug: str) -> None:
+    """The brief stays as it was, and its page says why. The next one that's written clears it."""
+    with projects_lock:
+        store = load_projects()
+        if slug in store["projects"]:
+            store["projects"][slug]["mail_unread"] = time.time()
+            write_json(PROJECTS, store)
+
+
 def write_brief(slug: str, cards: list[dict], post=None, unless_same: bool = False) -> None:
     """`unless_same` is for a refresh nobody asked for: with nothing new, the brief stays and no model is asked."""
     model = projects_model()
     if not model:
         return
+    mail_state = "read" if watching_on("mail") else "off"
     try:
         accounts = set(calendar_accounts())
+        google = bool(accounts)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
-        accounts = set()
+        accounts, google = set(), True  # one that can't list its accounts has some
+        mail_state = "unread" if mail_state == "read" else mail_state
     cache = {}
     people, used = project_people([c["card"] for c in cards], accounts, cache) if accounts else ([], set())
-    mail = project_mail(people, used) if people else []
+    try:
+        mail = project_mail(people, used) if people and mail_state == "read" else []
+    except SourceOff:  # switched off meanwhile
+        mail, mail_state = [], "off"
+    except MailUnread:
+        mark_mail_unread(slug)
+        raise
+    unseen = bool(google and mail_state != "read")
     for thread in mail[:10]:
         # Who wrote last, from the thread itself.
         newest = thread_read(thread["account"], thread["id"], cache)["newest"]
@@ -6689,13 +6767,15 @@ def write_brief(slug: str, cards: list[dict], post=None, unless_same: bool = Fal
     shown, points = shown + logged, points | logged_points
     if not shown:
         return  # nothing to say yet, and a model asked anyway would make something up
-    basis = brief_basis(shown, points, project, area)
+    basis = brief_basis(shown, points, project, area) + ("-unseen" if unseen else "")
+    about_mail = {"mail": mail_state, "google": google}
     if unless_same and still_true(project.get("brief") or {}, basis, time.time()):
         with projects_lock:
             store = load_projects()
             if (now := store["projects"].get(slug)) and now.get("brief"):
+                now.pop("mail_unread", None)
                 now["brief"] |= {"at": time.time(), "key": brief_key(cards, project), "record_at": (record or {}).get("at"),
-                                 "notes_at": notes_at(project, area)}
+                                 "notes_at": notes_at(project, area), "seen": about_mail}
                 write_json(PROJECTS, store)
         # Nothing new, but an item may have come due since it was written.
         try:
@@ -6708,6 +6788,7 @@ def write_brief(slug: str, cards: list[dict], post=None, unless_same: bool = Fal
     before, before_points = dashboard_before(project) if choice != "none" else ([], {})
     messages = [{"role": "system", "content": BRIEF_INSTRUCTIONS + (BRIEF_FINISHED if area.get("finished") is None else "")
                  + (BRIEF_ASKED if log else "") + (BRIEF_QUESTIONS if project.get("built") else "")
+                 + (MAIL_UNSEEN_BRIEF if unseen else "")
                  + BRIEF_DECISIONS + BRIEF_PRIVATE + (BRIEF_NEXT if integration_on("nextStep") else "") + (BRIEF_DASHBOARD if choice != "none" else "")},
                 {"role": "user", "content": json.dumps({
                     "project": project.get("name") or slug, "today": datetime.date.today().strftime("%A %B %-d, %Y"),
@@ -6775,7 +6856,7 @@ def write_brief(slug: str, cards: list[dict], post=None, unless_same: bool = Fal
              "questions": open_questions(answer.get("questions"), project) if project.get("built") else [],
              "decisions": clean_decisions(answer.get("decisions"), shown, points, project,
                                           {c["message"] for c in cards if c.get("waiting") or c.get("held")}),
-             "notes_at": notes_at(project, area), "rules": area_rules(area), "people": people, "mail": len(mail),
+             "notes_at": notes_at(project, area), "rules": area_rules(area), "people": people, "mail": len(mail), "seen": about_mail,
              "newest": max((float(p["at"] or 0) for p in points.values() if p["kind"] in ("card", "mail", "note")), default=0)}
     if area.get("finished") is None:
         # Kept with the stage it was judged from, so it doesn't outlast it.
@@ -6799,6 +6880,7 @@ def write_brief(slug: str, cards: list[dict], post=None, unless_same: bool = Fal
             if (brief.get("dashboard") or {}).get("kind") == "trend":
                 brief["dashboard"] = with_logged(brief["dashboard"], now)
             now["brief"] = brief
+            now.pop("mail_unread", None)
             if isinstance(answer.get("private"), bool):
                 # Worked out once, so a project doesn't move on and off the lock screen by itself.
                 now.setdefault("seems_private", answer["private"])
@@ -7242,10 +7324,12 @@ def shown_drafts(project: dict, store: dict) -> list[dict]:
 
 
 def busy_times(account: str, days: int = DRAFT_DAYS) -> list[tuple[float, float, str]]:
-    """What's on the owner's calendar in the next days. Raises when it can't be read: no time is free by default."""
+    """What's on the owner's calendar in the next days. Raises when it can't be read, or Google Calendar is off in
+    Watching: no time is free by default."""
     start = datetime.datetime.now().astimezone()
-    done = run_gog(["--readonly", "calendar", "events", "-a", account, "--from", start.isoformat(timespec="seconds"),
-                    "--to", (start + datetime.timedelta(days=days)).isoformat(timespec="seconds"), "--max", "250"], timeout=40)
+    done = project_gog("google-calendar", [
+        "--readonly", "calendar", "events", "-a", account, "--from", start.isoformat(timespec="seconds"),
+        "--to", (start + datetime.timedelta(days=days)).isoformat(timespec="seconds"), "--max", "250"])
     if done.returncode != 0:
         raise RuntimeError(f"gog calendar exit {done.returncode}")
     found = []
@@ -7309,12 +7393,15 @@ def write_drafts(slug: str, cards: list[dict], mail: list[dict], shown: list[dic
     waiting = {c["message"] for c in cards if c.get("waiting") or c.get("held")}
     items = [a for a in brief.get("actions") or [] if a.get("who") == "you" and not a.get("waits_on")
              and not any(e.get("kind") == "card" and e.get("message") in waiting for e in a["evidence"])]
+    # What was written from mail while it was on stays ready with it off: it can't be written again.
+    stay = [] if watching_on("mail") else [d for d in shown_drafts(project, store) if d["kind"] == "mail"
+                                           or any(e.get("kind") == "mail" for e in d.get("evidence") or [])]
     accounts = calendar_accounts() if items and page_drafts(project, store) else []
     model = projects_model() if accounts else None
     old = project.get("drafts") or []
     if not model:
-        if old:
-            keep_drafts(slug, [], None)
+        if old and stay != old:
+            keep_drafts(slug, stay, project.get("drafted") if stay else None)
         return
     # What's here stays while its item is open and nothing under it moved. Only the rest is asked about, once.
     answers = answers_key(project)
@@ -7323,11 +7410,14 @@ def write_drafts(slug: str, cards: list[dict], mail: list[dict], shown: list[dic
     for draft in shown_drafts(project, store) if seen["items"] else []:
         if draft.get("basis") in basis:
             kept.append(draft | {"for": basis[draft["basis"]]["text"]})
-    asking = {b: a for b, a in basis.items() if b not in seen["items"]
-              or (b not in {d.get("basis") for d in kept} and any(d.get("basis") == b for d in old))}
+    kept += [d for d in stay if d["id"] not in {k["id"] for k in kept}]
+    have_draft = {d.get("basis") for d in kept}
+    settled = [*basis, *(d["basis"] for d in stay if d.get("basis") and d["basis"] not in basis)]
+    asking = {b: a for b, a in basis.items() if b not in have_draft
+              and (b not in seen["items"] or any(d.get("basis") == b for d in old))}
     if not asking:
         if kept != old:
-            keep_drafts(slug, kept, {"answers": answers, "items": list(basis)})
+            keep_drafts(slug, kept, {"answers": answers, "items": settled})
         return
     items = list(asking.values())
     own, used = {a.lower() for a in accounts}, {t["account"] for t in mail}
@@ -7343,7 +7433,7 @@ def write_drafts(slug: str, cards: list[dict], mail: list[dict], shown: list[dic
         to = [a for a in (newest.get("to") if newest.get("sent") else newest.get("reply")) or [] if a not in own][:6]
         if not newest.get("id") or not to:
             continue
-        done = run_gog(["gmail", "get", newest["id"], "--account", thread["account"]], timeout=40)
+        done = project_gog("mail", ["gmail", "get", newest["id"], "--account", thread["account"]])
         body = readable_mail(str(json.loads(done.stdout).get("body") or "")) if done.returncode == 0 else ""
         threads[f"m{index}"] = {"account": thread["account"], "subject": thread["subject"], "message": newest["id"], "to": to,
                                 "cc": [a for a in newest.get("cc") or [] if a not in own and a not in to][:6]}
@@ -7353,6 +7443,7 @@ def write_drafts(slug: str, cards: list[dict], mail: list[dict], shown: list[dic
     # that only turned up inside an email.
     named = " ".join(json.dumps(e, ensure_ascii=False) for e in shown if e["id"][0] in "ocr")
     people = {a.lower() for a in [*(brief.get("people") or []), *EMAIL_IN_TEXT.findall(named)]} - own
+    people -= {a.lower() for d in stay for a in EMAIL_IN_TEXT.findall(d.get("to") or "")}  # one to them is ready already
     try:
         busy = busy_times(account)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
@@ -7363,11 +7454,12 @@ def write_drafts(slug: str, cards: list[dict], mail: list[dict], shown: list[dic
              "open items": [{"item": i, "text": a["text"]} for i, a in enumerate(items, 1)], "threads": material,
              "people": sorted(people), "what's known": [e for e in shown if e["id"][0] != "m"],
              "still to be decided by the owner": [d["question"] for d in brief.get("decisions") or []] + (brief.get("questions") or []),
-             "already dealt with": [x["for"] for x in (project.get("closed") or {}).values()],
+             "already dealt with": [x["for"] for x in [*(project.get("closed") or {}).values(), *stay]],
              **({"due": project["due"]["date"]} if project.get("due") else {}),
              **({"busy": [{"from": spell(b), "to": spell(e), "with": t} for b, e, t in busy]} if busy is not None else {})}
     have = said_numbers([*material, *asked["what's known"], {"due": asked.get("due"), "items": [a["text"] for a in items]}])
-    messages = [{"role": "system", "content": DRAFT_INSTRUCTIONS.format(owner=owner, most=DRAFTS_KEPT)},
+    unseen = MAIL_UNSEEN.format(owner=owner[:1].upper() + owner[1:]) if brief_seen(brief)["mail"] != "read" else ""
+    messages = [{"role": "system", "content": DRAFT_INSTRUCTIONS.format(owner=owner, most=DRAFTS_KEPT) + unseen},
                 {"role": "user", "content": json.dumps(asked, ensure_ascii=False)}]
     response = front_request(model, messages, None, max_tokens=4000, post=post, temperature=0.2, seconds=BACKFILL_SECONDS)
     answer = model_answer(re.sub(r"<think>.*?(</think>|$)", "", str(
@@ -7379,7 +7471,7 @@ def write_drafts(slug: str, cards: list[dict], mail: list[dict], shown: list[dic
                 and not (draft["kind"] == "hold" and any(d["kind"] == "hold" for d in made)):
             made.append(draft | {"basis": based[draft["for"]]})
             about.add(draft["for"])
-    keep_drafts(slug, made[:DRAFTS_KEPT], {"answers": answers, "items": list(basis)})
+    keep_drafts(slug, made[:DRAFTS_KEPT], {"answers": answers, "items": settled})
 
 
 def keep_drafts(slug: str, drafts: list[dict], drafted: dict | None) -> None:
@@ -7630,6 +7722,15 @@ def bots_answer(evidence: dict, log: list[dict]) -> bool:
 def already_asked(slug: str, item: dict, project: dict, due: str | None) -> bool:
     """Whether an item was asked for and nothing since calls for asking again. `due` is its day, already here."""
     log, marks = asked_log(project), project.get("prepared") or {}
+    # With Mail off an item can't cite the emails it did when it was asked for, so the rest of what it cites says it's
+    # the same one.
+    if not watching_on("mail"):
+        cites = lambda evidence: {(e.get("kind"), e.get("title"), e.get("at")) for e in evidence or [] if e.get("kind") not in ("mail", "talk")}
+        for x in log:
+            if item.get("same_as") or ("same_as" in item and not same_words(x["text"], item["text"])):
+                continue  # the brief saw what was asked for, and says which it is or that it's another
+            if any(e.get("kind") == "mail" for e in x.get("evidence") or []) and cites(x["evidence"]) & cites(item.get("evidence")):
+                item = item | {"same_as": x["id"]}
     # Asked ahead of its day, or before that day was moved later, doesn't count once the day comes.
     early = lambda at: bool(due) and datetime.date.fromtimestamp(at).isoformat() < due
     if (repeats := next((x for x in log if x["id"] == item.get("same_as")), None)):
@@ -8198,7 +8299,7 @@ def start_brief(slug: str, cards: list[dict], post=None) -> bool:
     area = store["areas"].get(project.get("area") or "") or {}
     record = project_record(project, area)
     if done.get("rules") == area_rules(area) and done.get("key") == brief_key(cards, project) and time.time() - float(done.get("at") or 0) < BRIEF_EVERY \
-            and done.get("record_at") == (record or {}).get("at") and done.get("notes_at") == notes_at(project, area):
+            and not mail_switched(done) and done.get("record_at") == (record or {}).get("at") and done.get("notes_at") == notes_at(project, area):
         return False
     if (updates.get(slug) or {}).get("running"):
         return True  # it writes the brief last, from what it's reading now
@@ -8263,8 +8364,8 @@ def pages_due(now: float) -> list[tuple[str, list[dict]]]:
         at = float(done.get("at") or 0)
         moved = done.get("key") != brief_key(entries, project) or done.get("notes_at") != notes_at(project, area) \
             or done.get("record_at") != (project_record(project, area) or {}).get("at")
-        # What the owner changed about the area doesn't wait its turn.
-        ruled = bool(done) and done.get("rules") != area_rules(area)
+        # What the owner changed about the area, or about reading mail, doesn't wait its turn.
+        ruled = bool(done) and (done.get("rules") != area_rules(area) or mail_switched(done))
         if at < morning or ruled or (moved and now - at >= PAGE_GAP):
             day = (project_due(project, area) or {}).get("date") or "9999"
             due.append(((state != "focus", day, at), slug, entries))
@@ -9195,7 +9296,7 @@ def new_project(fields: dict, ask=finder_ask, build=None) -> dict:
     """Makes a project from as little or as much as the owner wrote, and starts filling its page. When they already
     have it, says which instead, unless they've said to go ahead."""
     if not integration_on("subjects"):
-        raise VoiceError("Turn on Projects in Settings first.")
+        raise VoiceError("Turn on Projects in Settings, under Features.")
     text = str(fields.get("text") or "").strip()[:4000]
     if not subject_slug(text):
         raise VoiceError("Say what it is, in a couple of words or more.")
@@ -9259,7 +9360,7 @@ def update_project(name: str, run=subprocess.run, post=None, wait: bool = False,
     """Starts bringing a project up to date, unless it already is being. `build` is the first time, which reads the
     chosen chats for it too."""
     if not integration_on("subjects"):
-        raise VoiceError("Turn on Projects in Settings first.")
+        raise VoiceError("Turn on Projects in Settings, under Features.")
     store = load_projects()
     slug = project_slug(subject_slug(name), store)
     project = store["projects"].get(slug)
@@ -10299,7 +10400,7 @@ def set_model(profile: str, model: str, provider: str, confirmed: bool) -> dict:
     if result.get("confirm_required"):
         return {"confirm": result.get("confirm_message") or "This model needs confirmation."}
     if not (result.get("applied") or {}).get("model"):
-        raise VoiceError("Hermes didn't accept that model. Check that its provider is signed in on your Mac.")
+        raise VoiceError(f"Hermes didn't accept that model. Check that its provider is signed in on your {host_word()}.")
     return {"ok": True}
 
 
@@ -10366,7 +10467,7 @@ def voice_status() -> dict:
         mac = mac_call_status()
     except Exception as error:  # a config Hermes can't read mustn't hide the other services
         print(f"voice status: {type(error).__name__}", flush=True)
-        mac = {"available": False, "reason": "Hermes's settings on your Mac couldn't be read", "models": [], "model": None}
+        mac = {"available": False, "reason": f"Hermes's settings on your {host_word()} couldn't be read", "models": [], "model": None}
     return {"subscription": subscription, "api": {"available": OPENAI_KEY.exists(), "reason": None}, "mac": mac,
             "dictation": dictation_status()}
 
@@ -10732,11 +10833,11 @@ def mac_call_status() -> dict:
     stt = stt if isinstance(stt, dict) else {}
     reason = None
     if not mac_calls_on():
-        reason = "Switched off in Integrations"
+        reason = "Switched off under Voice in Settings"
     elif not hermes_hears() or not (HOME / "hermes-agent/tools/tts_tool.py").exists():
-        reason = "Update Hermes on your Mac first"
+        reason = f"Update Hermes on your {host_word()} first"
     elif stt.get("enabled") is False:
-        reason = "Turn on Hermes's speech-to-text on your Mac first"
+        reason = f"Turn on Hermes's speech-to-text on your {host_word()} first"
     elif not models:
         reason = "Hermes has no model this can talk with yet"
     # Hermes picks a way to hear by itself when none is set, and speaks with Edge's voice.
@@ -10798,7 +10899,7 @@ for line in sys.stdin:
                 answer = None
             if not isinstance(answer, dict):
                 self.stop_locked()
-                raise VoiceError("Your Mac's voice didn't answer.")
+                raise VoiceError(f"Your {host_word()}'s voice didn't answer.")
             self.used = time.time()
             return answer
 
@@ -10852,7 +10953,7 @@ def hear_on_mac(audio: bytes, worker: VoiceWorker | None = None) -> str:
         if NOTHING_HEARD.search(str(answer.get("error") or "")):
             return ""
         print(f"local call: hearing failed: {clipped(str(answer.get('error') or ''), 160)}", flush=True)
-        raise VoiceError("Your Mac couldn't make out that audio. Check Hermes's speech-to-text on your Mac.")
+        raise VoiceError(f"Your {host_word()} couldn't make out that audio. Check Hermes's speech-to-text there.")
     return " ".join(str(answer.get("transcript") or "").split())
 
 
@@ -10864,7 +10965,7 @@ def speak_through_worker(text: str, worker: VoiceWorker | None = None, run=subpr
         # Only a file made in this folder, whatever the tool says it wrote.
         if not answer.get("success") or made.parent.resolve() != work.resolve() or not made.is_file():
             print(f"local call: speaking failed: {clipped(str(answer.get('error') or ''), 160)}", flush=True)
-            raise VoiceError("The Mac's voice didn't answer. Check Hermes's voice on your Mac.")
+            raise VoiceError(f"Your {host_word()}'s voice didn't answer. Check Hermes's voice there.")
         return playable_sound(made, work, run)
 
 
@@ -10877,10 +10978,6 @@ dictation_idle_timer: threading.Timer | None = None
 dictation_idle_lock = threading.Lock()
 # How the last stretch went since the bridge started: True, False, or None before any.
 last_dictation: dict = {}
-
-
-def host_word() -> str:
-    return "Mac" if IS_MAC else "server"
 
 
 def mac_dictation_on() -> bool:
@@ -10898,7 +10995,7 @@ def dictation_status() -> dict:
     provider = str(stt.get("provider") or "").strip() or None
     reason = None
     if not mac_dictation_on():
-        reason = "Switched off in Integrations"
+        reason = "Switched off under Voice in Settings"
     elif not hermes_hears():
         reason = f"Update Hermes on your {host_word()} first"
     elif stt.get("enabled") is False:
@@ -11046,7 +11143,7 @@ def tidy_dictation(text: str, post=None) -> dict:
     if len(text) > TIDY_MAX_CHARS:
         raise ValueError("too long")
     if not dictation_tidy_on():
-        raise VoiceError("Tidying dictation is switched off in Integrations")
+        raise VoiceError("Tidying dictation is switched off under Voice in Settings")
     model = front_default(front_models())
     if not model:
         raise VoiceError(f"There's no model on your {host_word()} to tidy dictation with")
@@ -11105,7 +11202,7 @@ def front_request(model_id: str, messages: list, tools: list | None, max_tokens:
     if model_id.startswith(HERMES_MODEL):
         provider, _, model = model_id[len(HERMES_MODEL):].partition("/")
         if not model or not model_choice_ok(model, provider):
-            raise VoiceError("That model isn't set up in Hermes on your Mac")
+            raise VoiceError(f"That model isn't set up in Hermes on your {host_word()}")
         job = {"op": "think", "provider": provider, "model": model, "messages": messages, "tools": tools,
                "max_tokens": max_tokens, "timeout": seconds}
         if post:
@@ -11113,12 +11210,12 @@ def front_request(model_id: str, messages: list, tools: list | None, max_tokens:
         answer = (worker or voice_worker).ask(job, timeout=seconds + 5)
         if not answer.get("success"):
             print(f"voice: the call's model failed: {clipped(str(answer.get('error') or ''), 60)}", flush=True)
-            raise VoiceError("The call's model didn't answer. Check that Hermes is signed in to it on your Mac.")
+            raise VoiceError(f"The call's model didn't answer. Check that Hermes is signed in to it on your {host_word()}.")
         return answer
     provider, _, model = model_id.partition("/")
     entry = front_providers().get(provider)
     if not entry or not model:
-        raise VoiceError("That model isn't set up in Hermes on your Mac")
+        raise VoiceError(f"That model isn't set up in Hermes on your {host_word()}")
     base = str(entry["base_url"]).rstrip("/")
     body = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
     if tools:
@@ -11150,8 +11247,8 @@ def front_request(model_id: str, messages: list, tools: list | None, max_tokens:
                 continue
             raise VoiceError(f"The call's model refused ({error.code})")
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-            raise VoiceError("The call's model didn't answer. Check that it's running on your Mac.")
-    raise VoiceError("The call's model didn't answer. Check that it's running on your Mac.")
+            raise VoiceError(f"The call's model didn't answer. Check that it's running on your {host_word()}.")
+    raise VoiceError(f"The call's model didn't answer. Check that it's running on your {host_word()}.")
 
 
 def front_answer(response: dict) -> tuple[str, str | None, list]:
@@ -11262,7 +11359,7 @@ def start_local_call(header: str | None, fields: dict, persona: str | None = Non
         raise VoiceError(status["reason"])
     model = str(fields.get("model") or "") or status["model"]
     if model not in {entry["id"] for entry in status["models"]}:
-        raise VoiceError("That model isn't set up in Hermes on your Mac")
+        raise VoiceError(f"That model isn't set up in Hermes on your {host_word()}")
     persona = live_persona() if persona is None else persona
     prune_local_calls()
     call = {"id": secrets.token_urlsafe(18), "profile": voice_profile(header, profile or None) or profile,
@@ -11270,7 +11367,7 @@ def start_local_call(header: str | None, fields: dict, persona: str | None = Non
             "messages": [], "started": time.time(), "used": time.time(), "lock": threading.Lock()}
     with local_calls_lock:
         if len(local_calls) >= LOCAL_CALLS_MAX:
-            raise VoiceError("Too many calls are open on your Mac. Hang up one and try again.")
+            raise VoiceError(f"Too many calls are open on your {host_word()}. Hang up one and try again.")
         local_calls[call["id"]] = call
     warm_local_call(call)
     return {"call": call["id"], "model": model}
@@ -11283,7 +11380,7 @@ def local_call(fields: dict, header: str | None) -> dict:
     if not call or not authorized(header, call["profile"] or None):
         raise LookupError("That call has ended")
     if not mac_calls_on():
-        raise PermissionError("Calls on your Mac are switched off")
+        raise PermissionError(f"Calls on your {host_word()} are switched off, under Voice in Settings")
     call["used"] = time.time()
     return call
 
@@ -11633,7 +11730,7 @@ def ensure_tidings(run=subprocess.run) -> None:
                capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, env=hermes_env())
     if done.returncode != 0 or not home.is_dir():
         print(f"tidings: profile create exit {done.returncode}", flush=True)
-        raise VoiceError("Hermes couldn't set up Tidings. Check that Hermes is up to date on your Mac.")
+        raise VoiceError(f"Hermes couldn't set up Tidings. Check that Hermes is up to date on your {host_word()}.")
     strip_tidings_profile(home)
     print("tidings: profile made", flush=True)
 
@@ -12336,7 +12433,7 @@ def run_tidings(run=subprocess.run) -> None:
             if done.returncode != 0 and starting:
                 problem = "Your bots are still starting. Tidings will look again in a few minutes."
             elif done.returncode != 0:
-                problem = "Tidings couldn't run. Check its model in Settings."
+                problem = "Tidings couldn't run. Check its model in Settings, under Features."
             else:
                 answer = done.stdout
                 cards = tidings_cards(answer, bots, state["web"], material, opens, state["kinds"], state["limit"])
@@ -12352,7 +12449,7 @@ def run_tidings(run=subprocess.run) -> None:
                     card["run"] = run_id
         except (OSError, subprocess.SubprocessError) as error:
             print(f"tidings: run {type(error).__name__}", flush=True)
-            problem = "Tidings couldn't run. Check its model in Settings."
+            problem = "Tidings couldn't run. Check its model in Settings, under Features."
         finally:
             query.unlink(missing_ok=True)
     with tidings_lock:
@@ -13120,10 +13217,11 @@ WATCH_SOURCES = {
                  "detail": "When you arrive at or leave a place you've saved, never a trail of where you go"},
     "focus": {"title": "Focus", "where": "phone", "uses": [],
               "detail": "Which Focus is on"},
-    "google-calendar": {"title": "Google Calendar", "where": "mac", "uses": ["Meeting prep", "Notice as it happens"],
-                        "detail": "Meetings on the Google accounts signed in on your Mac: when, the title and who's invited"},
-    "mail": {"title": "Mail", "where": "mac", "uses": ["Meeting prep", "Notice as it happens"],
-             "detail": "Gmail on your Mac: who mail is from, the subject and the first lines"},
+    "google-calendar": {"title": "Google Calendar", "where": "mac", "uses": ["Meeting prep", "Notice as it happens", "Projects"],
+                        "detail": f"Meetings on the Google accounts signed in on your {host_word()}: when, the title and who's invited"},
+    "mail": {"title": "Mail", "where": "mac", "uses": ["Meeting prep", "Notice as it happens", "Projects"],
+             "detail": f"Gmail on your {host_word()}: who mail is from, the subject and the first lines. "
+                       "Projects also reads the whole of an email it writes a reply to"},
     "messages": {"title": "Messages", "where": "mac", "uses": [],
                  "detail": "New texts: who they're from and the first lines"},
     "notes": {"title": "Notes", "where": "mac", "uses": [],
@@ -14122,7 +14220,7 @@ def speak_on_mac(text: str, run=subprocess.run) -> tuple[bytes, str]:
         # Only a file made in this folder, whatever the tool says it wrote.
         if done.returncode != 0 or made is None or made.parent.resolve() != work.resolve() or not made.is_file():
             print(f"speech: hermes exit {done.returncode}{': ' + said if said else ''}", flush=True)
-            raise VoiceError("The Mac's voice didn't answer. Check Hermes's voice on your Mac.")
+            raise VoiceError(f"Your {host_word()}'s voice didn't answer. Check Hermes's voice there.")
         return playable_sound(made, work, run)
 
 
@@ -14134,7 +14232,7 @@ def playable_sound(made: pathlib.Path, work: pathlib.Path, run=subprocess.run) -
                       str(playable)], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
         if turned.returncode != 0 or not playable.is_file():
             print(f"speech: ffmpeg exit {turned.returncode}", flush=True)
-            raise VoiceError("The Mac's voice made a sound file this device can't play. It needs ffmpeg on the Mac.")
+            raise VoiceError(f"Your {host_word()}'s voice made a sound file this device can't play. It needs ffmpeg there.")
         made = playable
     return made.read_bytes(), SPEECH_TYPES[made.suffix.lower()]
 
@@ -14163,7 +14261,7 @@ def speech(fields: dict, run=subprocess.run) -> tuple[bytes, str]:
         return speak_with_openai(text)
     if fields.get("voice") == "mac":
         return speak_on_mac(text, run)
-    raise VoiceError("Pick the Mac's voice or OpenAI.")
+    raise VoiceError(f"Pick your {host_word()}'s voice or OpenAI.")
 
 
 def session_title(home: pathlib.Path, session_id: str) -> str | None:
