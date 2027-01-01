@@ -2,6 +2,18 @@
 
 Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
 
+## Safety settings take an allowed device (2026-12-31, bridge 0.75.67)
+
+- Turning a bot's approvals off, Always Allow, lifting a pause, and shortcut or plugin commands take a device allowed the computer.
+  Removing a device, or letting a mini app run its program, takes a device's own key. Hermes's own API is passed only the changes the app makes, so deleting a chat isn't.
+- **Bridge tests, over HTTP with Hermes faked:** each of those as a bot's key, a device and an allowed device, with aliases, odd
+  spacing and case, unknown commands, escaped paths and a body that reads two ways. The names, and the words that lift a
+  pause or approve for good, are checked against the installed Hermes's source.
+- **App tests:** a command this device can't run isn't suggested, and typing it still gets the reason. Pairing more bots keeps the
+  key this device holds while it works, and takes the new one when it doesn't.
+- **Not tested:** a real gateway, a real phone on either build, and the refusals as they look on screen.
+- Until **Only these devices** is on, a bot's key can still be traded for a device key, which gets everyday access to every bot.
+
 ## Siri says what's waiting and reads the brief (2026-12-31, not in a build yet)
 
 - **What's Waiting** and **Brief Me**, as Siri phrases and Shortcuts actions. They need no bridge update.
@@ -13,7 +25,8 @@ Last updated 2026-12-31. Update this when something is confirmed, breaks, or the
   what's waiting with the server gone, Hermit's lock, and unpaired. Hermit never came to the front.
   That was before the review's fixes, which only the app tests have covered.
 - The Mac app builds.
-- **Not tested:** Siri itself, hearing any phrase or reading aloud, a real phone, a locked phone, a real brief or a real
+- **On a real phone:** asked by voice in Hermit Dev on 2026-12-31, and it worked.
+- **Not tested:** a locked phone, a real brief or a real
   computer, how it does over a slow connection, and passing the words to another action.
 
 ## Hermit does what it says (2026-12-31, bridge 0.75.67)

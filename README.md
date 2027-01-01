@@ -751,13 +751,17 @@ send the crash report. Nothing leaves the device until someone taps Send.
   removes one by itself, which is what to do if a phone is lost. A device paired by code gets its own key,
   one paired earlier moves to its own by itself the next time Hermit opens, and **Only these devices** makes the server
   refuse the keys every device used to share. The screen says when those were last used. Removing a device ends its
-  notifications and anything it has open. The others are told when a new device gets a key.
+  notifications and anything it has open. Any device with its own key can remove any other. The others are told when a new device gets a key.
   **Disconnect** also removes saved chats, pinned cards and what the widgets show.
 - **The computer, device by device:** the **Computer** switch beside each device there allows it the Mac's
   screen, the bot browser, saved logins, and turning on what Hermit watches. The first device is chosen on the
   Mac itself: run `hermes hermit setup --computer` in a terminal there and pick it from the list. After that, a
   device that's allowed can allow another. One allowed the terminal has it already. Each still has its own
   switch under Integrations, and only an allowed device can turn those on, or the Terminal's.
+- **A bot's safety settings** take a device allowed the computer too: Always Allow on an approval, commands such as
+  `/approvals off`, `/yolo` and `/pause off`, and your own shortcut and plugin commands, which can do anything. Other
+  devices still allow something once or for one chat, pause new work, and run everyday commands. The list of commands
+  leaves out what a device can't run, and typing one says why.
 - **Sending, device by device:** **Send mail and invites** beside each device lets Send work there, on cards and on a project's
   page. Devices paired before bridge 0.75.61 keep it. On a new install the first is chosen on the computer, with
   `hermes hermit setup --mail`, and it can allow the others. One allowed the computer or the terminal has it already.
@@ -1317,16 +1321,18 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /pair/proxy` | The sign-in proxy's word | Pair with no code once a trusted proxy vouches for an allowed email (off unless setup turns it on) |
 | `GET /cards/kinds` | Any key | Every saved card design, each bot's and the shared ones, with previews |
 | `POST /cards/kinds` | Any key | Turn a card design off or on, or delete it |
-| `ANY /hermes/<profile>/...` | A device key, or that profile's key | Passed to that profile's own API with its real key put in |
+| `ANY /hermes/<profile>/...` | A device key, or that profile's key | Passed to that profile's own API with its real key put in: any read, and only the changes the app makes. An approval's "always" takes a device allowed the computer |
 | `GET /access/devices` | Any key | The devices that hold a key of their own, and whether only those are accepted |
-| `POST /access/enroll`, `/access/revoke`, `/access/settings` | Any key | Give a device its own key, take one away, or stop accepting profile keys |
+| `POST /access/enroll` | Any key | Give a device its own key |
+| `POST /access/revoke` | Any device's own key | Take a device's key away |
+| `POST /access/settings` | A device key. To accept profile keys again, one allowed the computer | Stop accepting profile keys, or accept them again |
 | `POST /access/terminal`, `/access/computer`, `/access/mail` | A device key already allowed it | Allow another device the terminal, or the screen, bot browser, saved logins and Watching, or sending mail and invites |
 | `GET /updates/bridge`, `POST /updates/bridge` | Any key | The installed and published plugin versions, and start an update |
 | `GET /updates/mac`, `/updates/mac/download` | Any key | A Mac build hosted on this Mac, from an older setup. The app reads `mac.json` on `hermit-bridge` first |
 | `GET /bots/<profile>/files`, `GET` and `POST /bots/<profile>/file` | That profile's key | A bot's soul, memory and skills: the list, one file, and saving one |
 | `GET /files?profile=&path=` | That profile's key | A document or image a bot named, from its folder |
 | `GET /bots/<profile>/bar`, `POST /bots/<profile>/bar[/values]` | That profile's key | A bot's status bar and its setup |
-| `GET /bots/<profile>/apps`, `POST .../apps/<name>/open`, `/server`, `/secret` | That profile's key | Mini apps: the list, opening one, and allowing or stopping its server |
+| `GET /bots/<profile>/apps`, `POST .../apps/<name>/open`, `/server`, `/secret` | That profile's key. Allowing a server takes a device key | Mini apps: the list, opening one, and allowing or stopping its server |
 | `GET /apps/<token>/...` | The token in the address | A mini app's own pages and its server's `api/` |
 | `GET /calls?profile=&session=`, `POST /calls` | That profile's key | Call transcripts for a chat, or save one |
 | `GET /search?q=` | Any key | Find messages across every bot's Bot Chat |
@@ -1351,10 +1357,10 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /dictation/tidy` | Any key | JSON `{"text"}`: what was dictated, tidied by the model calls use (punctuation, numbers, spoken corrections), or handed back as it was when the answer strays from the words. Refused while Tidy dictation is off |
 | `GET /dictation/status` | Any key | Whether the Mac can write out dictation. `?check=1` also wakes its hearing and says how the last stretch went |
 | `GET /controls?profile=&session=` | That profile's key | What a turn is waiting on |
-| `POST /controls/respond` | That profile's key | Answer an approval or question |
+| `POST /controls/respond` | That profile's key. "always" takes a device allowed the computer | Answer an approval or question |
 | `POST /controls/stop` | That profile's key | Interrupt the running turn |
 | `POST /controls/correct` | That profile's key | Steer or redirect the running turn with new text |
-| `POST /controls/session` | That profile's key | The chat's own controls: context breakdown, the command list, helpers, and running a slash command |
+| `POST /controls/session` | That profile's key | The chat's own controls: context breakdown, the command list, helpers, and running a slash command. Commands that can change a safety setting, run a program or spend money take a device allowed the computer, and `/pause` a device key |
 | `GET /mail/accounts` | Any key | Addresses `gog` can send from, cached for 10 minutes |
 | `POST /mail/send` | A device key allowed to send | Send a mail card once. `dry_run: true` checks without sending |
 | `GET /calendar/accounts` | Any key | Google accounts `gog` can make events with |
@@ -1447,6 +1453,10 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
 - **A device key isn't enough for the computer.** The terminal, the screen, the bot browser, saved logins, their
   switches, and turning on what Hermit watches take a device that's been allowed, since a pairing code or a
   bot's key is all it takes to get a device key. The first is allowed on the Mac, by someone typing there.
+- **Nor for a bot's safety settings.** Through the bridge, a bot's own key can't turn approvals off, allow a command for
+  good, lift a pause, let its own mini app run a program or remove a device. It can still answer an approval once, and use Hermes's own API at its own address,
+  where Hermit has no say. A bot with a terminal runs as you: it can edit its own settings and the bridge's files. Run
+  a bot you don't trust that far without a terminal, or as another user.
 - **Wrong keys:** twenty from one address in five minutes shut that address out for ten, right key or not.
   The address is the one the proxy in front of the bridge reports.
 - **Pairing codes:** the short code holds no keys. It's stored hashed, works once, expires in 10 minutes
