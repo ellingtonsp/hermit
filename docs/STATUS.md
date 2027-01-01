@@ -4,10 +4,11 @@ Last updated 2027-01-01. Update this when something is confirmed, breaks, or the
 
 ## Build 61 (2027-01-01, needs bridge 0.75.73)
 
-- Prepared, not released. It adds everything below down to build 60: Siri's answers, the Hermes page with its restart and people,
-  routine results, Settings in a new order, safer buttons, updates that wait, and approvals during dashboard setup.
+- Released 2027-01-01 to internal TestFlight and as the Mac update, not to outside testers or the App Store.
+- It adds everything below down to build 60: Siri's answers, the Hermes page with its restart and people, routine results,
+  Settings in a new order, safer buttons, updates that wait, and approvals during dashboard setup.
 - **Sessions switch:** it did nothing while another session was open, since the row was always shown there. It's now followed
-  everywhere, and the ⋯ menu has Back to Bot Chat. Checked in the iPhone simulator, not on a real phone.
+  everywhere, and the ⋯ menu has Back to Bot Chat. Checked in the iPhone simulator, and confirmed by a person using the app.
 
 ## Approvals while setting up through the dashboard (2027-01-01, app only)
 
