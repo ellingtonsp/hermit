@@ -171,7 +171,8 @@ history carries across surfaces. An open chat also picks up new messages from ot
 ### Approvals and Stop
 
 When a bot needs permission, an approval card shows the exact command in plain language, with Allow, Deny
-and choices such as "Allow for This Chat". The bridge watches every phone-started turn, so if you've left
+and choices such as "Allow for This Chat". When a bot asks to schedule several jobs at once, the card lists them with when
+each runs, and you can leave any of them out before you allow the rest. The bridge watches every phone-started turn, so if you've left
 the app you get a "Needs your OK" push, and the card is waiting when you open the chat. Stop cancels the
 running turn in Hermes, including a command already in progress.
 
@@ -205,7 +206,7 @@ arrives as a notification.
 When a bot needs your OK to run something, the activity shows what it wants to do with **Allow** and **Deny**,
 on the Lock Screen and in the expanded Dynamic Island. The phone has to be unlocked for either to count. The
 medium inbox widget has the same two buttons beside a bot that's waiting on an approval. A question that needs
-typing, or anything about a private project, has no buttons and opens the chat.
+typing, a list of jobs to choose from, or anything about a private project has no buttons and opens the chat.
 
 A turn you start away from the open app gets one too: a reply typed on a notification, an answer from the Lock
 Screen, a shortcut. The Mac starts it by push, and only on devices where Live Activities are on. A routine's
@@ -256,7 +257,8 @@ a button to its own chat with `solo: false`.
 
 ### Decisions in notifications
 
-Notifications carry the buttons. An approval has **Allow** and **Deny**, which need the phone unlocked. A
+Notifications carry the buttons. An approval has **Allow** and **Deny**, which need the phone unlocked, except one that
+lists several jobs, which opens the chat. A
 reply that ends on a question card has its choices, up to three. Every reply has **Reply**, so you can
 answer without opening the app. A card you've answered anywhere shows as Answered in the chat. iOS only lets
 the app start one while it's open, so turns started elsewhere don't appear.
@@ -516,7 +518,8 @@ Tidings**, but it reads nothing, and runs no model, until you choose which bots 
   guide flags. It uses that bot's own connectors. It's an ordinary Hermes routine named "Morning brief", so
   it also shows in Routines, and its notification has **Call**, which opens the bot's chat and calls it,
   with the brief as the latest message for the call to talk through, and **Reply**. With **Call me with it**
-  on, the bot rings you instead when the brief is ready.
+  on, the bot rings you instead when the brief is ready. Both need it to go to the bot's chat, so a brief you've set in Hermes to
+  go elsewhere, such as Telegram, stays there and has neither.
 - **Bot calls:** a bot can ring your iPhone or iPad like a phone call. **Settings → Notifications → Calls**
   has **Bots can call you**, off until you turn it on, for a bot that decides something needs a talk (it
   calls `hermit_call` with a reason, shown on the call screen), and **Routines that call you**, which ring
@@ -712,9 +715,10 @@ failed requests by status and shape with bot names and ids taken out, and Apple'
 the last week. No keys, server addresses or chat content. After Hermit closes unexpectedly it offers, once, to
 send the crash report. Nothing leaves the device until someone taps Send.
 
-- **Routines:** view, run, pause and resume Hermes scheduled jobs. **Archive when done** in a routine's
-  editor archives each run's session once it finishes, along with any sessions it opened in other bots
-  meanwhile, such as a daily report that asks every bot for theirs. The Mac checks every five minutes.
+- **Routines:** make, view, run, pause and resume Hermes scheduled jobs. A new routine's results go to its bot's chat. The
+  editor shows where an existing one's go, and can send them to the chat if Hermes was keeping them to itself.
+  **Archive when done** archives each run's session once it finishes, along with any sessions it opened in other
+  bots meanwhile, such as a daily report that asks every bot for theirs. The Mac checks every five minutes.
 - **Tools and skills:** browse toolsets and skills.
 - **Soul, Memory and Skills:** read and edit a bot's own files from its profile, in a Markdown editor. The
   Mac keeps the earlier version of anything you save.
@@ -1347,7 +1351,7 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /dictation/tidy` | Any key | JSON `{"text"}`: what was dictated, tidied by the model calls use (punctuation, numbers, spoken corrections), or handed back as it was when the answer strays from the words. Refused while Tidy dictation is off |
 | `GET /dictation/status` | Any key | Whether the Mac can write out dictation. `?check=1` also wakes its hearing and says how the last stretch went |
 | `GET /controls?profile=&session=` | That profile's key | What a turn is waiting on |
-| `POST /controls/respond` | That profile's key. "always" takes a device allowed the computer | Answer an approval or question |
+| `POST /controls/respond` | That profile's key. "always" takes a device allowed the computer | Answer an approval or question. `include` is the numbers of the jobs to keep, for an approval that lists several |
 | `POST /controls/stop` | That profile's key | Interrupt the running turn |
 | `POST /controls/correct` | That profile's key | Steer or redirect the running turn with new text |
 | `POST /controls/session` | That profile's key | The chat's own controls: context breakdown, the command list, helpers, and running a slash command. Commands that can change a safety setting, run a program or spend money take a device allowed the computer, and `/pause` a device key |
@@ -1614,6 +1618,7 @@ Debug builds accept launch settings through `SIMCTL_CHILD_*`, so keys never ente
 | `HERMES_AUTOSEND="text"` | Send a message on open |
 | `HERMES_BRIDGE=http://127.0.0.1:8660` | Use a bridge run by hand in place of the paired one |
 | `HERMES_CARD='{"card": {...}}'` | Show that card at the end of the opened chat |
+| `HERMES_APPROVAL=jobs` | With the demo, DevOps asks to schedule three jobs at once |
 | `HERMES_FILE=<full path>` | Open that file over whatever screen is up |
 | `HERMES_RECAP=30` | Treat the opened chat as last seen that many hours ago |
 | `HERMES_WINDOW=900x700`, `HERMES_CALL=1`, `HERMES_UPDATE_FROM=15` | Mac only: hold the window size, start a call on opening a chat, pretend to be an older build |

@@ -422,6 +422,8 @@ struct ChatControls: Decodable, Sendable {
     /// The line the bot pinned under the header, and its mini apps. Absent from an older Mac setup.
     var status: PinnedStatus? = nil
     var apps: [MiniApp]? = nil
+    /// The Mac passes on which jobs an approval keeps. Absent from an older one, which drops them.
+    var choosesJobs: Bool? = nil
 }
 
 /// One line a bot keeps under its chat's header. Tapping it can open a link or one of its mini apps.
@@ -841,18 +843,22 @@ struct PendingControl: Decodable, Identifiable, Equatable, Sendable {
     let question: String?
     let choices: [String]
     let multiSelect: Bool
+    /// Several jobs a bot asks to schedule at once, to choose from. See `ProposedJob`.
+    let jobs: [ProposedJob]
+    /// It lists jobs this build can't read, so they can't be shown and mustn't be allowed.
+    let jobsUnreadable: Bool
 
     var id: String { promptId }
 
     enum CodingKeys: String, CodingKey {
-        case kind, command, description, question, choices
+        case kind, command, description, question, choices, jobs
         case promptId = "prompt_id"
         case executionGeneration = "execution_generation"
         case multiSelect = "multi_select"
     }
 
     init(kind: String, promptId: String, executionGeneration: Int, command: String? = nil,
-         description: String? = nil, question: String? = nil, choices: [String], multiSelect: Bool = false) {
+         description: String? = nil, question: String? = nil, choices: [String], multiSelect: Bool = false, jobs: [ProposedJob] = []) {
         self.kind = kind
         self.promptId = promptId
         self.executionGeneration = executionGeneration
@@ -861,6 +867,8 @@ struct PendingControl: Decodable, Identifiable, Equatable, Sendable {
         self.question = question
         self.choices = choices
         self.multiSelect = multiSelect
+        self.jobs = jobs
+        jobsUnreadable = false
     }
 
     init(from decoder: Decoder) throws {
@@ -873,6 +881,12 @@ struct PendingControl: Decodable, Identifiable, Equatable, Sendable {
         question = try? container.decodeIfPresent(String.self, forKey: .question)
         choices = (try? container.decodeIfPresent([String].self, forKey: .choices)) ?? []
         multiSelect = ((try? container.decodeIfPresent(Bool.self, forKey: .multiSelect)) ?? nil) ?? false
+        let listed = container.contains(.jobs) && (try? container.decodeNil(forKey: .jobs)) != true
+        let found = listed ? try? container.decode([ProposedJob].self, forKey: .jobs) : []
+        // Two with one number couldn't be told apart in the answer.
+        let readable = found.map { Set($0.map(\.index)).count == $0.count } ?? false
+        jobs = readable ? found ?? [] : []
+        jobsUnreadable = !readable
     }
 }
 
@@ -925,7 +939,7 @@ struct Job: Decodable, Identifiable, Sendable {
     var lastRunAt: String? = nil
     var lastError: String? = nil
     /// Where its result goes: "bot-chat" puts it in the bot's chat, which notifies; "local" keeps it in Hermes only.
-    var deliver: String? = nil
+    @CommaSeparated var deliver: String? = nil
     var `repeat`: Repeat? = nil
     /// The run going on right now. Nil when there's none, or from an older Hermes.
     var liveExecution: Live? = nil

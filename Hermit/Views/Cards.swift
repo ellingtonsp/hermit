@@ -3,8 +3,17 @@ import SwiftUI
 /// A gated tool call. The agent stays parked until this is answered.
 struct ApprovalCard: View {
     let control: PendingControl
+    /// The numbers of the jobs taken off its list, when it has one.
+    var leftOut: Set<Int> = []
+    /// Why its jobs can't be allowed here. Deny still works.
+    var problem: String?
+    var toggle: (Int) -> Void = { _ in }
     let respond: (String) -> Void
     @Environment(\.cardInset) private var cardInset
+
+    private var keptCount: Int { control.jobs.count { !leftOut.contains($0.index) } }
+    private var canAllow: Bool { !control.choosesJobs || (problem == nil && keptCount > 0) }
+    private var allowTitle: String { control.allowTitle(leavingOut: leftOut) }
 
     private func title(for choice: String) -> String {
         switch choice {
@@ -18,16 +27,18 @@ struct ApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Image(systemName: "terminal")
+                Image(systemName: control.choosesJobs ? "clock" : "terminal")
                     .font(.system(size: scaled(14), weight: .medium))
                     .frame(width: 30, height: 30)
                     .background(Theme.fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 Text("Approval").font(.system(size: scaled(17)))
             }
-            if let description = control.description, !description.isEmpty {
+            if control.choosesJobs {
+                jobs
+            } else if let description = control.description, !description.isEmpty {
                 Text(description).font(.system(size: scaled(18), weight: .semibold))
             }
-            if let command = control.command, !command.isEmpty {
+            if !control.choosesJobs, let command = control.command, !command.isEmpty {
                 Text(command)
                     .font(.system(size: scaled(14), design: .monospaced))
                     .foregroundStyle(Theme.primary)
@@ -37,17 +48,20 @@ struct ApprovalCard: View {
                     .textSelection(.enabled)
             }
             HStack {
-                Menu {
-                    ForEach(control.choices.filter { $0 != "deny" }, id: \.self) { choice in
-                        Button(title(for: choice)) { respond(choice) }
+                // The other choices let the bot schedule later jobs with no card, so a list offers only these.
+                if !control.choosesJobs {
+                    Menu {
+                        ForEach(control.choices.filter { $0 != "deny" }, id: \.self) { choice in
+                            Button(title(for: choice)) { respond(choice) }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Needs approval")
+                            Image(systemName: "chevron.down").font(.system(size: scaled(11), weight: .semibold))
+                        }
+                        .font(.system(size: scaled(16)))
+                        .foregroundStyle(Theme.secondary)
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Needs approval")
-                        Image(systemName: "chevron.down").font(.system(size: scaled(11), weight: .semibold))
-                    }
-                    .font(.system(size: scaled(16)))
-                    .foregroundStyle(Theme.secondary)
                 }
                 Spacer()
                 Button("Deny") {
@@ -61,13 +75,15 @@ struct ApprovalCard: View {
                     Haptics.card()
                     respond("once")
                 } label: {
-                    Text("Allow")
+                    Text(allowTitle)
                         .font(.system(size: scaled(16), weight: .medium))
                         .foregroundStyle(Theme.pillText)
                         .padding(.horizontal, 22)
                         .frame(height: scaledHeight(38))
                         .background(Theme.pill, in: Capsule())
                 }
+                .disabled(!canAllow)
+                .opacity(canAllow ? 1 : 0.4)
             }
             .buttonStyle(.plain)
         }
@@ -76,6 +92,64 @@ struct ApprovalCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
         .padding(.trailing, cardInset)
+    }
+
+    @ViewBuilder private var jobs: some View {
+        Text(control.jobs.isEmpty ? "Schedule some jobs?" : "Schedule these \(control.jobs.count) jobs?")
+            .font(.system(size: scaled(18), weight: .semibold))
+        ForEach(control.jobs) { job in
+            ProposedJobRow(job: job, isKept: !leftOut.contains(job.index)) {
+                Haptics.step()
+                toggle(job.index)
+            }
+        }
+        if !control.jobsNote.isEmpty {
+            Text(control.jobsNote).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+        }
+        if let problem {
+            Text(problem).font(.system(size: scaled(14))).foregroundStyle(Theme.danger)
+        }
+    }
+}
+
+/// One job on an approval that lists several: tap to leave it out or put it back.
+private struct ProposedJobRow: View {
+    let job: ProposedJob
+    let isKept: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        let parts = job.parts
+        HStack(alignment: .top, spacing: 12) {
+            Button(action: toggle) {
+                Image(systemName: isKept ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: scaled(22)))
+                    .foregroundStyle(isKept ? Theme.primary : Theme.tertiary)
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Button(action: toggle) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(job.name).font(.system(size: scaled(17), weight: .medium))
+                        if let when = parts.when {
+                            Text(when).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                        }
+                        // Never cut short: it's all part of what's agreed to, and where results go comes last.
+                        Text(parts.detail).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityAddTraits(isKept ? .isSelected : [])
+                .accessibilityHint(isKept ? "Leaves this job out" : "Puts this job back")
+            }
+            .opacity(isKept ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
     }
 }
 
