@@ -20,7 +20,22 @@ extension AppStore {
         // Needs first, then unread, keeping the inbox's order within each.
         let ordered = items.filter { $0.need != nil } + items.filter { $0.need == nil && $0.unread > 0 }
             + items.filter { $0.need == nil && $0.unread == 0 }
-        guard InboxSnapshot(items: ordered, updated: .now).save() else { return }
+        // With the lock on, nothing about a bot is left where the widgets read.
+        guard InboxSnapshot(items: AppLock.isOn ? [] : ordered, updated: .now).save() else { return }
+        Self.redrawWidgets()
+    }
+
+    /// The lock was turned on or off, or this is the first launch since widgets followed it.
+    func lockChanged() {
+        guard WidgetLock.isOn != AppLock.isOn else { return }
+        WidgetLock.set(AppLock.isOn)
+        Pins.share()
+        publishSnapshot()
+        Self.redrawWidgets()
+        LiveActivities.redraw()
+    }
+
+    private static func redrawWidgets() {
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadAllTimelines()
         #if !targetEnvironment(macCatalyst)
@@ -152,7 +167,10 @@ extension AppStore {
 
     /// What a control left for the app, if anything.
     func takeBotAction() {
-        if let request = BotAction.take() { act(request.action, profile: request.profile) }
+        guard let request = BotAction.take() else { return }
+        // A control with no bot picked means the first by name, which it can't look up while Hermit's lock is on.
+        let first = bots.min { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        if let profile = request.profile.isEmpty ? first?.profile : request.profile { act(request.action, profile: profile) }
     }
 
     /// Tells Siri the bots' names. Without this it never learns them, and a phrase with a bot's name in

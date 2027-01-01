@@ -64,7 +64,7 @@ struct DecisionTray: View {
                     if card.isMailDraft || card.message != nil {
                         DecisionChoiceButton(title: "Review", primary: true) { jump(current.id) }
                     } else {
-                        CardChoices(title: card.title ?? "Waiting on you", actions: (card.actions ?? []).filter { $0.message != nil },
+                        CardChoices(title: card.title ?? "Waiting on you", actions: card.answers,
                                     primary: card.primaryAction) { action in
                             chat.perform(action, onCard: current.id)
                         }

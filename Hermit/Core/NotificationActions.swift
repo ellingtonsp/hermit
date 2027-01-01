@@ -98,7 +98,9 @@ enum NotificationActions {
     private static func start(_ input: String, session: String, api: HermesAPI?) async -> Delivery? {
         guard let api else { return .notSent }
         do {
-            _ = try await Delivery.within(Delivery.backgroundLimit) { try await api.startRun(input: input, session: session) }
+            _ = try await Delivery.within(Delivery.backgroundLimit) {
+                try await api.startRun(input: ChatModel.withoutCalls(input), session: session)
+            }
             return nil
         } catch {
             return Delivery(error)

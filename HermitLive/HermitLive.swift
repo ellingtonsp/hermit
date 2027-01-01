@@ -22,6 +22,32 @@ extension Color {
     }
 }
 
+/// A widget's own view, or only that Hermit is locked while its lock is on.
+struct UnlessLocked<Content: View>: View {
+    @Environment(\.widgetFamily) private var family
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if !WidgetLock.isOn {
+            content
+        } else if family == .accessoryCircular {
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "lock.fill").font(.system(size: 20)).accessibilityLabel("Hermit is locked")
+            }
+        } else if family == .accessoryRectangular {
+            Label("Hermit is locked", systemImage: "lock.fill").font(.headline)
+        } else {
+            VStack(spacing: 4) {
+                Image(systemName: "lock.fill").font(.system(size: 18)).foregroundStyle(.gray)
+                Text("Hermit is locked").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                Text("Bots and cards show here while its lock is off").font(.system(size: 11))
+                    .foregroundStyle(.gray).multilineTextAlignment(.center)
+            }
+        }
+    }
+}
+
 /// The app saves a small copy of each face here, because the Dynamic Island won't draw large images.
 struct Face: View {
     let profile: String
@@ -43,6 +69,39 @@ struct Face: View {
         }
         .frame(width: size, height: size)
         .unredacted()
+    }
+}
+
+/// A bot's face on an activity, or a plain lock while Hermit's lock is on.
+private struct ActivityFace: View {
+    let bot: BotActivityAttributes
+    var size: CGFloat
+
+    var body: some View {
+        if WidgetLock.isOn {
+            Image(systemName: "lock.fill").font(.system(size: size * 0.5)).foregroundStyle(.secondary).frame(width: size, height: size)
+        } else {
+            Face(profile: bot.profile, color: bot.color, size: size)
+        }
+    }
+}
+
+extension BotActivityAttributes {
+    /// While Hermit's lock is on, an activity says that something is working or waits, and not who or what.
+    var shownName: String { WidgetLock.isOn ? "Hermit" : botName }
+    var shownColor: Color { WidgetLock.isOn ? .gray : color }
+}
+
+extension BotActivityAttributes.ContentState {
+    /// Without the step, the request, or Allow and Deny, which can't be answered unread, while the lock is on.
+    var shown: Self {
+        guard WidgetLock.isOn else { return self }
+        let said = switch phase {
+        case .working: "Working"
+        case .needs: "Needs you"
+        case .done: "Done"
+        }
+        return Self(phase: phase, status: said)
     }
 }
 
@@ -144,7 +203,7 @@ private struct Waiting: View {
     let context: ActivityViewContext<BotActivityAttributes>
 
     var body: some View {
-        let state = context.state
+        let state = context.state.shown
         if state.phase != .working {
             if let detail = state.detail {
                 Text(detail).font(.system(size: 14)).lineLimit(2)
@@ -195,14 +254,14 @@ private struct StatusLine: View {
 private struct LockScreenView: View {
     let context: ActivityViewContext<BotActivityAttributes>
 
-    private var state: BotActivityAttributes.ContentState { context.state }
+    private var state: BotActivityAttributes.ContentState { context.state.shown }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Face(profile: context.attributes.profile, color: context.attributes.color, size: 40)
+                ActivityFace(bot: context.attributes, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(context.attributes.botName).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    Text(context.attributes.shownName).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                     StatusLine(state: state)
                 }
                 Spacer(minLength: 8)
@@ -215,7 +274,7 @@ private struct LockScreenView: View {
                         .frame(width: 52)
                 }
             }
-            Trail(state: state, color: context.attributes.color)
+            Trail(state: state, color: context.attributes.shownColor)
             Waiting(context: context)
         }
         .padding(14)
@@ -234,35 +293,35 @@ struct BotActivityWidget: Widget {
                 .activityBackgroundTint(nil)
                 .widgetURL(Self.chat(context.attributes))
         } dynamicIsland: { context in
-            let color = context.attributes.color
+            let color = context.attributes.shownColor, state = context.state.shown
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Face(profile: context.attributes.profile, color: color, size: 40).padding(.leading, 4)
+                    ActivityFace(bot: context.attributes, size: 40).padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(context.attributes.botName).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                        StatusLine(state: context.state)
+                        Text(context.attributes.shownName).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                        StatusLine(state: state)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Trail(state: context.state, color: color)
+                        Trail(state: state, color: color)
                         Waiting(context: context)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
-                Face(profile: context.attributes.profile, color: color, size: 22)
+                ActivityFace(bot: context.attributes, size: 22)
             } compactTrailing: {
-                switch context.state.phase {
+                switch state.phase {
                 case .needs: Image(systemName: "hand.raised.fill").foregroundStyle(.red)
                 case .done: Image(systemName: "checkmark").foregroundStyle(color)
                 case .working:
                     // What it's doing, then the running timer, which shows it's alive.
                     HStack(spacing: 4) {
-                        StepMark(mark: context.state.mark, fallback: context.state.symbol, size: 15)
+                        StepMark(mark: state.mark, fallback: state.symbol, size: 15)
                             .font(.system(size: 12, weight: .semibold))
                         Text(timerInterval: context.attributes.started...Date.distantFuture, countsDown: false)
                             .font(.system(size: 13, weight: .medium))
@@ -272,7 +331,7 @@ struct BotActivityWidget: Widget {
                     .foregroundStyle(color)
                 }
             } minimal: {
-                Face(profile: context.attributes.profile, color: color, size: 22)
+                ActivityFace(bot: context.attributes, size: 22)
             }
             .widgetURL(Self.chat(context.attributes))
             .keylineTint(color)

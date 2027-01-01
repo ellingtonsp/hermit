@@ -2,6 +2,31 @@
 
 Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
 
+## Hermit does what it says (2026-12-31, bridge 0.75.69)
+
+- **Card buttons that run a connector always ask first,** whatever the card says. Before, `confirm: false` skipped it, and the
+  buttons on an email notice never asked. The tray's and lists' quick answers leave these buttons to the card.
+- **Only a tapped calling button can run a connector.** Before, a bot could hide the same instruction in an ordinary button's
+  words, and it ran with no question asked. The bridge update closes this for
+  cards already in chats too, except a message that copies a calling button's exactly, which takes the new app.
+- **Project pages read Gmail only while Mail is on in Watching,** and the calendar only while Google Calendar is. Before, they
+  read both whatever the switches said. Both switches start off, so after updating, a project page may be written without
+  email until Mail is turned on. The page says so, with a way there. An email notice on the page waits for a tap on Read the
+  email, which needs the new app: build 60 still reads it as it's shown. Bots asked to look into a project are told to leave
+  a source that's off alone, though their own tools still work.
+- **With Hermit's Face ID lock on,** widgets and Live Activities show no names, requests or cards.
+- **A mini app's approval** says what its program can reach on this computer, fenced in by macOS or not.
+- Messages from the bridge name the right place in Settings, and say "server" on Linux.
+- **Measured on Sonnet,** two made-up projects with Mail off, six briefs each, with and without the words that say email
+  wasn't looked at. Where a hotel had been emailed, without them all six offered to chase it and three said there was no
+  answer. With them, none did either. The other project came out much the same both ways.
+- **Tested:** bridge, plugin and app tests. What macOS's sandbox lets a mini app read was tried on a real Mac.
+- **Seen on a simulator with demo data:** with the lock on, a Live Activity on the Lock Screen says "Hermit, Needs you" with
+  no bot, request or buttons, and the copy the widgets read holds no bots or cards.
+- **Not tested:** any of it on a real phone, the locked widgets on a Home Screen, turning the lock on and off while an
+  activity runs, the project page's email line or Read the email on screen, whether bots keep to being told not to
+  search, a real project page after the update, and the mini app approval on Linux.
+
 ## Routine results, and choosing which jobs to schedule (2026-12-31, bridge 0.75.68)
 
 - A routine made in Hermit posts its results in the bot's chat. Before, Hermes kept them to itself. The editor says where results

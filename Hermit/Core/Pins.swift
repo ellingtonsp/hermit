@@ -58,7 +58,7 @@ extension PinnedCard {
 enum Pins {
     static func isPinned(_ card: RichCard, profile: String) -> Bool {
         guard let id = PinnedCard.id(for: card, profile: profile) else { return false }
-        return PinnedCard.load().contains { $0.id == id }
+        return load().contains { $0.id == id }
     }
 
     static func canPin(_ card: RichCard) -> Bool { PinnedCard.key(for: card) != nil }
@@ -66,12 +66,12 @@ enum Pins {
     static func pin(_ card: RichCard, bot: Bot) {
         guard let pinned = PinnedCard(card: card, profile: bot.profile, botName: bot.name,
                                       colorHex: AppStore.hex(AvatarStore.shared.accent(for: bot).fill)) else { return }
-        save(PinnedCard.load().filter { $0.id != pinned.id } + [pinned])
+        save(load().filter { $0.id != pinned.id } + [pinned])
     }
 
     static func unpin(_ card: RichCard, profile: String) {
         guard let id = PinnedCard.id(for: card, profile: profile) else { return }
-        save(PinnedCard.load().filter { $0.id != id })
+        save(load().filter { $0.id != id })
     }
 
     /// Every pinned copy, for a device that has disconnected. The widgets go back to asking for a card.
@@ -100,15 +100,27 @@ enum Pins {
 
     /// Run when a chat's lines change, so a pinned card follows the bot's newer one.
     static func follow(profile: String, lines: [ChatLine]) {
-        if profiles == nil { profiles = Set(PinnedCard.load().map(\.profile)) }
+        if profiles == nil { profiles = Set(load().map(\.profile)) }
         guard profiles?.contains(profile) == true else { return }
-        let pinned = PinnedCard.load()
+        let pinned = load()
         let cards = lines.compactMap { line -> RichCard? in if case .card(let card) = line.kind { card } else { nil } }
         if let next = updated(pinned, profile: profile, cards: cards) { save(next) }
     }
 
+    private static let key = "pinnedCards"
+
+    /// The app's own copy, which stays while the lock keeps the widgets' empty. Before there was one, it's theirs.
+    static func load() -> [PinnedCard] {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return PinnedCard.load() }
+        return (try? JSONDecoder().decode([PinnedCard].self, from: data)) ?? []
+    }
+
+    /// Gives the widgets the pinned cards, or with the lock on none of them.
+    static func share() { save(load()) }
+
     private static func save(_ cards: [PinnedCard]) {
-        PinnedCard.save(cards)
+        UserDefaults.standard.set(try? JSONEncoder().encode(Array(cards.suffix(PinnedCard.most))), forKey: key)
+        PinnedCard.save(AppLock.isOn ? [] : cards)
         profiles = Set(cards.map(\.profile))
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadTimelines(ofKind: "PinnedCard")

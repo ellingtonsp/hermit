@@ -12,6 +12,7 @@ enum LiveActivities {
     static var startToken: String? { nil }
     static func chatSeen(session: String?) {}
     static func endAll() {}
+    static func redraw() {}
 }
 #else
 /// Starts a bot's Live Activity when you send a message. iOS only lets the app start one while it's
@@ -96,6 +97,15 @@ enum LiveActivities {
         }
     }
     #endif
+
+    /// Draws each again, as when the lock is turned on or off and its words go or come back.
+    static func redraw() {
+        Task { await redrawAll() }
+    }
+
+    private nonisolated static func redrawAll() async {
+        for activity in Activity<BotActivityAttributes>.activities { await activity.update(activity.content) }
+    }
 
     private static func follow(id: String, profile: String, session: String,
                                tokens: Activity<BotActivityAttributes>.PushTokenUpdates) {

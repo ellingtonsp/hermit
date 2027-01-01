@@ -6,7 +6,7 @@ import WidgetKit
 struct PinnedCardWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "PinnedCard", intent: PickPinnedCardIntent.self, provider: PinnedCardProvider()) { entry in
-            PinnedCardView(card: entry.card)
+            UnlessLocked { PinnedCardView(card: entry.card) }
                 .containerBackground(for: .widget) { Color(white: 0.07) }
         }
         .configurationDisplayName("Pinned Card")
@@ -32,7 +32,9 @@ struct PinnedCardEntity: AppEntity {
 
 struct PinnedCardQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [PinnedCardEntity] {
-        PinnedCardEntity.all.filter { identifiers.contains($0.id) }
+        // Still the card that was picked, without its name, while Hermit's lock is on.
+        if WidgetLock.isOn { return identifiers.map { PinnedCardEntity(id: $0, title: "Card", botName: "Hermit is locked") } }
+        return PinnedCardEntity.all.filter { identifiers.contains($0.id) }
     }
     func suggestedEntities() async throws -> [PinnedCardEntity] { PinnedCardEntity.all }
     func defaultResult() async -> PinnedCardEntity? { PinnedCardEntity.all.first }

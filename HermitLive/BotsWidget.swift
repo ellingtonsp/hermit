@@ -7,7 +7,7 @@ import WidgetKit
 struct BotsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Bots", provider: InboxProvider()) { entry in
-            BotsWidgetView(snapshot: entry.snapshot)
+            UnlessLocked { BotsWidgetView(snapshot: entry.snapshot) }
                 .containerBackground(for: .widget) { Color(white: 0.07) }
         }
         .configurationDisplayName("Bots")
@@ -20,7 +20,7 @@ struct BotsWidget: Widget {
 struct BotWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "Bot", intent: PickBotWidgetIntent.self, provider: BotProvider()) { entry in
-            BotWidgetView(item: entry.item, opened: entry.opened)
+            UnlessLocked { BotWidgetView(item: entry.item, opened: entry.opened) }
                 .containerBackground(for: .widget) { Color(white: 0.07) }
         }
         .configurationDisplayName("A Bot")

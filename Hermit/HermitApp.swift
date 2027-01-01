@@ -7,6 +7,7 @@ struct HermitApp: App {
     @State private var lock = AppLock()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = Appearance.system
+    @AppStorage("appLock") private var lockOn = false
 
     private var covered: Bool {
         AppLock.covers(locked: lock.isLocked, enabled: lock.isEnabled, active: scenePhase == .active, isMac: Device.isMac)
@@ -61,6 +62,7 @@ struct HermitApp: App {
                 if !Device.isMac, lock.isLocked { LockWindows.shared.show(true, lock: lock) }
                 if asks { Task { await lock.ask() } }
             }
+            .onChange(of: lockOn, initial: true) { store.lockChanged() }
             .task { lock.lock() }
             .task { MacDesktop.setUp() }
             .macUpdates()

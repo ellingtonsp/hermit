@@ -359,11 +359,19 @@ Why things are built the way they are, and the traps already hit. Check here bef
   app decodes every block leniently (`CardBlock`), so a newer plugin's block is skipped rather than costing the
   card. `RichCard` lists its coding keys, so a new card key must be added there too, or it silently never
   arrives (blocks did exactly that on the first try).
+- **Only a tapped calling button may run a connector.** A bot writes what its ordinary buttons, suggestions and drafts
+  send, so any of them could hold a `[Card call: …]` nobody agreed to. `tapped_call` in the plugin acts only when the
+  whole message is the button's label, the call and the app's mark, which is what build 60 sends too; an ordinary tap
+  always has a note after it, so old cards and old apps are covered. `build_card` refuses a card that holds one. In the
+  app, `ChatModel.withoutCalls` makes one plain words in every message but `runCardCall`'s, checked as it's sent, since
+  a card's inputs can put one together only then. Notification answers and the share sheet do the same.
 - Card calls (HER-17) run in the plugin's `pre_llm_call`, which may end a turn with `{"action": "block"}`
   and no inference. That turn is the bot's own, so Hermes's per-profile connector scope, lazy connections,
   trust gates and spend limits all apply, which a call from the bridge would have had to rebuild. The app
   sends `label` plus `[Card call: {"title", "label"}]`; the plugin finds the newest card with that title in
-  `conversation_history` and runs only its `call` and `with`. Hermes stores the prompt as
+  `conversation_history` and runs only its `call` and `with`. The app asks before every one (`asksBeforeCall`) and doesn't
+  read the card's `confirm`, which the plugin always sends as true for older apps. Where a tap only opens the card's
+  chat, it asks there and not twice. Hermes stores the prompt as
   `[Message withheld: ...]`, which the app hides, and the block message as the reply. Every app message ends with
   the U+2063 marker, so the plugin strips it before matching the call line (0.37.0 missed taps because of it).
 - Solo buttons (`solo: true`, optional `about`) run apart from the chat, so a stack of cards can be cleared
@@ -509,7 +517,15 @@ Why things are built the way they are, and the traps already hit. Check here bef
   when a chat's lines change and replaces a pinned copy with the newest card of the same id, or the same
   title when it has none. So a pinned card only moves when the app has loaded that chat: the widget doesn't
   ask the Mac itself. It keeps the bot profiles that have a pin in memory, since lines change with every
-  streamed word.
+  streamed word. The app's own list is in its own defaults (`Pins.load`); the group holds a copy for the widget.
+- **Widgets follow Hermit's lock.** They run in their own process and can't ask for Face ID, so what counts is whether the
+  lock is on, not whether Hermit is locked this moment. `HermitApp` sees the setting change, whoever changed it, and
+  `lockChanged` notes it in the group (`WidgetLock`), empties the group's inbox and pins, and redraws. A Live Activity's
+  words come by push and pass through the system, so those are only hidden when drawn (`ContentState.shown`). Saved
+  faces stay in the group, since the share sheet uses them. Siri and the share sheet still know the bots' names.
+  After updating, widgets follow the lock only once Hermit has been opened, since the app is what writes `WidgetLock`.
+  The alert that starts a Live Activity is a notification like any other: it follows the phone's own notification preview
+  setting (Settings → Notifications → Show Previews), not Hermit's lock.
 - A widget's mic and phone buttons are links (`hermit://dictate/<profile>`, `hermit://call/<profile>`). A
   control can't open a link, so `BotActionIntent` opens the app and leaves the request in the app group, which
   the app takes when it becomes active. The intent is in `Shared/` because it has to be in both targets.
@@ -765,6 +781,24 @@ Why things are built the way they are, and the traps already hit. Check here bef
   bot saying so. `record_reader` falls back to the bot that last read a row in the area: one with no bots of its own had
   gone unread for two weeks. A failed mail search raises `MailUnread` and leaves the old brief, since "no mail found"
   made finished work look open, and an area that prepares would have drafted it again.
+- **Projects follow Watching (bridge 0.75.69).** Everything a project reads from Google goes through `project_gog`, which
+  raises `SourceOff` while `mail` or `google-calendar` is off. Both start off, and `calendar` is the phone's own calendar,
+  a different switch. A brief keeps what it `seen`, and its basis says when mail wasn't, so turning the switch either way
+  writes it again. Without mail the prompt gets `MAIL_UNSEEN`, drafts resting on mail stay as they were, and an item
+  that shares other evidence with something already asked counts as asked, or turning Mail off would have asked a bot for
+  everything twice. Drafts go by what the brief was written with, not by the switch at that moment, and nothing is saved
+  when Mail goes off partway, so moving a switch never empties them. An item that went without a time set aside because
+  Google Calendar was off is kept in `drafted.no_calendar` and considered once more when it's on. `seen.checked` says
+  whether mail was looked at, for the line on the page. A thread that couldn't be read says who started it, never that
+  they wrote last. Still read whatever the switch says: an email the owner opens, and `settle_cards`, which checks the
+  email a waiting card is about, to clear the card once it's answered.
+- **Being on screen isn't opening an email.** The app adds `auto=1` when a page asks for a notice's email, or for the
+  addresses to send from, only because it's showing. With Mail off the bridge answers 409 and the notice offers Read the
+  email. Build 60 doesn't say, so its project pages still read a notice's email as it's shown: the bridge can't tell that
+  from a tap, and refusing would leave it with no way to read one.
+- **A bot's own tools aren't blocked by Watching.** With a source off, what the bridge asks a bot to look through for a
+  project leaves it out (`may_look_in`, by the connector's name) and says not to search it (`leave_out`). That's only
+  asking. A bot with a Gmail connector or `gog` can still use it, and the way to stop that is to take the tool away.
 - **Building a project (bridge 0.75.26).** `new_project` asks a model once for a name, an area, a stated date and whether
   it's one they have, then `kept_project` checks again. A model that fails costs only the tidy name. `build_project` marks
   it `built` and runs `update_project(build=True)`: chats first, since they show which bot knows it (`lead_bot`), then the
@@ -1942,7 +1976,9 @@ leaves routine runs out on purpose.
   operation a macOS doesn't know would fail the whole profile. launchd still starts and stops existing jobs for
   a sandboxed program, and nothing in a profile stops the message itself, so `launchctl` is refused by path: a
   program that spoke to launchd without it might still get through. `TMPDIR` is a folder of its own, removed when
-  the server stops, and the shared temporary folders can't be read.
+  the server stops, and the shared temporary folders can't be read. The profile allows reading by default and refuses the
+  home folder, so external drives, `/Users/Shared` and `/Applications` can be read: `server_detail` reports `sandboxed`,
+  and the approval says what that does and doesn't cover.
 - The owner's OK is for the command, the secrets and the code (`server_code_hash`): files its program could
   load, and any the command names. Data files are left out, or a server that saves its state would ask every
   time. It's hashed again only when a file's size, times or inode change. Code a server downloads as it runs,
