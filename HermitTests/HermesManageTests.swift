@@ -84,6 +84,7 @@ import Testing
         let mac = try await FakeMac(keys: ["hd_one"], profiles: ["default"])
         defer { mac.stop() }
         let api = HermesAPI(baseURL: URL(string: mac.address)!, profile: "default", key: "hd_one")
+        mac.give("/app/status", ["push": true])
         #expect(try await api.hermesRestart() == nil)
         #expect(try await api.hermesPeople() == nil)
         mac.give("/app/hermes-people", ["known": true, "waiting": [["id": "abc", "profile": "sales"]], "allowed": [[String: Any]](), "ok": true, "still": "restart"])

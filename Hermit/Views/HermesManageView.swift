@@ -125,7 +125,9 @@ struct HermesPeopleSection: View {
     @State private var people: HermesPeople?
     @State private var question: Question?
     @State private var answering: String?
+    /// How the last approval or removal went.
     @State private var note: String?
+    @State private var problem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -135,6 +137,7 @@ struct HermesPeopleSection: View {
                 if !people.allowed.isEmpty { list("Allowed to message a bot", people.allowed, approve: false) }
                 if let unread = people.unread, !unread.isEmpty { quiet("Couldn't read who may message \(HermesHealth.list(unread.map(name))).") }
             }
+            if let problem { quiet(problem) }
             if let note { quiet(note) }
         }
         .task(id: looks) { await load() }
@@ -187,12 +190,15 @@ struct HermesPeopleSection: View {
         guard let api = store.bridgeAPI else { return }
         do {
             people = try await api.hermesPeople()
+            problem = nil
         } catch let error as APIError where error.status == 403 {
             people = nil  // the restart above says why
+            problem = nil
         } catch {
             guard !Task.isCancelled else { return }
             people = nil
-            note = "Couldn't see who may message your bots. \(AppStore.friendly(error))"
+            // When nothing answers, the top of the page already says so.
+            problem = error is URLError ? nil : "Couldn't see who may message your bots. \(AppStore.friendly(error))"
         }
     }
 
@@ -208,9 +214,7 @@ struct HermesPeopleSection: View {
             } catch {
                 note = AppStore.friendly(error)
             }
-            let said = note
             await load()
-            note = said
             answering = nil
         }
     }

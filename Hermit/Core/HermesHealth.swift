@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// Whether Hermes is well, as the bridge saw it: each bot, and the sign-ins Hermes says are over. It only looks.
 struct HermesHealth: Decodable, Equatable, Sendable {
@@ -120,6 +121,11 @@ struct HermesHealth: Decodable, Equatable, Sendable {
         "Hermes couldn't be checked just now." + (last.map { " Last checked \(when($0, now: now))." } ?? "")
     }
 
+    /// While it looks again, so what it saw before doesn't read as now.
+    static func checking(since last: Date?, now: Date = .now) -> String {
+        "Checking now." + (last.map { " Last checked \(when($0, now: now))." } ?? "")
+    }
+
     /// "at 9:41", with the day when it wasn't today.
     static func when(_ date: Date, now: Date) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
@@ -200,5 +206,47 @@ struct HermesHealth: Decodable, Equatable, Sendable {
     static func list(_ names: [String]) -> String {
         let shown = names.count > 4 ? Array(names.prefix(3)) + ["\(names.count - 3) others"] : names
         return shown.count < 2 ? shown.first ?? "" : shown.dropLast().joined(separator: ", ") + " and " + shown[shown.count - 1]
+    }
+}
+
+/// What the Hermes page knows, and looking again. Only the newest look counts, so a slow one never brings back an old answer.
+@MainActor @Observable final class HermesCheck {
+    private(set) var health: HermesHealth?
+    private(set) var hermes: BridgeStatus.Hermes?
+    private(set) var reached = true
+    private(set) var loading = true
+    private(set) var note: String?
+    private(set) var lastChecked: Date?
+    /// Goes up with each look, so the rest of the page looks again too.
+    private(set) var looks = 0
+
+    /// The plugin was too old or it couldn't look, so there's a button to try again.
+    var canCheckAgain: Bool { !loading && health == nil }
+
+    /// `asking` has a device's own key, or each bot's.
+    func look(_ asking: [HermesAPI]) async {
+        looks += 1
+        let look = looks
+        loading = true
+        note = nil
+        async let answered = try? asking.first?.bridgeStatus()
+        let found: Result<HermesHealth?, any Error>
+        do { found = .success(try await HermesHealth.ask(asking)) } catch { found = .failure(error) }
+        let status = await answered
+        // Cut short, as when the page closes: the next look says.
+        guard look == looks, !Task.isCancelled else { return }
+        loading = false
+        hermes = status?.hermes
+        switch found {
+        case .success(let now):
+            health = now
+            reached = true
+            if let now { lastChecked = Date(timeIntervalSince1970: now.checked) } else { note = HermesHealth.tooOld }
+        case .failure(let error):
+            // What was seen before may not be so now, so only the time it was seen stays.
+            health = nil
+            reached = !(error is URLError)
+            note = "\(HermesHealth.notChecked(since: lastChecked)) \(AppStore.friendly(error))"
+        }
     }
 }
