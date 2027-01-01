@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Whether Hermes is well, and what to do on the computer when it isn't. It only looks: nothing here changes a setting.
+/// Whether Hermes is well, and what to do on the computer when it isn't. A device with Computer on can also restart it, and
+/// choose who may message a bot (`HermesManageView.swift`).
 struct HermesHealthView: View {
     static let title = "Hermes"
     static let subtitle = "Check your bots and sign-ins"
@@ -12,6 +13,8 @@ struct HermesHealthView: View {
     @State private var loading = true
     @State private var note: String?
     @State private var lastChecked: Date?
+    /// Goes up with each look, so the parts below look again too.
+    @State private var looks = 0
 
     private var steps: [HermesHealth.Step] {
         let problem = hermes?.compatible == false ? hermes?.problem ?? "Update Hermes on your \(Host.name)." : nil
@@ -42,6 +45,7 @@ struct HermesHealthView: View {
                     CardDivider()
                     SettingsRow(title: "Works with this Hermit", value: hermes.map { $0.compatible ? "Yes" : "No" } ?? unknown, showsChevron: false)
                 }
+                HermesRestartSection(looks: looks, name: name(profile:)) { Task { await load() } }
                 if let health, !health.bots.isEmpty {
                     Text("Bots").font(.system(size: scaled(15))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
                     SettingsCard {
@@ -52,13 +56,17 @@ struct HermesHealthView: View {
                     }
                 }
                 if let unknown = health?.unknownSignIns { quiet(unknown) }
+                HermesPeopleSection(looks: looks, name: name(profile:))
             }
             .padding(16)
         }
         .foregroundStyle(Theme.primary)
         .background(Theme.surface)
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable { await load() }
+        .refreshable {
+            looks += 1
+            await load()
+        }
         .task { await load() }
     }
 
@@ -67,6 +75,10 @@ struct HermesHealthView: View {
 
     private func name(_ bot: HermesHealth.Bot) -> String {
         store.bots.first { $0.profile == bot.profile && $0.followsBotChat }?.name ?? bot.name ?? (bot.profile == "default" ? "Your main bot" : bot.profile)
+    }
+
+    private func name(profile: String) -> String {
+        name(health?.bots.first { $0.profile == profile } ?? .init(profile: profile))
     }
 
     private func quiet(_ text: String) -> some View {

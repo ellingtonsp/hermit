@@ -114,6 +114,9 @@ enum DemoServer {
         /// Chats whose waiting question has been answered.
         var answered: Set<String> = []
         var defaultModel = (model: "northwind-large", provider: "northwind")
+        /// When a restart was asked for, or nil once that was cancelled.
+        var restartAsked: Date?
+        var people = DemoFixtures.people()
         var counter = 0
 
         mutating func next() -> Int {
@@ -266,6 +269,23 @@ enum DemoServer {
                         "resume": paused ? "hermes -p marketing resume" : NSNull()]
             }, "signIns": [["provider": "OpenAI Codex", "needed": true, "ended": false, "bots": ["devops"],
                             "command": "hermes -p devops auth add openai-codex --type oauth"]]] as [String: Any]
+        case (_, "hermes-restart"), (false, "hermes-restart/cancel"):
+            if call.route == "hermes-restart/cancel" { memory.restartAsked = nil } else if !get { memory.restartAsked = .now }
+            // Waits for one bot, then restarts, each for a few seconds.
+            let passed = memory.restartAsked.map { Date.now.timeIntervalSince($0) }
+            let stage = passed.map { $0 < 8 ? "waiting" : $0 < 14 ? "restarting" : "back" }
+            return ["can": stage == nil || stage == "back", "stage": stage ?? NSNull(), "since": now,
+                    "bots": stage == "waiting" ? [["profile": "research", "name": "Research Lead"]] : [], "more": false, "apart": [String]()] as [String: Any]
+        case (true, "hermes-people"):
+            return ["known": true, "waiting": memory.people.waiting, "allowed": memory.people.allowed, "unread": [String]()] as [String: Any]
+        case (false, "hermes-people"):
+            let id = call.text("id"), approve = call.text("action") == "approve"
+            if approve, let index = memory.people.waiting.firstIndex(where: { $0["id"] as? String == id }) {
+                memory.people.allowed.insert(memory.people.waiting.remove(at: index).merging(["at": now]) { $1 }, at: 0)
+            } else if !approve {
+                memory.people.allowed.removeAll { $0["id"] as? String == id }
+            }
+            return ["ok": true]
         case (true, "bots"):
             return ["bots": DemoData.bots.filter(\.usesBotChat).map { bot -> [String: Any] in
                 let changed = memory.overrides[bot.profile] ?? [:]

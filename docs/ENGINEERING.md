@@ -2274,6 +2274,49 @@ leaves routine runs out on purpose.
 - **Who may read it:** a device's own key sees every bot. A bot's key sees that bot, and a sign-in it shares with the main bot
   without who else shares it. A bot can trade its key for a device key, as everywhere, unless only devices' keys are accepted.
 
+### Restarting when idle
+
+- The rule is that a running turn is never cut off. `hermes gateway restart` can't keep it: `refuse_while_sessions_live` goes
+  ahead when the gateway's control socket doesn't answer, and later steps kill the process. The bridge's restart after a
+  plugin update interrupts too, so neither is used.
+- The bridge asks the running gateway on its control socket (`hermes_control`, verb `pause-for-update` with no force). Hermes
+  goes on serving, and `_try_idle_cutover` (`gateway/restart_when_idle.py`) closes the door only on a fresh look that finds
+  nothing running. Its wait has no time limit that ends in a restart. It then exits 75 and its own service starts it again, so
+  on a Mac it stays in the desktop login's session and keeps its Keychain.
+- **One gap in Hermes's wait:** it leaves out a turn with no activity for `agent.gateway_timeout` (30 minutes by default), and
+  would cut that off. So the bridge does the waiting, on `active-work`, which lists those too, and asks only when it's empty. If
+  the answer names work, or work appears before the gateway leaves, `cancel-update-pause` takes the request back.
+  Programs a bot left running without asking to hear about them, and bots' browsers, do stop. The confirmation says so.
+- **Where it's offered** is asked of the running gateway, since the files on disk may be newer: it must know
+  `cancel-update-pause` (Hermes 1.0.2), which came after the wait for idle. Something must also start it again
+  (`comes_back`): the service's process has to be the gateway or one of its parents, as a gateway started by hand can inherit
+  the marks of a service. Without a service, in a container or run by hand, there's no button.
+- **Only the main gateway** restarts. A bot with a gateway of its own is named as left alone.
+- **Stages** are kept in `hermes-restart.json`: waiting, restarting, then back, late, cancelled or failed. "Restarting" is
+  written before the gateway is asked, so a bridge that stops right there looks for what came of it. One that stops while
+  waiting never asked, and says so. Back means another process that answers `/health`. Late is still watched for.
+- It waits 30 minutes at most, ends if the device that asked loses Computer, and happens at most once in ten minutes. An
+  automatic plugin update counts a waiting restart as in use.
+
+### People who message a bot
+
+- Hermes's own `gateway/pairing.py` does all of it, in a Python of its own (`PEOPLE_SCRIPT`) whose `HERMES_HOME` is that bot's
+  home and whose environment holds only that bot's settings. An approval also adds to the bot's list of allowed people when it
+  has one (`_sync_allowlist_add`), read from the environment and saved to `HERMES_HOME`. Run from the bridge, or with
+  `PairingStore(profile=…)`, it could save the main bot's list into another bot's `.env`.
+- **What gets written:** making a store makes `platforms/pairing` and may merge an older folder into it. Every call makes
+  `.lock`. Listing drops requests over an hour old. Approving writes the app's `-pending.json`, `-approved.json` and, if there
+  were wrong guesses, `_rate_limits.json`. Removing writes `-pending.json` and `-approved.json`. Either changes that
+  app's list in the bot's `.env`, only if there is one. A bot with no pairing folder is skipped, so looking makes none.
+- **The id** is a hash of the request's own id and of what was shown. It's matched under Hermes's lock, so a request that was
+  answered, ran out or changed matches nothing. Codes aren't in what Hermes lists, and nothing about a person is logged.
+- **The name is a stranger's words:** `strangers_words` drops control and direction-changing characters, cuts piled-up marks
+  and stops at 40. The app sets it apart from the words around it and says who chose it.
+- **Removing isn't always the end of it.** The running gateway may hold the list it started with until it restarts, and other
+  settings can let someone in (`GATEWAY_ALLOWED_USERS`, allowing everyone). The answer says which, for the ones in `.env`. A
+  rule in `config.yaml` or a role in the other app isn't seen.
+- Before Hermes 1.0.2 nothing stops two programs writing these files at once, so the page leaves people out there.
+
 ## Testing lessons
 
 - Verify with a test that can really fail. A weak color test once passed, and an agent's "I guessed" turned

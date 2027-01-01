@@ -137,7 +137,7 @@ struct HermesHealth: Decodable, Equatable, Sendable {
 
     /// What's wrong and what to do, the most serious first. `name` gives a bot's name and `host` is "Mac" or "server".
     func steps(compatibility problem: String?, host: String, name: (Bot) -> String) -> [Step] {
-        let run = host == "Mac" ? "open Terminal on your Mac and run this." : "run this on your \(host)."
+        let run = Self.run(on: host)
         var steps: [Step] = []
         if let problem { steps.append(Step(title: "Hermes and Hermit don't match", detail: problem)) }
 
@@ -189,6 +189,10 @@ struct HermesHealth: Decodable, Equatable, Sendable {
                               command: bot.resume))
         }
         return steps
+    }
+
+    static func run(on host: String) -> String {
+        host == "Mac" ? "open Terminal on your Mac and run this." : "run this on your \(host)."
     }
 
     private static let english = Locale(identifier: "en_US")

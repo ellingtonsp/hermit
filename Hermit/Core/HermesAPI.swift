@@ -1026,6 +1026,36 @@ struct HermesAPI: Sendable {
         }
     }
 
+    /// Nil from a bridge that can't restart Hermes.
+    func hermesRestart() async throws -> HermesRestart? {
+        do {
+            return try JSONDecoder().decode(HermesRestart.self, from: await send(bridgeRequest("/hermes-restart")))
+        } catch let error as APIError where error.status == 404 {
+            return nil
+        }
+    }
+
+    /// Asks for a restart once nothing is running, or takes that back while it waits.
+    func restartHermes(cancel: Bool = false) async throws -> HermesRestart {
+        try JSONDecoder().decode(HermesRestart.self, from: await bridgePost(cancel ? "/hermes-restart/cancel" : "/hermes-restart", body: Data("{}".utf8)))
+    }
+
+    /// Nil from a bridge that can't say who may message a bot.
+    func hermesPeople() async throws -> HermesPeople? {
+        do {
+            return try JSONDecoder().decode(HermesPeople.self, from: await send(bridgeRequest("/hermes-people")))
+        } catch let error as APIError where error.status == 404 {
+            return nil
+        }
+    }
+
+    /// Approves one request, or removes one person. Answers with what may still let a removed person in.
+    func answerPerson(_ person: HermesPeople.Person, approve: Bool) async throws -> String? {
+        struct Answer: Decodable { var still: String? }
+        let fields = ["action": approve ? "approve" : "remove", "profile": person.profile, "id": person.id]
+        return try JSONDecoder().decode(Answer.self, from: await bridgePost("/hermes-people", body: JSONSerialization.data(withJSONObject: fields))).still
+    }
+
     func registerDevice(token: String, sandbox: Bool, muted: [String], mutedRoutines: [String] = [],
                         mutedUntil: [String: Double] = [:], callToken: String? = nil, botsCanCall: Bool = false,
                         ringingRoutines: [String] = [], loudRoutines: [String] = [], liveToken: String? = nil) async throws {

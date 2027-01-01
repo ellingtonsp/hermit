@@ -2,6 +2,22 @@
 
 Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
 
+## Restart when idle, and people who message a bot (2026-12-31, bridge 0.75.72)
+
+- **Restart when idle** on the Hermes page waits until nothing is running, then has Hermes restart itself. It can be cancelled
+  while it waits, never cuts off a turn, and isn't offered where nothing would start Hermes again.
+- **People** waiting to message a bot from another app can be approved there, and ones already allowed removed.
+- Both take a device with Computer on, looking included. An older bridge or Hermes shows neither.
+- **Tested:** bridge tests over HTTP for who may do it, work that starts during the wait or as Hermes is asked, one that
+  never comes back, two asking at once, and a bridge that restarts partway, all with a stand-in gateway and service.
+  People were tested with the installed Hermes's own pairing code on scratch bots: changed, expired and answered requests,
+  hostile names, and one bot's list staying out of another's. The bridge's side was also run once against Hermes's own control
+  server and its wait for idle, with a made-up gateway behind them. App tests for decoding, the words and the demo.
+- **Seen on a simulator with demo data:** both confirmations, each stage of a restart that works, and approving someone, at the
+  default and largest text. A restart that fails, is late or can't be done here was only tested in code.
+- **Not tested:** restarting a real Hermes, a real service starting it again, approving a real person in any app, whether a
+  running gateway lets someone in or out at once, Linux, a real phone, and the page on a Mac or iPad.
+
 ## The Hermes page (2026-12-31, bridge 0.75.71)
 
 - A page that says whether Hermes is running, whether each bot answers or is paused, and which sign-ins are over, with the
