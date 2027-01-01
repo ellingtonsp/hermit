@@ -61,6 +61,60 @@ struct CallsSettingsSection: View {
     }
 }
 
+/// What turning on Call me has to move first. A call starts from the bot's chat, and the switch is kept by name, so it
+/// covers every routine with that name whose results go somewhere else.
+@MainActor struct CallMove {
+    let profile: String
+    let name: String
+    /// The bot, as the inbox names it.
+    let bot: String
+    /// The routines that would move.
+    let jobs: [Job]
+    /// Notify me is off for it on this device, which also stops its calls.
+    let isMuted: Bool
+    let botName: (String) -> String
+
+    /// Nil when every routine with this name already reaches the bot's chat.
+    init?(name: String, profile: String, jobs: [Job], isMuted: Bool, botName: @escaping (String) -> String) {
+        let elsewhere = jobs.filter { $0.name == name && !RoutineDelivery($0.deliver).reachesChat(of: profile) }
+        guard !elsewhere.isEmpty else { return nil }
+        (self.profile, self.name, self.isMuted, self.botName) = (profile, name, isMuted, botName)
+        self.jobs = elsewhere
+        bot = botName(profile)
+    }
+
+    /// Everything the yes changes: each routine, where it goes now, and its notifications when those are off.
+    var question: String {
+        var said = jobs.count == 1
+            ? "Now: \(place(jobs[0])). A call needs its results in the bot's chat instead, for all your devices."
+            : "\(jobs.count) routines have this name, and a call needs the results of each in the bot's chat instead, for all your devices:\n"
+                + jobs.map { "\(when($0)). Now: \(place($0))." }.joined(separator: "\n")
+        if isMuted { said += "\n\nNotify me is off for it on this \(Device.name), which also stops its calls, so that goes on too." }
+        return said
+    }
+
+    /// Moves each one, whatever happens to the others. Nil when all of them moved, else which did and which didn't.
+    func run(_ move: (Job) async throws -> Void) async -> String? {
+        var moved: [Job] = [], left: [Job] = [], reason = ""
+        for job in jobs {
+            do {
+                try await move(job)
+                moved.append(job)
+            } catch {
+                left.append(job)
+                reason = AppStore.friendly(error)
+            }
+        }
+        guard !left.isEmpty else { return nil }
+        let still = left.map { jobs.count == 1 ? place($0) : "\(when($0)) (\(place($0)))" }.joined(separator: ", ")
+        let done = moved.isEmpty ? "" : "Moved to \(bot)'s chat: \(moved.map(when).joined(separator: ", ")). "
+        return "\(done)Didn't move: \(still). Call me is still off. \(reason)"
+    }
+
+    private func place(_ job: Job) -> String { RoutineDelivery(job.deliver).words(profile: profile, name: botName) }
+    private func when(_ job: Job) -> String { job.scheduleWords ?? job.scheduleText }
+}
+
 /// Settings → Notifications → Routines: each routine once, with whether it notifies and whether it calls.
 /// A call starts from the bot's chat, so a routine that posts elsewhere has to move there first, which is asked.
 struct RoutineAlertsSection: View {
@@ -68,16 +122,9 @@ struct RoutineAlertsSection: View {
     @Binding var jobs: [String: [Job]]
     /// Bumped when a notification setting changes, since those are kept in UserDefaults.
     @Binding var refresh: Int
-    @State private var moving: Move?
+    @State private var moving: CallMove?
     /// What the last change did or why it didn't, under the routine it was for.
     @State private var said: (routine: String, text: String, failed: Bool)?
-
-    /// A routine to call about whose results go somewhere else for now.
-    private struct Move {
-        let profile: String
-        let name: String
-        let place: String
-    }
 
     var body: some View {
         let _ = refresh
@@ -102,7 +149,7 @@ struct RoutineAlertsSection: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(name).font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
-                if let place = places(name, profile).first { note("Its results go to \(place).") }
+                ForEach(places(name, profile), id: \.self) { note("Results: \($0).") }
             }
             Toggle(isOn: Binding(
                 get: { store.routineNotifies(profile, name, keepsRunning: same(name, profile).contains(where: \.keepsRunning)) },
@@ -127,7 +174,7 @@ struct RoutineAlertsSection: View {
             Button("Send There and Call Me") { Task { await self.move(move) } }
             Button("Cancel", role: .cancel) {}
         } message: { move in
-            Text("Its results go to \(move.place) now. A call needs them in the bot's chat instead, for all your devices.")
+            Text(move.question)
         }
     }
 
@@ -144,31 +191,35 @@ struct RoutineAlertsSection: View {
     private func names(_ profile: String) -> [String] { Array(Set((jobs[profile] ?? []).compactMap(\.name))).sorted() }
     private func same(_ name: String, _ profile: String) -> [Job] { (jobs[profile] ?? []).filter { $0.name == name } }
 
+    /// Where its results go, when that isn't its bot's chat. Each place once.
     private func places(_ name: String, _ profile: String) -> [String] {
-        same(name, profile).compactMap { $0.resultsElsewhere(bot: profile, botName: botName) }
+        let all = same(name, profile).map { RoutineDelivery($0.deliver) }.filter { !$0.reachesChat(of: profile) }
+        return Array(Set(all.map { $0.words(profile: profile, name: botName) })).sorted()
     }
 
     private func setRinging(_ on: Bool, name: String, profile: String) {
         said = nil
-        let places = places(name, profile)
-        if on, let place = places.first {
-            moving = Move(profile: profile, name: name, place: place)
+        let move = CallMove(name: name, profile: profile, jobs: jobs[profile] ?? [], isMuted: store.isRoutineMuted(profile, name), botName: botName)
+        if on, let move {
+            moving = move
             return
         }
         store.setRoutineRinging(on, profile: profile, routine: name)
-        if !on, places.isEmpty { said = ("\(profile)/\(name)", "It won't call. Its results still go to \(botName(profile))'s chat.", false) }
+        if !on, move == nil { said = ("\(profile)/\(name)", "It won't call. Its results still go to \(botName(profile))'s chat.", false) }
     }
 
-    private func move(_ move: Move) async {
+    private func move(_ move: CallMove) async {
         guard let api = store.api(for: move.profile) else { return }
-        do {
-            for job in same(move.name, move.profile) where job.resultsElsewhere(bot: move.profile, botName: botName) != nil {
-                try await api.sendJob(job.id, to: MorningBrief.deliver)
-                if let index = jobs[move.profile]?.firstIndex(where: { $0.id == job.id }) { jobs[move.profile]?[index].deliver = MorningBrief.deliver }
-            }
-            store.setRoutineRinging(true, profile: move.profile, routine: move.name)
-        } catch {
-            said = ("\(move.profile)/\(move.name)", AppStore.friendly(error), true)
+        let problem = await move.run { job in
+            try await api.updateJob(job.id, deliver: RoutineDelivery.chat)
+            if let index = jobs[move.profile]?.firstIndex(where: { $0.id == job.id }) { jobs[move.profile]?[index].deliver = RoutineDelivery.chat }
         }
+        if let problem {
+            said = ("\(move.profile)/\(move.name)", problem, true)
+            return
+        }
+        if move.isMuted { store.setRoutineNotifies(true, profile: move.profile, routine: move.name) }
+        store.setRoutineRinging(true, profile: move.profile, routine: move.name)
+        refresh += 1
     }
 }

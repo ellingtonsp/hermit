@@ -284,7 +284,21 @@ final class AppStore {
     /// A bot's friendly name from a handle like `marketing` or `@hermes`.
     func displayName(handle: String) -> String {
         let profile = Self.profile(handle: handle)
-        return botNames[profile] ?? bots.first { $0.profile == profile }?.name ?? Bot.displayName(for: profile)
+        let here = bots.filter { $0.profile == profile }
+        // Its main chat's name, since a side chat is named for its topic.
+        return botNames[profile] ?? (here.first(where: \.usesBotChat) ?? here.first)?.name ?? Bot.displayName(for: profile)
+    }
+
+    /// Each bot once, however many chats it has. `also` are bots the computer names that may not be on this device, so
+    /// what they were allowed can still be taken away here.
+    func profiles(also named: [String]) -> [String] {
+        var seen = Set<String>()
+        return (bots.map(\.profile) + named.sorted()).filter { seen.insert($0).inserted }
+    }
+
+    /// Under a bot in such a list, when its chats aren't on this device.
+    func absence(of profile: String) -> String? {
+        bots.contains { $0.profile == profile } ? nil : "Not on this \(Device.name)"
     }
 
     nonisolated static func profile(handle: String) -> String {
@@ -980,14 +994,14 @@ final class AppStore {
 
     /// Shown right away, and put back if the Mac didn't save it.
     func setSuggestsNext(_ on: Bool, profile: String) {
-        let previous = nextMessageOff
         if on { nextMessageOff.remove(profile) } else { nextMessageOff.insert(profile) }
         guard let api = api(for: profile) else { return }
         Task {
             do {
                 try await api.setSuggestsNext(on)
             } catch {
-                nextMessageOff = previous
+                // Only this bot's, so another one switched meanwhile stays.
+                if on { nextMessageOff.insert(profile) } else { nextMessageOff.remove(profile) }
                 loadError = Self.friendly(error)
             }
         }

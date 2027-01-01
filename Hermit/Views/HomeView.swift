@@ -427,7 +427,9 @@ struct HomeView: View {
         }
         // Answered here, in its chat or on another device: the first look is done either way.
         .onChange(of: store.inbox) { welcome.follow(needs: store.needs(of: welcome.profile)) }
-        .sheet(isPresented: $showGetMore) { GetMoreView().environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showGetMore, onDismiss: { if settingsPage != nil { showSettings = true } }) {
+            GetMoreView { settingsPage = $0 }.environment(store).followsCall(always: true)
+        }
         .sheet(isPresented: $showTidingsSettings) { NavigationStack { TidingsSettingsView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showWatching) { NavigationStack { WatchingView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showPlaces) { NavigationStack { PlacesView() }.environment(store).followsCall(always: true) }

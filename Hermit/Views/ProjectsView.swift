@@ -186,7 +186,7 @@ struct ProjectsView: View {
         }
         .sheet(isPresented: $choosingChats) {
             NavigationStack {
-                FinderSettingsView(finder: list?.finder) { list = $0 }
+                FinderSettingsView(known: list?.finder) { list = $0 }
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { choosingChats = false } } }
             }
             .environment(store)

@@ -10,7 +10,15 @@ Why things are built the way they are, and the traps already hit. Check here bef
   this device's own, and says so in its subtitle when it sits in a shared group.
 - Say a model "may be online" wherever text leaves for one Hermes picks, and never that something "stays on the Mac"
   unless the code can't send it on.
-- Tips and Get more open a page through `SettingsPage`. `HERMES_SCREEN=settings-devices` (or `integrations`,
+- **Switches the computer keeps go through `SavedChoices`** (Watching, Tidings, Inbox summary, Find projects, the Android
+  phone's bots). It shows a change at once and saves one at a time. Before, two quick taps went out together, each with
+  its own idea of the list, and a failed save put back everything since. Now each save is built on what the computer last
+  confirmed, and a failed one takes back only itself. Build a list inside the change, never before it.
+- A list of bots comes from `AppStore.profiles(also:)`: one row for each bot, named for its main chat, plus any the
+  computer says has access that isn't on this device, so it can be switched off.
+- **The inbox summary's empty list means none (bridge 0.75.70).** With nothing chosen in Tidings either, it used to read
+  every bot. Turning it on now keeps the list shown.
+- Tips and Get more open a page, or a heading (`isHeading`), through `SettingsPage`. `HERMES_SCREEN=settings-devices` (or `integrations`,
   `summaries`, `projects`, `liveActivities`) does the same in a debug build.
 - Devices shows a terminal permission a device holds even with Terminal off, so it can be taken back.
 
@@ -151,7 +159,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
     (`proxy_path`), and so is an approval's JSON, or Hermes could read something else in it: a body marked UTF-7 can hold a second "choice".
   - Any device's own key removes any device, so a stolen phone can be cut off with an ordinary tablet. A bot's key can't, but while
     it can be traded for a device key, that one can. It gains nothing by it: a first allowance is given only at the computer. Any
-    device may turn **Only these devices** on, and one allowed the computer turns it off.
+    device may turn **Only these devices** on, and one with Computer on turns it off.
   - Pairing more bots on the same server keeps the key this device holds (`AppStore.pair`), since its allowances go with the key,
     and gives the new one back. If that fails, an unused entry stays in the list.
   - **What this doesn't stop.** A bot's key still answers "once" and "this chat", since an older app answers with the same key. At
@@ -572,7 +580,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
 
 ## Messages and Notes on the Mac
 
-- The Read messages, Notes and summary switches are the Mac's, kept in `integrations.json`, and every copy
+- The Read and send messages, Notes and summary switches are the Mac's, kept in `integrations.json`, and every copy
   of the app shows them. An app reads them on each sync (`GET /integrations`) and writes only the one the
   owner just moved, named in `changed`. Until 0.33.5 every copy sent all of its own on every sync, so a
   phone, a Mac app or a simulator that still had Notes off switched it off for the others within the
@@ -1082,7 +1090,7 @@ nothing.
   `hermit_contacts` in the plugin reads `~/Library/Application Support/AddressBook` itself, read-only. The
   top-level database is nearly empty: the people are under `Sources/<id>/`, one per account, so it reads all.
 - Numbers are compared by their last ten digits. A lookup takes at most 30 handles, a name search returns
-  at most 5 people, and there's no way to list everyone. It's refused while Read messages is off, in the tool
+  at most 5 people, and there's no way to list everyone. It's refused while Read and send messages is off, in the tool
   itself, since the hook that guards `imsg` only sees other tools' arguments.
 - This shell can't read `chat.db` or Contacts, on purpose. To check either on the live Mac, ask a bot in
   a test Bot Chat for counts and column names only.
@@ -1658,7 +1666,7 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
   (`"<profile>/<name>"`). Anything missing or unknown is off. `watching_on(source)` and
   `connector_watched(profile, name)` are what every proactive reader must ask before it reads, on the
   bridge, not in the app.
-- Turning on needs a device allowed the computer (`may_widen_watching`, which raises `PermissionError`). Bots
+- Turning on needs a device with Computer on (`may_widen_watching`, which raises `PermissionError`). Bots
   can read their own profile key, and trade it for a device key, so neither alone may do more than turn things
   off. Sending again what's on already is no change. `change_tidings` is held to the same for Calendar and
   Reminders, or an older app's route would be a way around it.
@@ -1683,7 +1691,7 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
   `saved` names), only with a device key, and only for a source on in Watching. It answers `on`, the sources
   that are on, and the phone keeps that in `AppStore.deviceSourcesOn` so it reads nothing for one that's off.
   `withdrawn` takes back only what that device sent. Turning a source off in Watching forgets its data.
-- `watching.json` gains `readers`: source to bot profiles. Adding one needs a device allowed the computer, like
+- `watching.json` gains `readers`: source to bot profiles. Adding one needs a device with Computer on, like
   turning a source on. The plugin's `hermit_device` reads `watching.json` and `device-data.json` itself and answers only
   a named bot for a source that's on and sent within three days. Tidings reads both through
   `tidings_material` whenever they're on.
@@ -1743,6 +1751,8 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
 - `reply_push` gives that routine's reply the `hermit.brief` category: **Call** (foreground) sets
   `pendingOpen` and `pendingCall`, so the chat opens and calls, the same path as the
   Call Bot shortcut. The call's context already includes recent chat, so the brief is in it.
+- Opening its page repairs only what older builds got wrong: no delivery, or a prompt that is word for word one they
+  shipped (`MorningBrief.shippedBefore`). Anything else is somebody's own. When `prompt` changes, add the old one there.
 - Ringing is general, not the brief's: see Bot calls.
 
 ## Switching sessions mid-turn
@@ -1801,8 +1811,10 @@ leaves routine runs out on purpose.
   the turn, so the reply is already in the chat when the call connects. Not while that chat is on screen.
 - A ringing routine must deliver to `bot-chat`, since that's where its routine tag comes from: Hermes's own
   cron turn starts "[IMPORTANT: You are running as a scheduled cron job", with no name. Turning one on in
-  Settings asks before moving its delivery there, names where it goes now (`Job.resultsElsewhere`), and sends Hermes
-  only `deliver`, so nothing else about the routine changes. Declining changes nothing. Turning calls off leaves
+  Settings asks before moving its delivery there (`CallMove`) and sends Hermes only `deliver`, so nothing else about the
+  routine changes. Ringing is kept by name, so the question names every routine with that name that would move and where
+  each goes now. One that fails doesn't stop the next: the row says which moved and which didn't, and Call me stays off.
+  If the routine is muted here, the question says so and the same yes unmutes it. Declining changes nothing. Turning calls off leaves
   the results in the chat.
 - A routine set to call rings with "Bots can call you" off, since each was chosen by name. The Calls card counts the
   ones that can still ring (`routinesThatRing`), leaving out muted bots and routines.

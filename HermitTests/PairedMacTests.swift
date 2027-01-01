@@ -476,8 +476,20 @@ final class PairedMacTests: XCTestCase {
         }
         let kept = try await openBrief(deliver: "local")
         XCTAssertEqual(kept as? [[String: String]], [["deliver": "bot-chat"]])
-        let old = try await openBrief(deliver: "telegram:12", prompt: "An older build's words")
+        let shipped = try XCTUnwrap(MorningBrief.shippedBefore.first)
+        let old = try await openBrief(deliver: "telegram:12", prompt: shipped + "\n")
         XCTAssertEqual(old as? [[String: String]], [["prompt": MorningBrief.prompt]])
+    }
+
+    func testOpeningMorningBriefKeepsInstructionsSomeoneWrote() async throws {
+        let own = "Write my morning brief for today, in French. Start with the weather."
+        let untouched = try await openBrief(deliver: "bot-chat", prompt: own)
+        XCTAssertTrue(untouched.isEmpty, "\(untouched)")
+        let shipped = try XCTUnwrap(MorningBrief.shippedBefore.first)
+        let edited = try await openBrief(deliver: "bot-chat", prompt: shipped + " Add one joke.")
+        XCTAssertTrue(edited.isEmpty, "\(edited)")
+        let kept = try await openBrief(deliver: "local", prompt: own)
+        XCTAssertEqual(kept as? [[String: String]], [["deliver": "bot-chat"]])
     }
 
     func testANewTimeKeepsWhereTheBriefGoes() async throws {

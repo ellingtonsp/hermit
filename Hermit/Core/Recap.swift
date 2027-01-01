@@ -65,6 +65,15 @@ struct InboxOverview: Decodable, Equatable, Sendable {
     let problem: String?
     /// Every bot it could read, for the settings.
     let choices: [Choice]
+
+    /// What turning it on or off sends. On keeps the bots shown as chosen, so a list nobody saved isn't left for the
+    /// computer to fill in.
+    func switched(on: Bool) -> [String: any Sendable] { on ? ["on": true, "bots": bots] : ["on": false] }
+
+    mutating func reads(_ profile: String, _ include: Bool) {
+        bots.removeAll { $0 == profile }
+        if include { bots.append(profile) }
+    }
 }
 
 /// Which voices the Mac can speak with.

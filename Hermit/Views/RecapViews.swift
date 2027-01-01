@@ -200,6 +200,7 @@ struct RecapSettingsView: View {
     @State private var models: [ConfiguredModel] = []
     @State private var modelProblem: String?
     @State private var player = RecapPlayer()
+    @State private var inbox = SavedChoices<InboxOverview>()
 
     private var voices: [(String, String)] {
         var all = [(Recap.Voice.apple.rawValue, "This \(Device.name)")]
@@ -223,15 +224,15 @@ struct RecapSettingsView: View {
                     GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
                     Text("Summaries").font(.system(size: scaled(19)))
                 }
-                if let overview = store.overview {
+                if let overview = inbox.shown {
                     title("Inbox")
                     SettingsCard {
                         ToggleRow(title: "Inbox summary", subtitle: "One line on Home about all your bots",
-                                  isOn: Binding(get: { overview.on }, set: { change(["on": $0]) }))
+                                  isOn: Binding(get: { overview.on }, set: { on in change({ $0.switched(on: on) }) { $0.on = on } }))
                         if overview.on {
                             CardDivider()
                             ToggleRow(title: "Waiting on you", subtitle: "Mentions cards and approvals you haven't answered",
-                                      isOn: Binding(get: { overview.waiting }, set: { change(["waiting": $0]) }))
+                                      isOn: Binding(get: { overview.waiting }, set: { on in change({ _ in ["waiting": on] }) { $0.waiting = on } }))
                         }
                     }
                     if overview.on {
@@ -241,13 +242,16 @@ struct RecapSettingsView: View {
                                 if index > 0 { CardDivider() }
                                 ToggleRow(title: choice.name, subtitle: nil, isOn: Binding(
                                     get: { overview.bots.contains(choice.profile) },
-                                    set: { include in
-                                        var bots = overview.bots.filter { $0 != choice.profile }
-                                        if include { bots.append(choice.profile) }
-                                        change(["bots": bots])
-                                    }))
+                                    set: { include in change({ ["bots": $0.bots] }) { $0.reads(choice.profile, include) } }))
                             }
                         }
+                        if overview.bots.isEmpty {
+                            Text("Choose at least one. With none, there's nothing to summarize.")
+                                .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+                        }
+                    }
+                    if let problem = inbox.problem {
+                        Text(problem).font(.system(size: scaled(13))).foregroundStyle(Theme.danger).padding(.horizontal, 4)
                     }
                 }
                 title("Where we left off")
@@ -290,7 +294,13 @@ struct RecapSettingsView: View {
         .background(Theme.surface)
         .toolbar(.hidden, for: .navigationBar)
         .task {
-            await store.refreshOverview()
+            if let api = store.bridgeAPI {
+                try? await inbox.read {
+                    let latest = try await api.overview()
+                    store.take(latest)
+                    return latest
+                }
+            }
             if let latest = try? await store.bridgeAPI?.tidings() {
                 models = (try? await store.bridgeAPI?.configuredModels()) ?? []
                 tidings = latest
@@ -325,9 +335,13 @@ struct RecapSettingsView: View {
     }
 
     /// Sent to the Mac, which holds these so every device shows the same summary.
-    private func change(_ fields: [String: any Sendable]) {
-        guard let api = store.bridgeAPI, let body = try? JSONSerialization.data(withJSONObject: fields) else { return }
-        Task { if let latest = try? await api.changeOverview(body) { store.take(latest) } }
+    private func change(_ fields: @escaping (InboxOverview) -> [String: any Sendable], _ apply: @escaping (inout InboxOverview) -> Void) {
+        guard let api = store.bridgeAPI else { return }
+        inbox.change(apply) { next in
+            let latest = try await api.changeOverview(JSONSerialization.data(withJSONObject: fields(next)))
+            store.take(latest)
+            return latest
+        }
     }
 
     private func choose(_ model: ConfiguredModel?) {

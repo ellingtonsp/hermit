@@ -153,22 +153,6 @@ struct ProjectsSettingsRows: View {
     }
 }
 
-/// The same controls on a page of their own, for a way in from somewhere other than Settings.
-struct ProjectsSettingsView: View {
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                SettingsPageTitle("Projects")
-                SettingsCard { ProjectsSettingsRows() }
-            }
-            .padding(16)
-        }
-        .foregroundStyle(Theme.primary)
-        .background(Theme.surface)
-        .toolbar(.hidden, for: .navigationBar)
-    }
-}
-
 /// Calls and dictation: which service carries them, and what the Mac may do for them.
 struct VoiceSettingsCard: View {
     @AppStorage("voiceBilling") private var voiceBilling = VoiceCatalog.defaultBilling

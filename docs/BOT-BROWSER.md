@@ -77,7 +77,7 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
   must still be on the site the sheet showed, and that site must be one saved on the login. When nothing
   fits, the sheet says why: no login for that site in what the bots can see, the manager not open to this
   bot, or none set up. `GET /browser/logins`, `POST /browser/login`, both behind a device that's
-  allowed the computer (Settings → Devices, the first by `hermes hermit setup --computer`) and
+  with Computer on (Settings → Devices, the first by `hermes hermit setup --computer`) and
   **Settings → Integrations → Saved logins** (on unless turned off). **Password manager** under it lists
   each bot, how many logins it can see and, for 1Password, in which vaults (`GET /browser/vault`).
   Passkeys still can't be used: see below.
@@ -206,7 +206,7 @@ Linux desktop by VNC, which showed a desktop at phone size with no sense of touc
   (the next JPEG, waiting up to five seconds, with `X-Frame-Seq` and `X-Frame-Size` in page pixels) and
   `POST /browser/input` (`tap`, `drag` with points, `scroll`, `text`, `key` for Enter, Backspace, Tab and
   Escape, and `fit`/`unfit` for the phone layout). Points are fractions of the picture. Only a device
-  allowed the computer may use any of it, since the tab is signed in as the owner (its own key alone was enough
+  with Computer on may use any of it, since the tab is signed in as the owner (its own key alone was enough
   until 0.75.41). A tab's view stops after a minute
   nobody asks for a picture.
 - App: `BotBrowserView`, from Settings → Integrations → Bot browser, or

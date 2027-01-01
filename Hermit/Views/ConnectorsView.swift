@@ -55,19 +55,25 @@ struct ConnectorsView: View {
                             if connector != list.last { CardDivider() }
                         }
                     }
-                    if !available.isEmpty {
+                    if !addable.isEmpty {
                         Text("Ready to add").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
                             .padding(.horizontal, 4).padding(.top, 6)
                         HStack(spacing: 8) {
                             Image(systemName: "magnifyingglass").foregroundStyle(Theme.tertiary)
-                            TextField("Search \(catalog.count) connectors", text: $filter).autocorrectionDisabled()
+                            TextField("Search \(addable.count) connectors", text: $filter).autocorrectionDisabled()
                         }
                         .padding(.horizontal, 14).frame(height: scaledHeight(40))
                         .background(Theme.fill, in: Capsule())
-                        SettingsCard {
-                            ForEach(available) { entry in
-                                catalogRow(entry)
-                                if entry != available.last { CardDivider() }
+                        let found = CatalogConnector.matching(filter, in: addable)
+                        if found.isEmpty {
+                            Text("No connector matches \u{201C}\(filter)\u{201D}. You can add one by its address below.")
+                                .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+                        } else {
+                            SettingsCard {
+                                ForEach(found) { entry in
+                                    catalogRow(entry)
+                                    if entry != found.last { CardDivider() }
+                                }
                             }
                         }
                     }
@@ -106,12 +112,10 @@ struct ConnectorsView: View {
         }
     }
 
-    /// Hermes' own connectors this bot doesn't have yet, narrowed by the search box.
-    private var available: [CatalogConnector] {
+    /// Hermes' own connectors this bot doesn't have yet.
+    private var addable: [CatalogConnector] {
         let installed = Set((list ?? []).map(\.name))
-        let all = catalog.filter { !$0.installed && !installed.contains($0.name) }
-        guard !filter.isEmpty else { return all }
-        return all.filter { $0.name.localizedCaseInsensitiveContains(filter) || $0.description.localizedCaseInsensitiveContains(filter) }
+        return catalog.filter { !$0.installed && !installed.contains($0.name) }
     }
 
     private func catalogRow(_ entry: CatalogConnector) -> some View {

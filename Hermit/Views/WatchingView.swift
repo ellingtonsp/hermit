@@ -5,11 +5,12 @@ import SwiftUI
 struct WatchingView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var watching: Watching?
-    @State private var saving = false
-    @State private var errorText: String?
+    @State private var choices = SavedChoices<Watching>()
+    @State private var loadProblem: String?
 
     private var api: HermesAPI? { store.bridgeAPI }
+    private var watching: Watching? { choices.shown }
+    private var errorText: String? { choices.problem ?? loadProblem }
 
     var body: some View {
         ScrollView {
@@ -17,7 +18,7 @@ struct WatchingView: View {
                 HStack(spacing: 14) {
                     GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
                     Text("Watching").font(.system(size: scaled(19)))
-                    if saving { ProgressView() }
+                    if choices.isSaving { ProgressView() }
                 }
                 note("What Hermit may look at without being asked, so it can tell you about something first. Each is off until you turn it on, for every device. What's on can go to models Hermes is set up with, which may be online. A bot's own tools and connectors are separate.")
                 SettingsCard {
@@ -33,7 +34,7 @@ struct WatchingView: View {
                     Text(errorText).font(.system(size: scaled(13))).foregroundStyle(Theme.danger).padding(.horizontal, 4)
                     if watching == nil {
                         Button("Try again") {
-                            self.errorText = nil
+                            loadProblem = nil
                             Task { await load() }
                         }
                         .font(.system(size: scaled(15), weight: .semibold))
@@ -111,12 +112,12 @@ struct WatchingView: View {
 
     /// The bots the owner lets read Health or Places for themselves, under those sources.
     @ViewBuilder private func readers(_ watching: Watching) -> some View {
-        let profiles = Array(Set(store.bots.map(\.profile))).sorted { store.displayName(handle: $0) < store.displayName(handle: $1) }
         ForEach(watching.sources.filter { $0.readers != nil && $0.on }) { source in
             title("Bots that may read \(source.title)")
             SettingsCard {
+                let profiles = store.profiles(also: source.readers ?? []).sorted { store.displayName(handle: $0) < store.displayName(handle: $1) }
                 ForEach(profiles, id: \.self) { profile in
-                    ToggleRow(title: store.displayName(handle: profile), subtitle: nil, isOn: readerBinding(source.id, profile))
+                    ToggleRow(title: store.displayName(handle: profile), subtitle: store.absence(of: profile), isOn: readerBinding(source.id, profile))
                     if profile != profiles.last { CardDivider() }
                 }
             }
@@ -127,13 +128,11 @@ struct WatchingView: View {
     private func readerBinding(_ source: String, _ profile: String) -> Binding<Bool> {
         Binding(get: { watching?.sources.first { $0.id == source }?.readers?.contains(profile) ?? false },
                 set: { value in
-                    Task {
-                        await change(readers: [source: [profile: value]]) { next in
-                            guard let index = next.sources.firstIndex(where: { $0.id == source }) else { return }
-                            var chosen = Set(next.sources[index].readers ?? [])
-                            if value { chosen.insert(profile) } else { chosen.remove(profile) }
-                            next.sources[index].readers = chosen.sorted()
-                        }
+                    change(readers: [source: [profile: value]]) { next in
+                        guard let index = next.sources.firstIndex(where: { $0.id == source }) else { return }
+                        var chosen = Set(next.sources[index].readers ?? [])
+                        if value { chosen.insert(profile) } else { chosen.remove(profile) }
+                        next.sources[index].readers = chosen.sorted()
                     }
                 })
     }
@@ -146,7 +145,7 @@ struct WatchingView: View {
                         if value, source.id == "health" || source.id == "location" {
                             let integration = source.id == "health" ? Integrations.health : Integrations.places
                             guard Integrations.isOn(integration, default: false) else {
-                                errorText = "Turn on \(source.title) under Integrations first."
+                                choices.problem = "Turn on \(source.title) under Integrations first."
                                 return
                             }
                             // Asked here too, in case the sheet was dismissed when the integration went on.
@@ -159,13 +158,13 @@ struct WatchingView: View {
                         if value, let kind = Self.appleKind(source.id) {
                             let integration = kind == .event ? Integrations.calendar : Integrations.reminders
                             guard Integrations.isOn(integration), await AppleItems.shared.requestAccess(kind) else {
-                                errorText = Integrations.isOn(integration)
+                                choices.problem = Integrations.isOn(integration)
                                     ? "Hermit can't read \(source.title). Allow it for Hermit in the Settings app."
                                     : "Turn on \(source.title) under Integrations first."
                                 return
                             }
                         }
-                        await change(sources: [source.id: value]) { next in
+                        change(sources: [source.id: value]) { next in
                             if let index = next.sources.firstIndex(where: { $0.id == source.id }) { next.sources[index].on = value }
                         }
                     }
@@ -175,12 +174,10 @@ struct WatchingView: View {
     private func connectorBinding(_ bot: String, _ name: String) -> Binding<Bool> {
         Binding(get: { watching?.bots.first { $0.bot == bot }?.connectors.first { $0.name == name }?.on ?? false },
                 set: { value in
-                    Task {
-                        await change(connectors: ["\(bot)/\(name)": value]) { next in
-                            guard let row = next.bots.firstIndex(where: { $0.bot == bot }),
-                                  let column = next.bots[row].connectors.firstIndex(where: { $0.name == name }) else { return }
-                            next.bots[row].connectors[column].on = value
-                        }
+                    change(connectors: ["\(bot)/\(name)": value]) { next in
+                        guard let row = next.bots.firstIndex(where: { $0.bot == bot }),
+                              let column = next.bots[row].connectors.firstIndex(where: { $0.name == name }) else { return }
+                        next.bots[row].connectors[column].on = value
                     }
                 })
     }
@@ -195,45 +192,43 @@ struct WatchingView: View {
 
     /// Shows the change at once, then takes the Mac's word for how things stand.
     private func change(sources: [String: Bool] = [:], connectors: [String: Bool] = [:], readers: [String: [String: Bool]] = [:],
-                        _ apply: (inout Watching) -> Void) async {
-        guard let api, var next = watching else { return }
-        let before = watching
-        apply(&next)
-        watching = next
-        saving = true
-        errorText = nil
-        defer { saving = false }
-        do {
+                        _ apply: @escaping (inout Watching) -> Void) {
+        guard let api else { return }
+        loadProblem = nil
+        choices.change(apply) { _ in
             let latest = try await api.changeWatching(sources: sources, connectors: connectors, readers: readers)
-            watching = latest
             // Health and Places are read and sent only while on, so this device learns at once.
             if sources.keys.contains(where: { $0 == "health" || $0 == "location" }) {
-                AppStore.deviceSourcesOn = Set(latest.sources.filter { ($0.id == "health" || $0.id == "location") && $0.on }.map(\.id))
-                await store.sendDeviceData(now: true)
+                noteDeviceSources(latest)
+                Task { await store.sendDeviceData(now: true) }
             }
             // Tidings reads Calendar and Reminders through these switches: refresh it, and send or take back
             // what this device shares.
-            if sources.keys.contains(where: { Self.appleKind($0) != nil }), let tidings = try? await api.tidings() {
-                store.take(tidings)
-                await store.sendTidingsContext(now: true)
+            if sources.keys.contains(where: { Self.appleKind($0) != nil }) {
+                Task {
+                    guard let tidings = try? await api.tidings() else { return }
+                    store.take(tidings)
+                    await store.sendTidingsContext(now: true)
+                }
             }
-        } catch {
-            watching = before
-            errorText = AppStore.friendly(error)
+            return latest
         }
+    }
+
+    private func noteDeviceSources(_ latest: Watching) {
+        AppStore.deviceSourcesOn = Set(latest.sources.filter { ($0.id == "health" || $0.id == "location") && $0.on }.map(\.id))
     }
 
     private func load() async {
         guard let api else {
-            errorText = "Pair Hermes first."
+            loadProblem = "Pair Hermes first."
             return
         }
         do {
-            let latest = try await api.watching()
-            watching = latest
-            AppStore.deviceSourcesOn = Set(latest.sources.filter { ($0.id == "health" || $0.id == "location") && $0.on }.map(\.id))
+            try await choices.read { try await api.watching() }
+            if let watching { noteDeviceSources(watching) }
         } catch {
-            errorText = (error as? APIError)?.status == 404 || error is DecodingError
+            loadProblem = (error as? APIError)?.status == 404 || error is DecodingError
                 ? "Update the Hermit plugin on your \(Host.name) first." : AppStore.friendly(error)
         }
     }

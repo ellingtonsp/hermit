@@ -76,7 +76,7 @@ struct DevicesView: View {
                                 .disabled(!store.hasDeviceKey)
                         }
                         if keys.computerApproving == false {
-                            Text("Once this is on, only a device allowed the computer can turn it off again.")
+                            Text("Once this is on, only a device with Computer on can turn it off again.")
                                 .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
                         }
                         if !keys.only, let used = keys.sharedUse() {
@@ -93,7 +93,7 @@ struct DevicesView: View {
                                    approving: keys.mailApproving == true, needsSetup: keys.mailNeedsSetup, command: DeviceKeys.mailSetupCommand)
                     }
                     if keys.computerApproving != nil {
-                        permission("Computer", "Your \(Host.name)'s \(Host.isMac ? "screen, the Android phone, " : "")bot browser and saved logins, and what Hermit watches. Includes sending. A device allowed the computer can also change a bot's safety settings, such as turning approvals off or choosing Always Allow.",
+                        permission("Computer", "Your \(Host.name)'s \(Host.isMac ? "screen, the Android phone, " : "")bot browser and saved logins, and what Hermit watches. Includes sending. A device with Computer on can also change a bot's safety settings, such as turning approvals off or choosing Always Allow.",
                                    approving: keys.computerApproving == true, needsSetup: keys.computerNeedsSetup, command: DeviceKeys.computerSetupCommand)
                     }
                     if terminalOn || keys.devices.contains(where: { $0.terminal == true }) {

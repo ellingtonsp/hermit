@@ -7,6 +7,9 @@ enum SettingsPage: String, Identifiable {
     case devices, integrations, summaries, projects, liveActivities
 
     var id: String { rawValue }
+
+    /// Settings scrolled to a heading, rather than a page of its own.
+    var isHeading: Bool { self == .projects || self == .liveActivities }
 }
 
 struct SettingsView: View {
@@ -92,7 +95,7 @@ struct SettingsView: View {
                         CardsSettingsCard()
                         scope("For every device, except where a switch says this \(Device.name).")
 
-                        sectionTitle("Features")
+                        sectionTitle("Features").id(SettingsPage.projects)
                         FeaturesSettingsCard()
                         scope("For every device, except where a switch says this \(Device.name). These use models Hermes is set up with, which may be online and charge for use.")
 
@@ -196,9 +199,10 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .padding(16)
                 }
-                .task {
-                    guard opens == .liveActivities else { return }
-                    scroll.scrollTo(SettingsPage.liveActivities, anchor: .top)
+                // Asked for on opening, or from Get more, which opens over this.
+                .task(id: opens) {
+                    guard let place = opens, place.isHeading else { return }
+                    scroll.scrollTo(place, anchor: .top)
                     opens = nil
                 }
             }
@@ -209,8 +213,7 @@ struct SettingsView: View {
                 case .devices: DevicesView()
                 case .integrations: IntegrationsView()
                 case .summaries: RecapSettingsView()
-                case .projects: ProjectsSettingsView()
-                case .liveActivities: EmptyView()
+                case .projects, .liveActivities: EmptyView()
                 }
             }
             .confirmationDialog("Remove all bots and keys from this \(Device.name)?", isPresented: $confirmDisconnect,
@@ -223,11 +226,11 @@ struct SettingsView: View {
                 Text("Saved chats, pinned cards and what the widgets show are removed from it too. Your bots and their chats stay on your \(Host.name), and you can pair again.")
             }
             .sheet(isPresented: $showPairing) { PairView().environment(store) }
-            .sheet(isPresented: $showGetMore) { GetMoreView().environment(store) }
+            .sheet(isPresented: $showGetMore) { GetMoreView { opens = $0 }.environment(store) }
         }
         .presentationCornerRadius(40)
         .onAppear {
-            guard let opens, opens != .liveActivities else { return }
+            guard let opens, !opens.isHeading else { return }
             page = opens
             self.opens = nil
         }
@@ -372,12 +375,13 @@ struct SettingsRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
                 if let subtitle {
-                    Text(subtitle).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary).lineLimit(3)
+                    Text(subtitle).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
                 }
             }
             Spacer()
             if let value {
-                Text(value).font(.system(size: scaled(17))).foregroundStyle(Theme.secondary).lineLimit(1)
+                Text(value).font(.system(size: scaled(17))).foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.trailing)
             }
             if showsChevron { RowChevron() }
         }
@@ -545,9 +549,9 @@ struct IntegrationsView: View {
                     ? " Health and Places do nothing by themselves for your bots: next, turn them on in Watching, under Features." : ""))
                 title("On your \(Host.name)")
                 SettingsCard { hostRows }
-                note("For every device, except where a switch says this \(Device.name). The terminal\(Host.isMac ? ", screen, Android phone" : "") and bot browser also need this \(Device.name) allowed in Devices.")
+                note("For every device, except where a switch says this \(Device.name). The terminal\(Host.isMac ? ", screen, Android phone" : "") and bot browser need this \(Device.name) allowed in Devices: Terminal for the terminal, Computer for the rest.")
                 if Host.isMac {
-                    note("While Read messages or Notes is off, Hermit blocks the requests it recognizes. A bot that can run commands may find another way. Both need their tools set up on your \(Host.name), and Messages needs Full Disk Access there.")
+                    note("While Read and send messages or Notes is off, Hermit blocks the requests it recognizes. A bot that can run commands may find another way. Both need their tools set up on your \(Host.name), and Messages needs Full Disk Access there.")
                 }
             }
             .padding(20)
@@ -598,7 +602,7 @@ struct IntegrationsView: View {
         }
         if HealthSummary.isAvailable {
             CardDivider()
-            ToggleRow(title: "Health", subtitle: "A daily summary, such as sleep, steps and workouts. It goes to your \(Host.name) only while Health is on in Watching.",
+            ToggleRow(title: "Health", subtitle: "A daily summary, such as sleep, steps and workouts, sent to your \(Host.name) while Health is on in Watching. If you turn it off there on another device, this one may send once more before it learns, and your \(Host.name) discards that.",
                       isOn: $health)
                 .onChange(of: health) { _, isOn in
                     Task {
@@ -638,7 +642,7 @@ struct IntegrationsView: View {
         // Messages and Notes are Apple's, so a Linux server has neither to offer.
         if Host.isMac {
             CardDivider()
-            ToggleRow(title: "Read messages", subtitle: "Bots can read and send your texts on the \(Host.name)", isOn: $messagesRead, held: "messagesRead")
+            ToggleRow(title: "Read and send messages", subtitle: "Bots can read your texts on the \(Host.name), and send them", isOn: $messagesRead, held: "messagesRead")
             CardDivider()
             ToggleRow(title: "Notes", subtitle: "Bots can read and write your notes on the \(Host.name)", isOn: $notes, held: "notes")
         }
@@ -669,7 +673,7 @@ struct IntegrationsView: View {
                 .buttonStyle(.plain)
             }
         }
-        if Integrations.offersAndroid(hasDeviceKey: store.hasDeviceKey) {
+        if Integrations.offersAndroid(hasDeviceKey: store.hasDeviceKey, isOn: androidPhone) {
             CardDivider()
             NavigationLink { AndroidSettingsView() } label: {
                 SettingsRow(title: "Android phone", subtitle: "Beta: a phone on the \(Host.name) that your bots can use apps on",

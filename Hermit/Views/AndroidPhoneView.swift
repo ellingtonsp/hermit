@@ -264,8 +264,10 @@ struct AndroidSettingsView: View {
     @State private var asking = false
     @State private var open = false
     @State private var busy = false
+    @State private var choices = SavedChoices<[String]>()
 
-    private var bots: [Bot] { store.bots.filter(\.usesBotChat) }
+    /// The bots that may use it, with a change you just made.
+    private var chosen: [String] { choices.shown ?? state?.bots ?? [] }
 
     var body: some View {
         ScrollView {
@@ -346,14 +348,18 @@ struct AndroidSettingsView: View {
                     }
                 }
             }
-            step(3, "Choose your bots", done: !state.bots.isEmpty) {
+            step(3, "Choose your bots", done: !chosen.isEmpty) {
                 caption("Only the ones you turn on can use the phone. They can see everything on it.")
-                ForEach(bots, id: \.profile) { bot in
-                    Toggle(isOn: Binding(get: { state.bots.contains(bot.profile) }, set: { choose(bot.profile, $0, in: state) })) {
-                        Text(bot.name).font(.system(size: scaled(16)))
+                ForEach(store.profiles(also: chosen), id: \.self) { profile in
+                    Toggle(isOn: Binding(get: { chosen.contains(profile) }, set: { choose(profile, $0) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.displayName(handle: profile)).font(.system(size: scaled(16)))
+                            if let absence = store.absence(of: profile) { caption(absence) }
+                        }
                     }
                     .tint(.green)
                 }
+                if let problem = choices.problem { warning(problem) }
             }
             step(4, "Try it", done: false) {
                 caption("Ask a bot you chose: “Open the Play Store on the Android phone and tell me what's there.” The phone comes up small beside the chat.")
@@ -398,7 +404,10 @@ struct AndroidSettingsView: View {
         while !Task.isCancelled {
             if !busy {
                 do {
-                    state = try await store.bridgeAPI?.androidState()
+                    try await choices.read {
+                        state = try await store.bridgeAPI?.androidState()
+                        return state?.bots ?? []
+                    }
                     errorText = nil
                 } catch {
                     if Task.isCancelled { return }
@@ -411,10 +420,12 @@ struct AndroidSettingsView: View {
 
     private func setUp(agreed: Bool) async { await act { try await $0.androidSetUp(agreed: agreed) } }
 
-    private func choose(_ profile: String, _ may: Bool, in now: AndroidState) {
-        let chosen = may ? now.bots + [profile] : now.bots.filter { $0 != profile }
-        state?.bots = chosen
-        Task { await act { try await $0.androidBots(chosen) } }
+    private func choose(_ profile: String, _ may: Bool) {
+        guard let api = store.bridgeAPI else { return errorText = "Pair Hermes first." }
+        choices.change {
+            $0.removeAll { $0 == profile }
+            if may { $0.append(profile) }
+        } save: { try await api.androidBots($0).bots }
     }
 
     private func act(_ work: (HermesAPI) async throws -> AndroidState) async {

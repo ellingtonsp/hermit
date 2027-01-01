@@ -585,7 +585,7 @@ it while the Terminal switch is off.
 
 ### Messages and Notes on the Mac
 
-**Read messages** lets bots read and send your texts on the Mac with `imsg`, and **Notes** lets them use
+**Read and send messages** lets bots read and send your texts on the Mac with `imsg`, and **Notes** lets them use
 Apple Notes with `memo`. Both start off. The hermes-cards plugin enforces them: while one is off, any tool
 call that reaches Messages or Notes is stopped, and the bot is told to point you to the setting. This catches
 the ways the skills work, but it isn't a sandbox, since a bot with a terminal could find another way in.
@@ -594,7 +594,7 @@ the ways the skills work, but it isn't a sandbox, since a bot with a terminal co
 that a background service can't be given. So the plugin has a `hermit_contacts` tool that reads the Mac's
 Contacts database itself: a bot passes the numbers or emails it read and gets their names, or passes a name
 and gets that person's numbers before drafting a text. It answers only what's asked, at most five people for
-a name, with nothing but names, numbers and emails, and only while **Read messages** is on. A thread card
+a name, with nothing but names, numbers and emails, and only while **Read and send messages** is on. A thread card
 shows the name for a bare number even when a bot forgets to look it up. The names do reach the bot's model,
 as the texts themselves already do.
 
@@ -619,7 +619,7 @@ dictation on the Mac), Chat, Appearance, Usage and Help. A line under each group
 or every device.
 
 **Settings → Integrations** is access to apps and your Mac, in two groups. On this iPhone: Calendar,
-Meeting invitations, Reminders, Health, Places and Write messages. On your Mac: Files, Read messages,
+Meeting invitations, Reminders, Health, Places and Write messages. On your Mac: Files, Read and send messages,
 Notes, Terminal, Remote desktop and the bot browser. Every integration gets a control, and each is
 enforced where the work happens. If the Mac can't be reached when you change one of its switches, the row says
 so and Hermit sends the change when it can. If the Mac won't turn one on, the row says why.
@@ -629,7 +629,7 @@ can tell you about something before you ask. Everything is off until you turn it
 to read anything that's off. There's a switch for each source: from this iPhone, Calendar, Reminders, Places
 (arriving at or leaving a place you've saved, never a trail) and Health; on the Mac, Mail and
 Google Calendar. Under each switch is what reads it today. Focus, Messages, Notes and each bot's connectors have no
-switch to turn on, since nothing uses them yet; one you turned on before still shows, so you can turn it off. Only a device allowed the computer, in Settings → Devices, can turn something
+switch to turn on, since nothing uses them yet; one you turned on before still shows, so you can turn it off. Only a device with Computer on, in Settings → Devices, can turn something
 on, so a bot, which holds only its own profile's key, can't widen what Hermit reads. Turning something off
 works from any key.
 
@@ -763,13 +763,13 @@ send the crash report. Nothing leaves the device until someone taps Send.
   Mac itself: run `hermes hermit setup --computer` in a terminal there and pick it from the list. After that, a
   device that's allowed can allow another. One allowed the terminal has it already. Each still has its own
   switch under Integrations, and only an allowed device can turn those on, or the Terminal's.
-- **A bot's safety settings** take a device allowed the computer too: Always Allow on an approval, commands such as
+- **A bot's safety settings** take a device with Computer on too: Always Allow on an approval, commands such as
   `/approvals off`, `/yolo` and `/pause off`, and your own shortcut and plugin commands, which can do anything. Other
   devices still allow something once or for one chat, pause new work, and run everyday commands. The list of commands
   leaves out what a device can't run, and typing one says why.
 - **Sending, device by device:** **Send mail and invites** beside each device lets Send work there, on cards and on a project's
   page. Devices paired before bridge 0.75.61 keep it. On a new install the first is chosen on the computer, with
-  `hermes hermit setup --mail`, and it can allow the others. One allowed the computer or the terminal has it already.
+  `hermes hermit setup --mail`, and it can allow the others. One with Computer or Terminal on has it already.
 - **Text size:** Small, Default, Large or Largest, for every screen in the app and not only messages.
 - **Bot icon border:** None, Round or Square (with rounded corners) puts each bot's face on a tile of its own
   color, everywhere a face shows. A photo fills the whole tile instead. Choosing one ("Use a photo" under
@@ -1326,11 +1326,11 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /pair/proxy` | The sign-in proxy's word | Pair with no code once a trusted proxy vouches for an allowed email (off unless setup turns it on) |
 | `GET /cards/kinds` | Any key | Every saved card design, each bot's and the shared ones, with previews |
 | `POST /cards/kinds` | Any key | Turn a card design off or on, or delete it |
-| `ANY /hermes/<profile>/...` | A device key, or that profile's key | Passed to that profile's own API with its real key put in: any read, and only the changes the app makes. An approval's "always" takes a device allowed the computer |
+| `ANY /hermes/<profile>/...` | A device key, or that profile's key | Passed to that profile's own API with its real key put in: any read, and only the changes the app makes. An approval's "always" takes a device with Computer on |
 | `GET /access/devices` | Any key | The devices that hold a key of their own, and whether only those are accepted |
 | `POST /access/enroll` | Any key | Give a device its own key |
 | `POST /access/revoke` | Any device's own key | Take a device's key away |
-| `POST /access/settings` | A device key. To accept profile keys again, one allowed the computer | Stop accepting profile keys, or accept them again |
+| `POST /access/settings` | A device key. To accept profile keys again, one with Computer on | Stop accepting profile keys, or accept them again |
 | `POST /access/terminal`, `/access/computer`, `/access/mail` | A device key already allowed it | Allow another device the terminal, or the screen, bot browser, saved logins and Watching, or sending mail and invites |
 | `GET /updates/bridge`, `POST /updates/bridge` | Any key | The installed and published plugin versions, and start an update |
 | `GET /updates/mac`, `/updates/mac/download` | Any key | A Mac build hosted on this Mac, from an older setup. The app reads `mac.json` on `hermit-bridge` first |
@@ -1362,10 +1362,10 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /dictation/tidy` | Any key | JSON `{"text"}`: what was dictated, tidied by the model calls use (punctuation, numbers, spoken corrections), or handed back as it was when the answer strays from the words. Refused while Tidy dictation is off |
 | `GET /dictation/status` | Any key | Whether the Mac can write out dictation. `?check=1` also wakes its hearing and says how the last stretch went |
 | `GET /controls?profile=&session=` | That profile's key | What a turn is waiting on |
-| `POST /controls/respond` | That profile's key. "always" takes a device allowed the computer | Answer an approval or question. `include` is the numbers of the jobs to keep, for an approval that lists several |
+| `POST /controls/respond` | That profile's key. "always" takes a device with Computer on | Answer an approval or question. `include` is the numbers of the jobs to keep, for an approval that lists several |
 | `POST /controls/stop` | That profile's key | Interrupt the running turn |
 | `POST /controls/correct` | That profile's key | Steer or redirect the running turn with new text |
-| `POST /controls/session` | That profile's key | The chat's own controls: context breakdown, the command list, helpers, and running a slash command. Commands that can change a safety setting, run a program or spend money take a device allowed the computer, and `/pause` a device key |
+| `POST /controls/session` | That profile's key | The chat's own controls: context breakdown, the command list, helpers, and running a slash command. Commands that can change a safety setting, run a program or spend money take a device with Computer on, and `/pause` a device key |
 | `GET /mail/accounts` | Any key | Addresses `gog` can send from, cached for 10 minutes |
 | `POST /mail/send` | A device key allowed to send | Send a mail card once. `dry_run: true` checks without sending |
 | `GET /calendar/accounts` | Any key | Google accounts `gog` can make events with |
@@ -1471,9 +1471,9 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   to the model provider you chose for it, and web search, when on, can include details from that material.
   Ratings and saved run material stay on the Mac, for as long as "Keep run data" says.
 - **Inbox summary:** it reads only the chats switched on for it, from the last day and a half, and that
-  text goes to the model chosen for Tidings. Switching it off deletes what it wrote.
+  text goes to the model chosen for Tidings. With no chats chosen it reads none. Switching it off deletes what it wrote.
 - **Suggested messages:** the end of the chat, up to eight messages, goes to the model that chat already uses, or to
-  the one you chose under Written by. Nothing is sent until you tap Send, and the suggestion isn't saved.
+  the one you chose under Suggestions written by. Nothing is sent until you tap Send, and the suggestion isn't saved.
 - **Where we left off:** the summary is written by the Tidings bot, which has no tools, connectors or
   memory, from the one chat you opened, and that chat's recent text goes to the model chosen for Tidings.
   The Mac refuses to write one while the setting is off. Hermes's own voice may be a local model or a

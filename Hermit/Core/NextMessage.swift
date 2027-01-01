@@ -75,7 +75,7 @@ struct NextMessageModelRow: View {
                     choice(Self.own, id: nil, in: settings)
                     ForEach(settings.models, id: \.self) { choice("\($0.name) · \($0.provider)", id: $0.id, in: settings) }
                 } label: {
-                    SettingsRow(title: "Written by", subtitle: settings.models.first { $0.id == settings.model }?.name ?? Self.own,
+                    SettingsRow(title: "Suggestions written by", subtitle: settings.models.first { $0.id == settings.model }?.name ?? Self.own,
                                 showsChevron: false)
                 }
                 .buttonStyle(.plain)

@@ -34,14 +34,15 @@ struct TidingsModelCard: View {
 struct TidingsSettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var tidings: Tidings?
+    @State private var choices = SavedChoices<Tidings>()
     @State private var models: [ConfiguredModel] = []
-    @State private var saving = false
-    @State private var errorText: String?
+    @State private var loadProblem: String?
     @State private var mapsApp = TidingsOpen.maps
     @State private var calendarApp = TidingsOpen.calendar
 
     private var api: HermesAPI? { store.bridgeAPI }
+    private var tidings: Tidings? { choices.shown }
+    private var errorText: String? { choices.problem ?? loadProblem }
 
     var body: some View {
         ScrollView {
@@ -49,13 +50,13 @@ struct TidingsSettingsView: View {
                 HStack(spacing: 14) {
                     GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
                     Text("Tidings").font(.system(size: scaled(19)))
-                    if saving { ProgressView() }
+                    if choices.isSaving { ProgressView() }
                 }
                 if let errorText {
                     Text(errorText).font(.system(size: scaled(13))).foregroundStyle(Theme.danger).padding(.horizontal, 4)
                     if tidings == nil {
                         Button("Try again") {
-                            self.errorText = nil
+                            loadProblem = nil
                             Task { await load() }
                         }
                         .font(.system(size: scaled(15), weight: .semibold))
@@ -75,9 +76,10 @@ struct TidingsSettingsView: View {
                         note("Tidings has its own bot. It reads the chats and sources below, and Health and Places while they're on in Watching. What it reads goes to the model below, which may be online. It can't send or change anything: a card's button asks one of your bots, in its chat. These settings are for every device.")
                         title("Chats")
                         SettingsCard {
-                            ForEach(store.bots) { bot in
-                                ToggleRow(title: bot.name, subtitle: nil, isOn: allowed(bot.profile))
-                                if bot.id != store.bots.last?.id { CardDivider() }
+                            let profiles = store.profiles(also: tidings.allowed)
+                            ForEach(profiles, id: \.self) { profile in
+                                ToggleRow(title: store.displayName(handle: profile), subtitle: store.absence(of: profile), isOn: allowed(profile))
+                                if profile != profiles.last { CardDivider() }
                             }
                         }
                         title("Other sources")
@@ -208,7 +210,7 @@ struct TidingsSettingsView: View {
             }
             CardDivider()
             choiceRow("Chat about this", subtitle: "The bot that answers for cards from Calendar and Reminders",
-                      options: [("", "None")] + store.bots.map { ($0.profile, $0.name) }, current: tidings.chat ?? "") { choice in
+                      options: [("", "None")] + store.profiles(also: []).map { ($0, store.displayName(handle: $0)) }, current: tidings.chat ?? "") { choice in
                 change(["chat": choice.isEmpty ? NSNull() : choice]) { $0.chat = choice.isEmpty ? nil : choice }
             }
             CardDivider()
@@ -325,10 +327,11 @@ struct TidingsSettingsView: View {
     private func writes(_ kind: String) -> Binding<Bool> {
         Binding(get: { tidings?.kinds?.contains(kind) ?? true },
                 set: { value in
-                    var kinds = Set(tidings?.kinds ?? Self.kinds.map(\.0))
-                    if value { kinds.insert(kind) } else { kinds.remove(kind) }
-                    let ordered = Self.kinds.map(\.0).filter(kinds.contains)
-                    change(["kinds": ordered]) { $0.kinds = ordered }
+                    change({ ["kinds": $0.kinds ?? []] }) {
+                        var kinds = Set($0.kinds ?? Self.kinds.map(\.0))
+                        if value { kinds.insert(kind) } else { kinds.remove(kind) }
+                        $0.kinds = Self.kinds.map(\.0).filter(kinds.contains)
+                    }
                 })
     }
 
@@ -359,7 +362,7 @@ struct TidingsSettingsView: View {
                     Task {
                         guard Integrations.isOn(integration), await AppleItems.shared.requestAccess(kind) else {
                             let name = kind == .event ? "Calendar" : "Reminders"
-                            errorText = Integrations.isOn(integration)
+                            choices.problem = Integrations.isOn(integration)
                                 ? "Hermit can't read \(name). Allow it for Hermit in the Settings app."
                                 : "Turn on \(name) under Integrations in Hermit's settings first."
                             return
@@ -372,52 +375,48 @@ struct TidingsSettingsView: View {
     private func allowed(_ profile: String) -> Binding<Bool> {
         Binding(get: { tidings?.allowed.contains(profile) ?? false },
                 set: { value in
-                    var names = Set(tidings?.allowed ?? [])
-                    if value { names.insert(profile) } else { names.remove(profile) }
-                    change(["allowed": names.sorted()]) { $0.allowed = names.sorted() }
+                    change({ ["allowed": $0.allowed] }) {
+                        $0.allowed = $0.allowed.filter { $0 != profile }
+                        if value { $0.allowed.append(profile) }
+                    }
                 })
     }
 
-    /// Shows the change at once, then takes the Mac's word for how things stand.
-    private func change(_ fields: [String: Any], _ apply: (inout Tidings) -> Void) {
-        guard let api, var next = tidings else { return }
-        let before = tidings
-        apply(&next)
-        tidings = next
-        saving = true
-        errorText = nil
-        let body = (try? JSONSerialization.data(withJSONObject: fields)) ?? Data()
-        Task {
-            do {
-                let latest = try await api.changeTidings(body)
-                tidings = latest
-                store.take(latest)
-                await store.sendTidingsContext(now: true)
-            } catch {
-                tidings = before
-                // Plain words for a dropped connection, rather than the system's own.
-                errorText = AppStore.friendly(error)
-            }
-            saving = false
+    private func change(_ fields: [String: Any], _ apply: @escaping (inout Tidings) -> Void) {
+        change({ _ in fields }, apply)
+    }
+
+    /// Shows the change at once, then takes the Mac's word for how things stand. A list is sent as it will be, so it's
+    /// read from the settings at the time.
+    private func change(_ fields: @escaping (Tidings) -> [String: Any], _ apply: @escaping (inout Tidings) -> Void) {
+        guard let api else { return }
+        loadProblem = nil
+        choices.change(apply) { next in
+            let latest = try await api.changeTidings((try? JSONSerialization.data(withJSONObject: fields(next))) ?? Data())
+            store.take(latest)
+            Task { await store.sendTidingsContext(now: true) }
+            return latest
         }
     }
 
     private func load() async {
         // Without this the page spun forever.
         guard let api else {
-            errorText = "Pair Hermes first."
+            loadProblem = "Pair Hermes first."
             return
         }
         do {
-            let latest = try await api.tidings()
-            tidings = latest
-            store.take(latest)
+            try await choices.read {
+                let latest = try await api.tidings()
+                store.take(latest)
+                return latest
+            }
             await store.sendTidingsContext()
             models = (try? await api.configuredModels()) ?? []
         } catch {
             // Only "not found", or an answer missing what the app needs, means an older bridge. Anything
             // else said so too, which sent the owner to update a bridge that was only out of reach.
-            errorText = (error as? APIError)?.status == 404 || error is DecodingError
+            loadProblem = (error as? APIError)?.status == 404 || error is DecodingError
                 ? "Update the Hermit plugin on your \(Host.name) first." : AppStore.friendly(error)
         }
     }
