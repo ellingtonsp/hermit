@@ -2285,27 +2285,51 @@ debug too, were fine. The answer is now a flat enum. Don't return an optional in
 
 ### Restarting when idle
 
-- The rule is that a running turn is never cut off. `hermes gateway restart` can't keep it: `refuse_while_sessions_live` goes
+- The aim is that nothing running is cut off, and the app says only that Hermes waits until nothing is running, since a small
+  gap is left (below). `hermes gateway restart` can't do it: `refuse_while_sessions_live` goes
   ahead when the gateway's control socket doesn't answer, and later steps kill the process. The bridge's restart after a
   plugin update interrupts too, so neither is used.
 - The bridge asks the running gateway on its control socket (`hermes_control`, verb `pause-for-update` with no force). Hermes
   goes on serving, and `_try_idle_cutover` (`gateway/restart_when_idle.py`) closes the door only on a fresh look that finds
   nothing running. Its wait has no time limit that ends in a restart. It then exits 75 and its own service starts it again, so
   on a Mac it stays in the desktop login's session and keeps its Keychain.
-- **One gap in Hermes's wait:** it leaves out a turn with no activity for `agent.gateway_timeout` (30 minutes by default), and
+- **Hermes's wait leaves out a quiet turn,** one with no activity for `agent.gateway_timeout` (30 minutes by default), and
   would cut that off. So the bridge does the waiting, on `active-work`, which lists those too, and asks only when it's empty. If
-  the answer names work, or work appears before the gateway leaves, `cancel-update-pause` takes the request back.
+  the answer names work, or work appears before the gateway closes to it, `cancel-update-pause` takes the request back. It
+  tries six times over about three seconds, then every second.
+- **Routines** had a gap of their own: a tick checks whether it may start any, then finds and starts them, and the gateway could
+  close in between and give the routine 30 seconds. A tick holds `cron/.tick.lock` throughout, so the bridge takes that
+  lock for every bot, with Hermes's own function, looks at the work again and only then asks. It lets go once the gateway says
+  it's draining or another one answers, or the request is back, a minute at most. It never waits for the lock, and a routine
+  that's due starts at a later tick. Importing `cron.scheduler` adds about 80 MB to the bridge until it restarts, so that
+  happens only as a restart is about to be asked for.
+- **Only our own request is taken back.** `cancel-update-pause` names nothing, so it would cancel anyone's. It's sent only after
+  Hermes said it accepted ours and that none was waiting already. `store_pause` (Hermes 1.0.8) looks like a name for a
+  request but isn't one for us: Hermes accepts it only when it matches the contents of its own update marker, and writing that
+  would claim an update is running.
+- **What's left:** work that begins just after the ask is safe unless it then goes quiet for half an hour while the request still
+  stands. That takes the bridge dying, or the Mac sleeping, before the request is back, or the answer to the ask being lost,
+  since then nobody can say the request is ours. Hermes counts time asleep as quiet. A bridge that starts again takes back a
+  request it knows is its own. A routine started by an outside scheduler doesn't take the lock, but Hermes counts it from the
+  moment it's let in. Someone who asks for a restart in the second ours stands has theirs withdrawn with it.
   Programs a bot left running without asking to hear about them, and bots' browsers, do stop. The confirmation says so.
 - **Where it's offered** is asked of the running gateway, since the files on disk may be newer: it must know
   `cancel-update-pause` (Hermes 1.0.2), which came after the wait for idle. Something must also start it again
   (`comes_back`): the service's process has to be the gateway or one of its parents, as a gateway started by hand can inherit
-  the marks of a service. Without a service, in a container or run by hand, there's no button.
+  the marks of a service. That service must also start it again after exit 75. On a Mac that's KeepAlive, or what Hermes's own
+  plist has, `SuccessfulExit` false, which `launchctl print` shows as `successful exit => 0`. On Linux it's `Restart` with the
+  three exit status lists. Without that, in a container or run by hand, there's no button and the page says why.
 - **Only the main gateway** restarts. A bot with a gateway of its own is named as left alone.
 - **Stages** are kept in `hermes-restart.json`: waiting, restarting, then back, late, cancelled or failed. "Restarting" is
   written before the gateway is asked, so a bridge that stops right there looks for what came of it. One that stops while
-  waiting never asked, and says so. Back means another process that answers `/health`. Late is still watched for.
-- It waits 30 minutes at most, ends if the device that asked loses Computer, and happens at most once in ten minutes. An
-  automatic plugin update counts a waiting restart as in use.
+  waiting never asked, and says so. Back means another process that answers `/health`, which is only the main bot, so the page
+  says "Hermes is back" and looks at every bot again. Late is still watched for, but the old process still taking work
+  is a failure, never late.
+- It waits 30 minutes at most, ends if the device that asked loses Computer, checked again right before the ask, and happens at
+  most once in ten minutes.
+- **A plugin update and a restart keep out of each other's way.** An update runs in a program of its own after the bridge lets go
+  of `bridge_update_lock`, so that program holds a lock on `bridge-update.lock` until its restarts are done, which a new
+  bridge can see too. Neither kind of update starts while a restart waits or is going.
 
 ### People who message a bot
 
@@ -2317,13 +2341,24 @@ debug too, were fine. The answer is now a flat enum. Don't return an optional in
   `.lock`. Listing drops requests over an hour old. Approving writes the app's `-pending.json`, `-approved.json` and, if there
   were wrong guesses, `_rate_limits.json`. Removing writes `-pending.json` and `-approved.json`. Either changes that
   app's list in the bot's `.env`, only if there is one. A bot with no pairing folder is skipped, so looking makes none.
-- **The id** is a hash of the request's own id and of what was shown. It's matched under Hermes's lock, so a request that was
+- **Two folders:** each time Hermes opens its people it copies what the folder not in use holds (`pairing` or
+  `platforms/pairing`) into the other, and leaves it there. Someone removed came back at the next look, and a request already
+  approved waited again. So an answer is taken out of both under Hermes's lock, then a fresh store is opened to see that it held.
+- **The bot's `.env`** is read only once the lock is held, or a list someone else had just changed would be saved back as it was.
+  `HERMES_HOME` and the other names only a launch may set are left out, as Hermes does, and a store that isn't in the asked bot's
+  home is refused.
+- **The id** is a hash of the bot, the request's own id and what was shown. It's matched under Hermes's lock, so a request that was
   answered, ran out or changed matches nothing. Codes aren't in what Hermes lists, and nothing about a person is logged.
 - **The name is a stranger's words:** `strangers_words` drops control and direction-changing characters, cuts piled-up marks
   and stops at 40. The app sets it apart from the words around it and says who chose it.
 - **Removing isn't always the end of it.** The running gateway may hold the list it started with until it restarts, and other
   settings can let someone in (`GATEWAY_ALLOWED_USERS`, allowing everyone). The answer says which, for the ones in `.env`. A
-  rule in `config.yaml` or a role in the other app isn't seen.
+  rule in `config.yaml` or a role in the other app isn't seen, so the app never says they can't get in. Hermes says nothing
+  when it can't save its list, so that's read back.
+- **What approving gives** is more than messages. With no admins set in `config.yaml`, which is the default, anyone let in can use
+  every command, such as `/approvals off` for everyone and `/restart`. The confirmation always says so. Finding out whether
+  admins are set would mean loading that bot's whole configuration, and saying too much is the safer mistake.
+- **The list** shows the newest 200 allowed and says how many more there are. Everyone waiting is always shown.
 - Before Hermes 1.0.2 nothing stops two programs writing these files at once, so the page leaves people out there.
 
 ## Testing lessons

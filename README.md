@@ -776,7 +776,8 @@ send the crash report. Nothing leaves the device until someone taps Send.
   working, then is away for about a minute. You can cancel while it waits. It needs Hermes 1.0.2 or later, run by
   the service `hermes gateway install` sets up, and the page says so or leaves it out where it can't work.
 - **Choose who may message a bot** from another app, such as Telegram, on the same page and with the same permission: approve
-  someone who is waiting, or remove someone you let in. The name shown is the one they gave themselves.
+  someone who is waiting, or remove someone you let in. The name shown is the one they gave themselves. Someone you
+  approve can ask that bot for anything it can do and use all its commands, unless you've set admins in Hermes.
 - **Sending, device by device:** **Send mail and invites** beside each device lets Send work there, on cards and on a project's
   page. Devices paired before bridge 0.75.61 keep it. On a new install the first is chosen on the computer, with
   `hermes hermit setup --mail`, and it can allow the others. One with Computer or Terminal on has it already.
