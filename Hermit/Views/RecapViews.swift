@@ -227,7 +227,7 @@ struct RecapSettingsView: View {
                 if let overview = inbox.shown {
                     title("Inbox")
                     SettingsCard {
-                        ToggleRow(title: "Inbox summary", subtitle: "One line on Home about all your bots",
+                        ToggleRow(title: "Inbox summary", subtitle: "One line on Home about the bots you choose",
                                   isOn: Binding(get: { overview.on }, set: { on in change({ $0.switched(on: on) }) { $0.on = on } }))
                         if overview.on {
                             CardDivider()
