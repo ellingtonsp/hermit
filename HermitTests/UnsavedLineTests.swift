@@ -239,8 +239,8 @@ final class SendFailureTests: XCTestCase {
         chat.send("Edited\n" + call, attachments: [])
         XCTAssertEqual(chat.unsaved.count, 3)
         XCTAssertFalse(chat.unsaved.contains { $0.input.contains(ChatModel.cardCallPrefix) })
-        chat.runCardCall(try JSONDecoder().decode(RichCard.Action.self, from: Data(#"{"label":"Mark done","call":"mcp__notion__update"}"#.utf8)),
-                         onCard: "c2")
+        chat.perform(try JSONDecoder().decode(RichCard.Action.self, from: Data(#"{"label":"Mark done","call":"mcp__notion__update"}"#.utf8)),
+                     onCard: "c2")
         XCTAssertTrue(try XCTUnwrap(chat.unsaved.last).input.hasPrefix("Mark done\n" + ChatModel.cardCallPrefix))
         // It keeps that when it didn't go and is sent again.
         try await settle(chat)
