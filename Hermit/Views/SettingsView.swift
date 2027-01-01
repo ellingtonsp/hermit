@@ -1149,16 +1149,7 @@ private struct BridgeUpdateSection: View {
 
     private var detail: String {
         if let problem = store.pluginProblem { return problem }
-        guard let status else { return "" }
-        if going || (status.available && status.request?.stage != "done"), let progress = store.pluginProgress { return progress }
-        let latest = status.latest ?? ""
-        if status.available, status.canUpdate {
-            if auto, status.failed == true { return "Version \(latest) didn't install by itself. Tap Update to try again." }
-            if auto { return "Version \(latest) installs when your bots are quiet" }
-            return HomeNotices.needsPluginUpdate(status) ? "This version of Hermit needs \(latest)" : "Version \(latest) is available"
-        }
-        if status.available { return "Version \(status.latest ?? "") is available. Update it on the \(Host.name)." }
-        return status.request?.stage == "done" ? store.pluginProgress ?? "Up to date" : "Up to date"
+        return status?.detail(progress: store.pluginProgress, going: going, auto: auto, host: Host.name) ?? ""
     }
 
     var body: some View {

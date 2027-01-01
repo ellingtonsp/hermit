@@ -49,6 +49,18 @@ struct PluginUpdateRequest: Decodable, Equatable, Sendable {
 }
 
 extension HermesAPI.BridgeUpdate {
+    /// The line under the plugin's version in Settings. `progress` is how an update that was asked for is going or went.
+    func detail(progress: String?, going: Bool, auto: Bool, host: String) -> String {
+        // One that failed is only old news once the newest version is known to be running.
+        if let progress, going || request?.stage == "done" || available || (latest == nil && request?.stage == "failed") { return progress }
+        guard let latest else { return "Hermit couldn't check for a newer version" }
+        guard available else { return "Up to date" }
+        guard canUpdate else { return "Version \(latest) is available. Update it on the \(host)." }
+        if auto, failed == true { return "Version \(latest) didn't install by itself. Tap Update to try again." }
+        if auto { return "Version \(latest) installs when your bots are quiet" }
+        return HomeNotices.needsPluginUpdate(self) ? "This version of Hermit needs \(latest)" : "Version \(latest) is available"
+    }
+
     /// What's asked before updating. A bridge from before updates waited stops replies, so that one still says so.
     func confirmation(host: String) -> (title: String, button: String, detail: String) {
         waits == true

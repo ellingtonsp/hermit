@@ -25,6 +25,7 @@ import json
 import math
 import os
 import pathlib
+import plistlib
 import queue
 import shlex
 import re
@@ -306,20 +307,30 @@ def bridge_update_status() -> dict:
             "auto": integration_on("autoUpdate"), "failed": available and update_failed(latest)}
 
 
+LAUNCH_AGENTS = pathlib.Path.home() / "Library/LaunchAgents"
+# Left by the restarts after an update when one of them didn't work, so the app doesn't say everything was updated.
+UPDATE_UNDONE = STATE / "bridge-update.failed"
+
+
 def restart_labels(agents: pathlib.Path) -> list[str]:
-    """Every gateway and dashboard installed here. The bridge goes last, because it ends this process."""
+    """Every gateway and dashboard installed here. The main gateway goes first, as it serves most bots and was checked a
+    moment ago, and the bridge last, because it ends this process."""
     names = sorted(path.stem for path in agents.glob("ai.hermes.*.plist"))
-    return [name for name in names if name.startswith(("ai.hermes.gateway", "ai.hermes.dashboard"))]
+    return [name for kind in ("ai.hermes.gateway", "ai.hermes.dashboard") for name in names if name.startswith(kind)]
 
 
 def restart_script(domain: str, labels: list[str]) -> str:
-    return "; ".join(f"launchctl kickstart -k {shlex.quote(domain + '/' + label)}" for label in labels + [LABEL_BRIDGE])
+    restart = lambda label: f"launchctl kickstart -k {shlex.quote(domain + '/' + label)}"
+    undone = f" || touch {shlex.quote(str(UPDATE_UNDONE))}"
+    return "; ".join([restart(label) + undone for label in labels] + [restart(LABEL_BRIDGE)])
 
 
 def linux_restart_script(hermes: str) -> str:
-    """On Linux Hermes restarts its own gateways, however they were installed, and systemd restarts the bridge.
-    The bridge goes last, because that ends this process."""
-    return shlex.quote(hermes) + " gateway restart --all --yes; systemctl --user restart " + SERVICE_UNIT
+    """On Linux Hermes restarts its own gateways, however they were installed, and systemd restarts the bridge last, because
+    that ends this process. With no terminal to ask on, Hermes refuses while something runs, and then the bridge stays as it
+    is too. The scope keeps a gateway that has no service of its own from being stopped along with the bridge's."""
+    return (f"systemd-run --user --scope --quiet {shlex.quote(hermes)} gateway restart --all --detach "
+            f"|| {{ touch {shlex.quote(str(UPDATE_UNDONE))}; exit 1; }}; systemctl --user restart {SERVICE_UNIT}")
 
 
 def hermes_binary() -> str:
@@ -329,7 +340,7 @@ def hermes_binary() -> str:
 
 
 def restarts_here() -> str:
-    return (restart_script(f"gui/{os.getuid()}", restart_labels(pathlib.Path.home() / "Library/LaunchAgents"))
+    return (restart_script(f"gui/{os.getuid()}", restart_labels(LAUNCH_AGENTS))
             if IS_MAC else linux_restart_script(hermes_binary()))
 
 
@@ -391,26 +402,48 @@ def update_by_hand() -> str:
     return f"hermes plugins update {shlex.quote(PLUGIN_ROOT.name)}"
 
 
-def asked_update() -> dict:
-    """The update last asked for, as it stands now. Its stage is waiting, restarting, done, cancelled or failed."""
+def past(when) -> bool:
+    """Whether this is a time that can have been written down here. A clock set back a little is no reason to forget it."""
+    return type(when) in (int, float) and 0 <= when <= time.time() + 60
+
+
+def kept_update() -> dict:
+    """The update last asked for, as it was written down. Anything that doesn't read as one counts as none."""
     state = read_state(UPDATE_ASKED)
-    stage, now = state.get("stage"), time.time()
+    sound = (state.get("stage") in ("waiting", "restarting", "done", "cancelled", "failed") and isinstance(state.get("device"), str)
+             and past(state.get("since")) and past(state.get("asked"))
+             and all(isinstance(state.get(name), (str, type(None))) for name in ("from", "why")))
+    return state if sound else {}
+
+
+def asked_update() -> dict:
+    """The update last asked for, as it stands now. Its stage is waiting, restarting, done, cancelled or failed. One that has
+    ended by itself is written down as ended, for good. Called with `update_asked_lock` held."""
+    state = kept_update()
+    stage, now, ended = state.get("stage"), time.time(), None
     if stage not in ("waiting", "restarting"):
         return state
     if version_is_newer(RUNNING_VERSION, state.get("from")):
-        if stage == "restarting":
-            return {**state, "stage": "done"}
-        # Everything is marked as restarting before it is. This bridge came up by itself, with the files already in place.
-        return {**state, "stage": "done", "since": now, "why": "The new version is installed, but your bots may not have it yet. Restart Hermes to finish."}
-    why = None
-    if stage == "restarting":
-        if not 0 <= now - float(state.get("since") or 0) <= AUTO_UPDATE_RESTART:
-            why = f"The update was installed, but Hermit's helper on your {host_word()} didn't restart into it."
-    elif state.get("device") not in allowed_devices("computer"):
-        why = "The device that asked can't use this any more, so the plugin wasn't updated."
-    elif not 0 <= now - float(state.get("asked") or 0) <= UPDATE_WAIT:
-        why = "There was no quiet moment in an hour, so the plugin wasn't updated."
-    return {**state, "stage": "failed", "since": now, "why": why} if why else state
+        ended = "done", None
+        if stage == "waiting":
+            # Everything is marked as restarting before it is. This bridge came up by itself, with the files already in place.
+            ended = "done", "The new version is installed, but your bots may not have it yet. Restart Hermes to finish."
+        elif UPDATE_UNDONE.exists():
+            ended = "done", "The new version is installed, but not everything restarted with it. Restart Hermes to finish."
+    elif stage == "restarting":
+        if UPDATE_UNDONE.exists() and not update_restarting():
+            ended = "failed", (f"The update was installed, but Hermes didn't restart into it. Something may have just started. Tap Update "
+                               f"to try again. If that keeps happening, update Hermes on your {host_word()}.")
+        elif now - state["since"] > AUTO_UPDATE_RESTART:
+            ended = "failed", f"The update was installed, but Hermit's helper on your {host_word()} didn't restart into it."
+    elif state["device"] not in allowed_devices("computer"):
+        ended = "failed", "The device that asked can't use this any more, so the plugin wasn't updated."
+    elif now - state["asked"] > UPDATE_WAIT:
+        ended = "failed", "There was no quiet moment in an hour, so the plugin wasn't updated."
+    if ended:
+        note_asked_update(state, *ended)
+        state = kept_update()
+    return state
 
 
 def note_asked_update(state: dict, stage: str, why: str | None = None) -> None:
@@ -420,12 +453,9 @@ def note_asked_update(state: dict, stage: str, why: str | None = None) -> None:
 
 
 def update_wanted() -> bool:
-    """Whether someone is waiting for an update. One that has ended by itself is written down as ended, for good."""
+    """Whether someone is waiting for an update."""
     with update_asked_lock:
-        state = asked_update()
-        if state != read_state(UPDATE_ASKED):
-            note_asked_update(state, state["stage"], state.get("why"))
-    return state.get("stage") == "waiting"
+        return asked_update().get("stage") == "waiting"
 
 
 def fail_asked_update(why: str) -> None:
@@ -447,7 +477,7 @@ def start_bridge_update(device: str) -> None:
             # The computer's own may be restarting everything already, and then there's nothing left to wait for or cancel.
             note_asked_update({"from": RUNNING_VERSION, "device": device, "asked": time.time()},
                               "restarting" if update_restarting() else "waiting")
-    update_wake.set()
+            update_wake.set()
 
 
 def cancel_bridge_update() -> None:
@@ -462,8 +492,9 @@ def cancel_bridge_update() -> None:
 
 def asked_update_view(allowed: bool) -> dict | None:
     """How the update last asked for is going. Only a caller who may ask for one sees what it's waiting for."""
-    state = asked_update()
-    if not state.get("stage"):
+    with update_asked_lock:
+        state = asked_update()
+    if not state:
         return None
     view = {name: state.get(name) for name in ("stage", "since", "why")}
     if allowed and state["stage"] == "waiting":
@@ -481,7 +512,8 @@ AUTO_UPDATE_WAIT = 5
 AUTO_UPDATE_AGAIN = 6 * 3600
 AUTO_UPDATE_RESTART = 300
 UPDATE_HOLD = 120  # at most, for holding routines while the gateways are restarted
-quiet_checks = 0
+# Since when every look has found nothing running, by the monotonic clock. None while something is.
+quiet_since: float | None = None
 # What was published when last asked, so looking often for a quiet moment doesn't ask GitHub each time.
 update_seen: dict = {"at": 0.0, "status": None}
 
@@ -491,33 +523,40 @@ def update_tried(version: str) -> dict | None:
         tried = read_json(AUTO_UPDATE)
     except (OSError, ValueError):
         return None
-    return tried if isinstance(tried, dict) and tried.get("version") == version else None
+    return tried if isinstance(tried, dict) and tried.get("version") == version and past(tried.get("at")) else None
 
 
 def update_failed(version: str) -> bool:
     """Whether this version was tried and still isn't what's running. A restart gets a few minutes to finish."""
     tried = update_tried(version)
-    return bool(tried and (tried.get("failed") or time.time() - float(tried.get("at") or 0) > AUTO_UPDATE_RESTART))
+    return bool(tried and (tried.get("failed") or time.time() - tried["at"] > AUTO_UPDATE_RESTART))
 
 
 def note_update(version: str, failed: bool) -> None:
     write_json(AUTO_UPDATE, {"version": version, "at": time.time(), "failed": failed})
 
 
+def look_at_gateway(home: pathlib.Path):
+    """What Hermes finds of the gateway serving this home. It only looks. `open_gateway` would start one, or replace one from
+    before Hermes was updated while it works."""
+    hermes_on_path()
+    from hermes_cli.gateway_runtime import discover_gateway_endpoint, gateway_profile_home
+    return discover_gateway_endpoint(gateway_profile_home(home), timeout=2)
+
+
 def gateway_units(home: pathlib.Path) -> list[dict]:
-    """The turns, routines and helpers the gateway of this home is running, by Hermes's own account."""
-    agent = str(HOME / "hermes-agent")
-    if agent not in sys.path:
-        sys.path.insert(0, agent)
-    from hermes_cli.gateway_lifecycle_guards import live_work
-    work = live_work(home)
-    if work is None:
-        from gateway import control_socket as control
-        # One that takes the question and doesn't answer is running, and may be at work.
-        if (ask := getattr(control, "query_gateway_control_checked", None)) and ask(home, "active-work")[1]:
-            raise RuntimeError("no answer")
-        return []  # not running, with nothing to interrupt
-    units = [unit if isinstance(unit, dict) else {} for unit in work.get("active_work") or []]
+    """The turns, routines and helpers the gateway of this home is running, by its own account. Hermes's `live_work` would
+    believe a file up to two minutes old when a gateway is too stuck to answer."""
+    hermes_on_path()
+    from gateway.control_socket import query_gateway_control
+    work = query_gateway_control(home, "active-work")
+    if not isinstance(work, dict) or not isinstance(work.get("active_work"), list):
+        found = look_at_gateway(home)
+        # None is running, or the main one serves this bot, or has set it aside, and answers for itself.
+        if found.state == "absent" or getattr(found.endpoint, "control_home", None) or found.reason_code == "profile_parked":
+            return []
+        raise RuntimeError(f"gateway {found.state}")
+    units = [unit if isinstance(unit, dict) else {} for unit in work["active_work"]]
     return units + [{}] * (int(work.get("active_agents") or 0) - len(units))
 
 
@@ -525,9 +564,29 @@ def gateway_working(home: pathlib.Path) -> bool:
     return bool(gateway_units(home))
 
 
+def agent_homes() -> dict[str, pathlib.Path | None]:
+    """Each gateway launchd runs here, and the home it's for. None when its file doesn't say."""
+    found: dict = {}
+    for label in restart_labels(LAUNCH_AGENTS):
+        if label.startswith("ai.hermes.gateway"):
+            try:
+                home = plistlib.loads((LAUNCH_AGENTS / f"{label}.plist").read_bytes())["EnvironmentVariables"]["HERMES_HOME"]
+                found[label] = pathlib.Path(home).resolve()
+            except Exception:
+                found[label] = None
+    return found
+
+
 def update_gateways() -> dict[str, pathlib.Path]:
-    """The bots with a gateway of their own. An update restarts each one. The main bot's serves all the others."""
-    return {name: home for name, home in homes().items() if name == "default" or is_standalone(home)}
+    """The bots with a gateway of their own, all of which an update restarts. The main bot's serves all the others. Hermes can
+    be made to install one for a bot that isn't set to stand alone, so launchd's own list counts too."""
+    bots = homes()
+    found = {name: home for name, home in bots.items() if name == "default" or is_standalone(home)}
+    for label, home in agent_homes().items():
+        if home is None:
+            raise LookupError(label)
+        found.setdefault(next((name for name, own in bots.items() if own.resolve() == home), label), home)
+    return found
 
 
 def note_waits(busy: str | None) -> None:
@@ -538,8 +597,8 @@ def note_waits(busy: str | None) -> None:
             for name, home in update_gateways().items():
                 units = gateway_units(home)
                 named, unnamed = working_bots(units) if name == "default" else ([name] if units else [], False)
-                bots.update(named)
-                more = more or unnamed
+                bots.update(one for one in named if one in homes())
+                more = more or unnamed or any(one not in homes() for one in named)
         except Exception:  # said as "a bot is working", without a name
             more = True
     update_waits.update(bots=sorted(bots), more=more, holding=busy, misses=update_waits["misses"] + 1 if busy == "unknown" else 0)
@@ -561,22 +620,23 @@ def in_use(chats: bool = True) -> str | None:
         return "a live view"
     if any(job["status"] in ("queued", "working") for job in list(solo_jobs.values())) or tidings_running.is_set() or making:
         return "work of its own"
-    if restart_going() or gateway_starting():
+    if restart_going():
         return "a restart"
     try:
+        if look_at_gateway(HOME).state in ("starting", "draining"):
+            return "a restart"
         if any(gateway_working(home) for home in update_gateways().values()):
             return "a bot is working"
     except Exception as error:
-        print(f"auto update: can't tell what's running ({type(error).__name__})", flush=True)
+        print(f"auto update: can't tell what's running ({type(error).__name__}: {error})", flush=True)
         return "unknown"
     return None
 
 
 def updates_itself() -> bool:
     """Whether the computer may update without being asked. One just called off isn't then installed anyway."""
-    asked = asked_update()
-    return integration_on("autoUpdate") and not (asked.get("stage") == "cancelled"
-                                                 and time.time() - float(asked.get("since") or 0) < AUTO_UPDATE_AGAIN)
+    asked = kept_update()
+    return integration_on("autoUpdate") and not (asked.get("stage") == "cancelled" and time.time() - asked["since"] < AUTO_UPDATE_AGAIN)
 
 
 def routines_held_if_known():
@@ -590,10 +650,10 @@ def routines_held_if_known():
 
 def auto_update_step(run=subprocess.run) -> int:
     """One look at whether to update, and the seconds until the next."""
-    global quiet_checks
+    global quiet_since
     asked = update_wanted()
     if not asked and not updates_itself():
-        quiet_checks = 0
+        quiet_since = None
         return 60
     if update_restarting():  # by an update before this bridge, or one that hasn't got to the bridge yet
         return AUTO_UPDATE_WAIT
@@ -601,26 +661,35 @@ def auto_update_step(run=subprocess.run) -> int:
         update_seen.update(at=time.monotonic(), status=bridge_update_status())
     status = update_seen["status"]
     if not status["available"] or not status["canUpdate"]:
-        quiet_checks, update_seen["status"] = 0, None
+        quiet_since = update_seen["status"] = None
         if asked:
             fail_asked_update("Hermit couldn't find a newer version of the plugin. Try again in a few minutes.")
         return AUTO_UPDATE_CHECK
     latest = status["latest"]
     tried = update_tried(latest)
-    if not asked and tried and time.time() - float(tried.get("at") or 0) < AUTO_UPDATE_AGAIN:
+    if not asked and tried and time.time() - tried["at"] < AUTO_UPDATE_AGAIN:
         return AUTO_UPDATE_CHECK
-    # Quiet twice running, so the moment between one turn and the next doesn't count.
     busy = in_use(chats=not asked)
-    quiet_checks = 0 if busy else quiet_checks + 1
     if asked:
         note_waits(busy)
         if update_waits["misses"] >= UPDATE_MISSES:
-            fail_asked_update(f"Hermit can't tell what Hermes is running, so the plugin wasn't updated. On your {host_word()}, "
-                              f"run: {update_by_hand()}, then restart Hermes.")
+            strange = " or ".join(label for label, home in agent_homes().items() if home is None)
+            fail_asked_update(f"Hermit can't tell {f'which bot {strange} is for' if strange else 'what Hermes is running'}, so the plugin "
+                              f"wasn't updated. On your {host_word()}, run: {update_by_hand()}, then restart Hermes.")
             return AUTO_UPDATE_WAIT
-    if quiet_checks < 2:
+    # Quiet on two looks a few seconds apart, so the moment between one turn and the next doesn't count.
+    if busy or quiet_since is None:
+        quiet_since = None if busy else time.monotonic()
+        return AUTO_UPDATE_WAIT
+    if time.monotonic() - quiet_since < AUTO_UPDATE_WAIT:
         return AUTO_UPDATE_WAIT
     with bridge_update_lock:
+        # Looking took a moment, and it may have been called off, or a restart asked for. From here on one of those is refused,
+        # and calling it off stops only the restart.
+        with restart_lock:
+            if restart_going() or not (update_wanted() or (not asked and updates_itself())):
+                quiet_since = None
+                return AUTO_UPDATE_WAIT
         if version_is_newer(latest, installed_plugin_version()):
             print(f"auto update: getting {latest}", flush=True)
             update_waits["holding"] = "the download"
@@ -644,8 +713,9 @@ def auto_update_step(run=subprocess.run) -> int:
 
 def restart_into(latest: str) -> int:
     """The last look, with no routine able to start, and then the restart. Called with `bridge_update_lock` held."""
-    global quiet_checks
+    global quiet_since
     with routines_held_if_known() as held:
+        until = time.monotonic() + UPDATE_HOLD
         if not held:
             return AUTO_UPDATE_WAIT
         with restart_lock:
@@ -653,7 +723,7 @@ def restart_into(latest: str) -> int:
             if not asked and not updates_itself():
                 return 60
             if busy := in_use(chats=not asked):
-                quiet_checks = 0
+                quiet_since = None
                 if asked:
                     note_waits(busy)
                 return AUTO_UPDATE_WAIT
@@ -667,9 +737,9 @@ def restart_into(latest: str) -> int:
                 if waiting:
                     note_asked_update(state, "restarting")
                 note_update(latest, failed=False)
+                UPDATE_UNDONE.unlink(missing_ok=True)
                 run_detached(restarts_here())
         # The bridge goes last, which ends this. Until then no routine starts only to be cut off.
-        until = time.monotonic() + UPDATE_HOLD
         while update_restarting() and time.monotonic() < until:
             time.sleep(0.25)
     return AUTO_UPDATE_CHECK

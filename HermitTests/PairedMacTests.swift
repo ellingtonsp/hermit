@@ -261,6 +261,32 @@ final class PairedMacTests: XCTestCase {
         XCTAssertEqual(store.pluginProgress, "The update was cancelled.")
     }
 
+    func testAnAnswerThatWasLostIsLookedUpBeforeItsCalledAProblem() async throws {
+        let mac = try await mac(keys: ["hd_one"]), store = AppStore()
+        try await pair(store, mac, device: "hd_one")
+        mac.give("/app/updates/bridge", plugin(["waits": true, "request": NSNull()]))
+        await store.refreshPluginUpdate(now: true)
+        mac.hold("/updates/bridge")
+        let tap = Task { await store.installPluginUpdate() }
+        try await until("the tap arrived") { mac.heldCount == 1 }
+        mac.answerOddly("/app/updates/bridge", 502)
+        mac.letGo(0)
+        try await until("it looked again") { mac.heldCount == 1 }
+        mac.answerOddly("/app/updates/bridge", nil)
+        mac.give("/app/updates/bridge", plugin(["waits": true, "request": ["stage": "waiting"]]))
+        mac.letGo()
+        await tap.value
+        XCTAssertNil(store.pluginProblem)
+        XCTAssertEqual(store.pluginUpdate?.request?.waiting, true)
+        mac.answerOddly("/app/updates/bridge/cancel", 502)
+        await store.installPluginUpdate(cancel: true)
+        XCTAssertNotNil(store.pluginProblem)
+        mac.give("/app/updates/bridge", plugin(["waits": true, "request": ["stage": "cancelled", "since": Date.now.timeIntervalSince1970]]))
+        await store.installPluginUpdate(cancel: true)
+        XCTAssertNil(store.pluginProblem)
+        XCTAssertEqual(store.pluginProgress, "The update was cancelled.")
+    }
+
     func testAnOlderBridgeStillUpdates() async throws {
         let mac = try await mac(keys: ["hd_one"]), store = AppStore()
         try await pair(store, mac, device: "hd_one")

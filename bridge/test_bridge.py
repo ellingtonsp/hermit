@@ -50,6 +50,7 @@ bridge.device_notice = lambda title, text, data: None
 REAL_HERMES = (pathlib.Path.home() / ".hermes").resolve()
 FOLLOW_RESTART = bridge.follow_restart
 RUN_DETACHED = bridge.run_detached
+LOOK_AT_GATEWAY = bridge.look_at_gateway
 PUBLISHED_VERSION = bridge.published_version
 PEOPLE_ENV = bridge.people_env
 
@@ -6746,6 +6747,9 @@ class PlatformTests(unittest.TestCase):
     def test_the_updater_restarts_gateways_then_the_bridge_on_linux(self):
         script = bridge.linux_restart_script("/home/u/.local/bin/hermes")
         self.assertLess(script.index("gateway restart --all"), script.index("systemctl --user restart hermit-bridge.service"))
+        # `--yes` would cut off whatever had just started, and without `--detach` Hermes can stay in the script for good.
+        self.assertNotIn("--yes", script)
+        self.assertIn(" --detach", script)
 
 
 class SetupTests(unittest.TestCase):
@@ -7077,11 +7081,29 @@ class BridgeUpdateTests(unittest.TestCase):
             for name in ("gateway", "gateway-sales", "dashboard", "app-bridge", "sysadmin-chrome"):
                 (agents / f"ai.hermes.{name}.plist").touch()
             self.assertEqual(bridge.restart_labels(agents),
-                             ["ai.hermes.dashboard", "ai.hermes.gateway", "ai.hermes.gateway-sales"])
+                             ["ai.hermes.gateway", "ai.hermes.gateway-sales", "ai.hermes.dashboard"])
 
     def test_bridge_restarts_last(self):
         script = bridge.restart_script("gui/501", ["ai.hermes.gateway"])
         self.assertLess(script.index("ai.hermes.gateway"), script.index("ai.hermes.app-bridge"))
+
+    def test_a_restart_that_fails_is_left_for_the_app_and_on_linux_the_bridge_stays_too(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            for name in ("launchctl", "systemctl", "systemd-run", "touch"):
+                real = 'exec /usr/bin/touch "$@"' if name == "touch" else f'echo "{name} $*" >> "{root}/ran"; case "$*" in *$FAIL*) exit 1;; esac'
+                (root / name).write_text("#!/bin/sh\n" + real + "\n")
+                (root / name).chmod(0o755)
+            with mock.patch.object(bridge, "UPDATE_UNDONE", root / "un done"):
+                mac = bridge.restart_script("gui/501", ["ai.hermes.gateway", "ai.hermes.gateway-sales"])
+                linux = bridge.linux_restart_script("/bin/hermes")
+            for script, fail, undone, ran in ((mac, "nothing", False, 3), (mac, "gateway-sales", True, 3),
+                                              (linux, "nothing", False, 2), (linux, "gateway", True, 1)):
+                with self.subTest(script=script, fail=fail):
+                    for left in ("ran", "un done"):
+                        (root / left).unlink(missing_ok=True)
+                    subprocess.run(["/bin/sh", "-c", script], env={"PATH": f"{root}:/usr/bin:/bin", "FAIL": fail})
+                    self.assertEqual(((root / "un done").exists(), len((root / "ran").read_text().splitlines())), (undone, ran))
 
 
 class AutoUpdateTests(unittest.TestCase):
@@ -7094,7 +7116,8 @@ class AutoUpdateTests(unittest.TestCase):
         (self.root / "logs").mkdir()
         self.on, self.busy, self.published, self.disk = True, None, "0.2.0", "0.1.0"
         self.commands, self.restarts = [], []
-        for name, value in (("HOME", self.root), ("AUTO_UPDATE", self.root / "auto-update.json"), ("quiet_checks", 0),
+        for name, value in (("HOME", self.root), ("AUTO_UPDATE", self.root / "auto-update.json"), ("quiet_since", None),
+                            ("AUTO_UPDATE_WAIT", 0), ("UPDATE_UNDONE", self.root / "undone"),
                             ("update_seen", {"at": 0.0, "status": None}),
                             ("UPDATE_ASKED", self.root / "asked.json"),
                             ("integration_on", lambda name: self.on), ("in_use", lambda chats=True: self.busy),
@@ -7195,8 +7218,12 @@ class InUseTests(unittest.TestCase):
     """What a restart would interrupt. Anything that can't be told counts."""
 
     def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.agents, self.found = pathlib.Path(folder.name).resolve(), mock.Mock(state="ready")
         for name, value in (("presence", {}), ("local_calls", {}), ("terminals", {}), ("browser_views", {}), ("android_views", {}),
-                            ("solo_jobs", {}), ("making", set()), ("gateway_starting", lambda: False),
+                            ("solo_jobs", {}), ("making", set()), ("look_at_gateway", lambda home: self.found),
+                            ("LAUNCH_AGENTS", self.agents),
                             ("homes", lambda: {"default": pathlib.Path("/d"), "sales": pathlib.Path("/s"), "ops": pathlib.Path("/o")}),
                             ("is_standalone", lambda home: home.name == "o"), ("gateway_working", lambda home: False)):
             patcher = mock.patch.object(bridge, name, value)
@@ -7216,7 +7243,7 @@ class InUseTests(unittest.TestCase):
         for name, value in (("presence", {"s": now}), ("local_calls", {"c": {"used": now}}), ("making", {"new"}),
                             ("terminals", {"t": terminal("", now - 9000)}), ("terminals", {"t": terminal("tmux", now)}),
                             ("browser_views", {"b": view}), ("android_views", {1: view}),
-                            ("solo_jobs", {"j": {"status": "working"}}), ("gateway_starting", lambda: True)):
+                            ("solo_jobs", {"j": {"status": "working"}}), ("restart_going", lambda: True)):
             with self.subTest(name), mock.patch.object(bridge, name, value):
                 self.assertIsNotNone(bridge.in_use())
         with mock.patch.object(bridge.hermit_screen, "views", {1: view}):
@@ -7247,23 +7274,60 @@ class InUseTests(unittest.TestCase):
             with mock.patch.object(bridge, "local_calls", {"c": {"used": time.time()}}):
                 self.assertEqual(bridge.in_use(chats=False), "a call")
 
-    def test_a_gateway_that_takes_the_question_and_says_nothing_may_be_working(self):
-        guards, control = types.ModuleType("hermes_cli.gateway_lifecycle_guards"), types.ModuleType("gateway.control_socket")
-        gateway = types.ModuleType("gateway")
-        gateway.control_socket = control
-        modules = {"hermes_cli": types.ModuleType("hermes_cli"), "hermes_cli.gateway_lifecycle_guards": guards,
-                   "gateway": gateway, "gateway.control_socket": control}
+    def hermes(self, answer, found):
+        """Hermes's own modules, with a gateway that answers the question this way and is found in this state."""
+        names = ("hermes_cli", "hermes_cli.gateway_runtime", "gateway", "gateway.control_socket")
+        modules = {name: types.ModuleType(name) for name in names}
+        modules["gateway.control_socket"].query_gateway_control = lambda home, verb: answer
+        runtime = modules["hermes_cli.gateway_runtime"]
+        runtime.gateway_profile_home = lambda home: home
+        runtime.discover_gateway_endpoint = lambda home, timeout: found
+        # Would start a gateway, or replace one that's working.
+        runtime.ensure_gateway_runtime = mock.Mock(side_effect=AssertionError("only looking"))
+        return mock.patch.dict(sys.modules, modules)
+
+    def found_as(self, state, control_home=None, reason_code=None):
+        endpoint = types.SimpleNamespace(control_home=control_home) if state == "ready" else None
+        return types.SimpleNamespace(state=state, endpoint=endpoint, reason_code=reason_code)
+
+    def test_only_a_gateway_that_answers_or_isnt_running_counts_as_known(self):
         home = pathlib.Path("/d")
-        with mock.patch.dict(sys.modules, modules):
-            guards.live_work = lambda home: {"active_work": [{"kind": "chat"}], "active_agents": 2}
-            self.assertEqual(bridge.gateway_units(home), [{"kind": "chat"}, {}])
-            guards.live_work = lambda home: None
-            self.assertEqual(bridge.gateway_units(home), [])  # a Hermes that can't say whether it was reached
-            control.query_gateway_control_checked = lambda home, verb: (None, False)
-            self.assertEqual(bridge.gateway_units(home), [])
-            control.query_gateway_control_checked = lambda home, verb: (None, True)
-            with self.assertRaises(RuntimeError):
-                bridge.gateway_units(home)
+        with mock.patch.object(bridge, "look_at_gateway", LOOK_AT_GATEWAY), mock.patch.object(bridge, "hermes_on_path"):
+            with self.hermes({"active_work": [{"kind": "chat"}], "active_agents": 2}, None):
+                self.assertEqual(bridge.gateway_units(home), [{"kind": "chat"}, {}])
+            for found in (self.found_as("absent"), self.found_as("ready", "/main"), self.found_as("inaccessible", reason_code="profile_parked")):
+                with self.hermes(None, found):
+                    self.assertEqual(bridge.gateway_units(home), [])
+            for answer in (None, {}, {"active_work": "?"}):
+                for state in ("ready", "starting", "draining", "conflict", "incompatible", "inaccessible"):
+                    with self.subTest(answer=answer, state=state), self.hermes(answer, self.found_as(state)), self.assertRaises(RuntimeError):
+                        bridge.gateway_units(home)
+
+    def test_a_gateway_on_its_way_up_or_down_is_a_restart_and_looking_never_replaces_one(self):
+        real = mock.patch.object(bridge, "look_at_gateway", LOOK_AT_GATEWAY)
+        with real, mock.patch.object(bridge, "hermes_on_path"):
+            for state, said in (("starting", "a restart"), ("draining", "a restart"), ("ready", None), ("absent", None), ("incompatible", None)):
+                with self.subTest(state), self.hermes(None, self.found_as(state)):
+                    self.assertEqual(bridge.in_use(), said)
+        with mock.patch.object(bridge, "look_at_gateway", mock.Mock(side_effect=ImportError)):
+            self.assertEqual(bridge.in_use(), "unknown")
+
+    def agent(self, label, home=None):
+        (self.agents / f"{label}.plist").write_bytes(plistlib.dumps({"EnvironmentVariables": {"HERMES_HOME": home} if home else {}}))
+
+    def test_every_gateway_that_would_be_restarted_is_asked(self):
+        here = self.agents
+        bots = {"default": here / "d", "sales": here / "s", "ops": here / "o"}
+        with mock.patch.object(bridge, "homes", lambda: bots):
+            self.agent("ai.hermes.gateway", str(here / "d"))
+            self.agent("ai.hermes.gateway-sales", str(here / "s"))  # made with --force, and not set to stand alone
+            self.agent("ai.hermes.gateway-old", str(here / "gone"))
+            self.agent("ai.hermes.dashboard")
+            self.assertEqual(bridge.update_gateways(), bots | {"ai.hermes.gateway-old": here / "gone"})
+            with mock.patch.object(bridge, "gateway_working", lambda home: home.name == "s"):
+                self.assertEqual(bridge.in_use(), "a bot is working")
+            self.agent("ai.hermes.gateway-what")
+            self.assertEqual(bridge.in_use(), "unknown")
 
 
 class AskedUpdateTests(unittest.TestCase):
@@ -7285,12 +7349,13 @@ class AskedUpdateTests(unittest.TestCase):
         for name, value in (("HOME", self.root), ("STATE", self.root / "state"), ("ACCESS", self.root / "state/access.json"),
                             ("AUTO_UPDATE", self.root / "state/auto-update.json"), ("UPDATE_ASKED", self.root / "state/asked.json"),
                             ("UPDATE_RUNNING", self.root / "state/update.lock"), ("HERMES_RESTART", self.root / "state/restart.json"),
-                            ("PLUGIN_ROOT", self.root / "plugin"), ("RUNNING_VERSION", "0.1.0"), ("quiet_checks", 0),
+                            ("PLUGIN_ROOT", self.root / "plugin"), ("RUNNING_VERSION", "0.1.0"), ("quiet_since", None),
+                            ("AUTO_UPDATE_WAIT", 0), ("UPDATE_UNDONE", self.root / "state/undone"), ("LAUNCH_AGENTS", self.root / "agents"),
                             ("update_seen", {"at": 0.0, "status": None}), ("IS_MAC", True), ("update_wake", threading.Event()),
                             ("update_waits", {"bots": [], "more": False, "holding": None, "misses": 0}),
                             ("published_version", lambda: self.published), ("installed_plugin_version", lambda: self.disk),
                             ("integration_on", lambda name: self.auto and name == "autoUpdate"),
-                            ("gateway_units", self.gateway), ("gateway_starting", lambda: False),
+                            ("gateway_units", self.gateway), ("look_at_gateway", lambda home: mock.Mock(state="ready")),
                             ("presence", {}), ("local_calls", {}), ("terminals", {}), ("browser_views", {}), ("android_views", {}),
                             ("solo_jobs", {}), ("making", set()), ("tidings_running", threading.Event()),
                             ("tick_lock", lambda: (self.take, self.held.remove)),
@@ -7357,7 +7422,7 @@ class AskedUpdateTests(unittest.TestCase):
         """What a bridge that has just started knows."""
         bridge.update_waits.update(bots=[], more=False, holding=None, misses=0)
         bridge.update_seen.update(at=0.0, status=None)
-        bridge.quiet_checks = 0
+        bridge.quiet_since = None
 
     def test_only_a_device_with_computer_on_may_ask_or_cancel(self):
         for path in ("/updates/bridge", "/updates/bridge/cancel"):
@@ -7599,19 +7664,149 @@ class AskedUpdateTests(unittest.TestCase):
             self.assertEqual(self.step(4), bridge.AUTO_UPDATE_WAIT)
         self.assertEqual((self.installs, self.restarts), (0, []))
 
-    def test_a_restart_of_hermes_goes_first_whichever_was_asked_first(self):
-        bridge.write_json(bridge.HERMES_RESTART, {"stage": "waiting"})
-        status, said = self.ask()
-        self.assertEqual((status, self.view()), (409, None))
-        self.assertIn("about to restart", said["error"]["message"])
-        bridge.write_json(bridge.HERMES_RESTART, {"stage": "back"})
+    def test_a_restart_of_hermes_goes_first_unless_the_files_are_being_fetched(self):
+        with mock.patch.object(bridge, "restart_able", lambda: {"pid": 1}), mock.patch.object(bridge, "follow_restart"):
+            bridge.start_restart(self.phone)
+            status, said = self.ask()
+            self.assertEqual((status, self.view()), (409, None))
+            self.assertIn("about to restart", said["error"]["message"])
+            bridge.cancel_restart()
+            self.ask()
+            self.step()
+            bridge.start_restart(self.phone)
+            self.step(3)
+            self.assertEqual((self.installs, self.view()["holding"]), (0, "a restart"))
+            bridge.cancel_restart()
+            refused = []
+            def restart():
+                with self.assertRaises(bridge.RestartRefused) as caught:
+                    bridge.start_restart(self.phone)
+                refused.append(str(caught.exception))
+            self.during = restart
+            self.step(2)
+        self.assertIn("plugin is being updated", refused[0])
+        self.assertEqual((self.installs, len(self.restarts), bridge.restart_state()["stage"]), (1, 1, "cancelled"))
+
+    def during_look(self, number, happens):
+        """Something that happens while the look with this number is under way, after it found nothing."""
+        real, looks = bridge.in_use, []
+        def look(chats=True):
+            looks.append(chats)
+            found = real(chats)
+            if len(looks) == number:
+                happens()
+            return found
+        return mock.patch.object(bridge, "in_use", look)
+
+    def test_what_changes_during_the_second_look_stops_the_download(self):
+        bridge.allow_device_here(self.pad, "computer")
+        ways = {"cancelled": self.cancel, "failed": lambda: bridge.set_allowance(self.pad, self.phone, False, "computer"),
+                "waiting": lambda: bridge.start_restart(self.pad)}
+        with mock.patch.object(bridge, "restart_able", lambda: {"pid": 1}), mock.patch.object(bridge, "follow_restart"):
+            for stage, happens in ways.items():
+                with self.subTest(stage):
+                    bridge.allow_device_here(self.phone, "computer")
+                    self.new_bridge()
+                    self.ask()
+                    with self.during_look(2, happens):
+                        self.step(2)
+                    self.assertEqual((self.installs, self.view()["stage"]), (0, stage))
+        bridge.cancel_restart()
+        self.cancel()
+        # The switch turned off meanwhile holds the computer's own.
+        bridge.UPDATE_ASKED.unlink()
+        self.new_bridge()
+        self.auto = True
+        with self.during_look(2, lambda: setattr(self, "auto", False)):
+            self.step(2)
+        self.assertEqual(self.installs, 0)
+
+    def test_an_ending_someone_sees_is_for_good(self):
+        bridge.allow_device_here(self.pad, "computer")
+        for look in (lambda: self.ask("GET", key=self.plain), lambda: self.ask(path="/updates/bridge/cancel", key=self.plain)):
+            bridge.allow_device_here(self.phone, "computer")
+            self.ask()
+            bridge.set_allowance(self.pad, self.phone, False, "computer")
+            look()
+            bridge.allow_device_here(self.phone, "computer")
+            self.step(3)
+            self.assertEqual((self.view()["stage"], self.installs), ("failed", 0))
+
+    def test_a_gateway_that_belongs_to_no_known_bot_is_named(self):
+        (self.root / "agents").mkdir()
+        (self.root / "agents/ai.hermes.gateway-what.plist").write_text("?")
         self.ask()
-        self.during = lambda: bridge.write_json(bridge.HERMES_RESTART, {"stage": "waiting"})
-        self.step(4)
-        self.assertEqual((self.restarts, self.view()["holding"]), ([], "a restart"))
-        bridge.write_json(bridge.HERMES_RESTART, {"stage": "back"})
+        self.step(bridge.UPDATE_MISSES)
+        self.assertIn("which bot ai.hermes.gateway-what is for", self.view()["why"])
+        self.assertEqual(self.installs, 0)
+
+    def test_restarts_that_failed_are_never_said_as_updated(self):
+        self.ask()
+        bridge.UPDATE_UNDONE.touch()  # by an update before, which says nothing of this one
         self.step(2)
-        self.assertEqual(len(self.restarts), 1)
+        self.assertEqual(self.view()["stage"], "restarting")
+        bridge.UPDATE_UNDONE.touch()
+        with mock.patch.object(bridge, "update_restarting", lambda: True):
+            self.assertEqual(self.view()["stage"], "restarting")  # on a Mac the others, and the bridge, are still to come
+        state = bridge.UPDATE_ASKED.read_text()
+        with mock.patch.object(bridge, "RUNNING_VERSION", "0.2.0"):
+            self.assertIn("not everything restarted", self.view()["why"])
+        bridge.UPDATE_ASKED.write_text(state)
+        seen = self.view()
+        self.assertEqual(seen["stage"], "failed")
+        self.assertIn("Hermes didn't restart into it", seen["why"])
+        self.ask()
+        self.step(2)
+        self.assertEqual((self.installs, len(self.restarts)), (1, 2))
+
+    def test_routines_are_held_no_longer_when_the_last_look_was_slow(self):
+        self.ask()
+        self.step()
+        polls = []
+        with self.during_look(2, lambda: time.sleep(0.3)), mock.patch.object(bridge, "UPDATE_HOLD", 0.2), \
+                mock.patch.object(bridge, "update_restarting", lambda: polls.append(1) or len(polls) > 1):
+            self.step()
+        self.assertEqual((len(polls), len(self.restarts)), (2, 1))
+
+    def test_two_quiet_looks_are_never_closer_than_the_wait(self):
+        self.ask()
+        clock = mock.Mock(wraps=time)
+        clock.monotonic.side_effect = lambda: now
+        now = 1000.0
+        with mock.patch.object(bridge, "AUTO_UPDATE_WAIT", 5), mock.patch.object(bridge, "time", clock):
+            self.step(3)
+            now += 4.9
+            self.step(2)
+            self.assertEqual(self.installs, 0)
+            now += 0.1
+            self.step()
+        self.assertEqual(self.installs, 1)
+
+    def test_asking_again_doesnt_wake_the_loop(self):
+        self.ask()
+        bridge.update_wake.clear()
+        self.assertEqual(self.ask()[0], 200)
+        self.assertFalse(bridge.update_wake.is_set())
+
+    def test_a_file_that_makes_no_sense_is_no_request_and_holds_nothing(self):
+        now, self.auto = time.time(), True
+        sound = {"stage": "waiting", "device": self.phone, "from": "0.1.0", "asked": now, "since": now, "why": None}
+        for wrong in ({"asked": "bad"}, {"asked": None}, {"asked": float("nan")}, {"asked": float("inf")}, {"since": True}, {"from": 123},
+                      {"device": ["x"]}, {"stage": ["waiting"]}, {"why": {}}, {"stage": "cancelled", "since": now + 9e9},
+                      {"stage": "cancelled", "since": "bad"}):
+            with self.subTest(wrong):
+                bridge.write_json(bridge.UPDATE_ASKED, sound | wrong)
+                self.assertEqual((self.ask("GET")[0], self.view(), bridge.updates_itself()), (200, None, True))
+                self.assertEqual(self.ask()[1]["request"]["stage"], "waiting")
+        bridge.UPDATE_ASKED.unlink()
+        for at in ("bad", None, now + 9e9, float("nan")):
+            with self.subTest(at=at):
+                self.new_bridge()
+                self.disk, before = "0.1.0", self.installs
+                bridge.write_json(bridge.AUTO_UPDATE, {"version": "0.2.0", "at": at, "failed": True})
+                self.assertEqual(self.ask("GET")[0], 200)
+                self.step(2)
+                self.assertEqual(self.installs, before + 1)
 
     def test_two_asking_get_one_update(self):
         bridge.allow_device_here(self.pad, "computer")
@@ -10603,7 +10798,7 @@ class AllowanceTests(unittest.TestCase):
     def test_only_an_allowed_device_turns_a_guarded_switch_on_and_any_key_turns_it_off(self):
         phone, phone_key = bridge.new_device("Phone")
         made = self.traded()
-        for name in bridge.GUARDED_INTEGRATIONS:
+        for name in {*bridge.GUARDED_INTEGRATIONS, "autoUpdate"}:
             self.assertEqual(self.ask("default-key", "/integrations", {name: False, "changed": [name]})[0], 200)
             self.assertFalse(bridge.integration_on(name))
             for key in ("default-key", made["token"]):
@@ -10617,7 +10812,7 @@ class AllowanceTests(unittest.TestCase):
         self.assertEqual(self.ask("default-key", "/integrations", {"notes": True, "macScreen": True, "changed": ["notes", "macScreen"]})[0], 403)
         self.assertEqual((bridge.integration_on("notes"), bridge.integration_on("macScreen")), (True, False))
         bridge.allow_device_here(phone, "terminal")
-        for name in bridge.GUARDED_INTEGRATIONS:
+        for name in {*bridge.GUARDED_INTEGRATIONS, "autoUpdate"}:
             self.assertEqual(self.ask(phone_key, "/integrations", {name: True, "changed": [name]})[0], 200, name)
             self.assertEqual(self.ask("default-key", "/integrations", {name: True, "changed": [name]})[0], 200, name)
         # With no settings saved yet, an older app's first word doesn't turn one on either.

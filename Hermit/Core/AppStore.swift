@@ -100,13 +100,17 @@ final class AppStore {
                 if self.pluginUpdate?.request?.going == true { self.pluginLost = self.pluginLost ?? .now }
                 return
             }
-            self.pluginChecked = .now
-            self.pluginLost = nil
-            if latest.request?.stage != self.pluginUpdate?.request?.stage { self.pluginProblem = nil }
-            self.pluginUpdate = latest
-            if !latest.available { self.pluginUpdating = false }
-            self.followPluginUpdate()
+            self.take(latest)
         }
+    }
+
+    private func take(_ latest: HermesAPI.BridgeUpdate) {
+        pluginChecked = .now
+        pluginLost = nil
+        if latest.request?.stage != pluginUpdate?.request?.stage { pluginProblem = nil }
+        pluginUpdate = latest
+        if !latest.available { pluginUpdating = false }
+        followPluginUpdate()
     }
 
     /// Asks the computer to update the plugin and restart its bots once nothing is running, or takes that back. An older bridge
@@ -138,6 +142,12 @@ final class AppStore {
             }
         } catch {
             guard turn == pluginTurn else { return }
+            pluginTurn += 1
+            // The answer can be lost when the request wasn't, so how things stand decides whether it worked.
+            if let latest = try? await api.bridgeUpdate() {
+                take(latest)
+                if latest.waits == true, latest.request?.going == !cancel { return }
+            }
             pluginProblem = Self.friendly(error)
         }
     }

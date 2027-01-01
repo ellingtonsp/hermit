@@ -87,6 +87,21 @@ struct HomeNoticeTests {
         #expect(try line(#""stage": "a word from a newer bridge", "since": 990"#) == nil)
     }
 
+    /// "Up to date" is only said when it's known, and a failure isn't hidden because GitHub can't be reached.
+    @Test func settingsSaysOnlyWhatIsKnown() throws {
+        func detail(_ latest: String?, _ stage: String?, _ progress: String?) -> String {
+            HermesAPI.BridgeUpdate(installed: "0.75.72", latest: latest, available: latest == "0.75.73", canUpdate: true, waits: true,
+                                   request: stage.map { .init(stage: $0) }).detail(progress: progress, going: false, auto: false, host: "Mac")
+        }
+        #expect(detail(nil, nil, nil) == "Hermit couldn't check for a newer version")
+        #expect(detail(nil, "failed", "It didn't work.") == "It didn't work.")
+        #expect(detail("0.75.73", "failed", "It didn't work.") == "It didn't work.")
+        #expect(detail("0.75.72", "failed", "It didn't work.") == "Up to date")
+        #expect(detail("0.75.72", "done", "Updated") == "Updated")
+        #expect(detail("0.75.72", nil, nil) == "Up to date")
+        #expect(detail("0.75.73", nil, nil) == "Version 0.75.73 is available")
+    }
+
     @Test func anUpdateThatWasAskedForShowsOnAComputerThatUpdatesItself() throws {
         #expect(try HomeNotices.showsPluginUpdate(read(#", "auto": true, "request": {"stage": "waiting"}"#), closed: false, demo: false))
         #expect(try !HomeNotices.showsPluginUpdate(read(#", "auto": true, "request": {"stage": "cancelled"}"#), closed: false, demo: false))
