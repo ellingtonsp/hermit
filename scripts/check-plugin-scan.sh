@@ -10,12 +10,15 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/hermit/bridge"
 cp plugin/hermes-cards/__init__.py plugin/hermes-cards/plugin.yaml "$stage/hermit/"
 cp -R plugin/hermes-cards/skills "$stage/hermit/skills"
-cp bridge/hermes_app_bridge.py bridge/hermit_setup.py bridge/hermit_checkup.py bridge/hermit_decisions.py bridge/hermit_android.py bridge/hermit_screen.py bridge/hermit_vault.py bridge/render_faces.mjs "$stage/hermit/bridge/"
+cp bridge/hermes_app_bridge.py bridge/hermit_setup.py bridge/hermit_checkup.py bridge/hermit_decisions.py bridge/hermit_android.py bridge/hermit_screen.py bridge/hermit_vault.py bridge/render_faces.mjs bridge/connectors.json "$stage/hermit/bridge/"
 cp -R bridge/third_party "$stage/hermit/bridge/third_party"
 "$python" - "$stage/hermit" <<'PY'
 import pathlib, sys
 sys.path.insert(0, str(pathlib.Path.home() / ".hermes" / "hermes-agent"))
-from tools.plugin_guard import scan_plugin, should_allow_plugin_install
+try:
+    from hermes_cli.plugins_install_scan import scan_plugin, should_allow_plugin_install
+except ModuleNotFoundError:  # before Hermes 0.23.6
+    from tools.plugin_guard import scan_plugin, should_allow_plugin_install
 result = scan_plugin(pathlib.Path(sys.argv[1]), source="ellingtonsp/hermit-bridge")
 allowed, reason = should_allow_plugin_install(result, force=False)
 worst = [f for f in result.findings if f.severity in ("high", "critical")]

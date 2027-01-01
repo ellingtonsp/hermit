@@ -4290,8 +4290,29 @@ class ConnectorTests(unittest.TestCase):
         self.assertEqual(catalog, [{"name": "linear", "description": "Issues.", "installed": False,
                                     "url": "https://mcp.linear.app/mcp", "requires": []}])
 
+    def test_a_hermes_with_no_list_of_its_own_gets_hermits(self):
+        replies = {"mcp.catalog": {"servers": []}, "mcp.servers.add": {"ok": True}, "mcp.servers.list": {"servers": [
+            {"name": "linear", "url": "https://mcp.linear.app/mcp"}, {"name": "my-docs", "url": "https://mcp.deepwiki.com/mcp/"}]}}
+        with mock.patch.object(bridge, "gateway_rpc", side_effect=lambda method, home, **_: replies[method]) as rpc:
+            catalog = {entry["name"]: entry for entry in bridge.connector_catalog("family")}
+            self.assertGreater(len(catalog), 50)
+            # Already there, by name or under another name at the same address.
+            self.assertEqual([catalog[name]["installed"] for name in ("linear", "deepwiki", "notion")], [True, True, False])
+            bridge.connector_add("family", {"name": "notion", "preset": True})
+            self.assertEqual(rpc.call_args.kwargs["config"], {"url": catalog["notion"]["url"], "auth": "oauth"})
+            bridge.connector_add("family", {"name": "deepwiki", "preset": True})
+            self.assertNotIn("auth", rpc.call_args.kwargs["config"])
+            with self.assertRaises(ValueError):
+                bridge.connector_add("family", {"name": "not-listed", "preset": True})
+
+    def test_hermits_own_list_is_whole(self):
+        for entry in bridge.own_connectors():
+            self.assertRegex(entry["name"], bridge.CONNECTOR_NAME)
+            self.assertTrue(entry["url"].startswith("https://") and entry["description"], entry["name"])
+            self.assertIn(entry["auth"], ("oauth", "none"))
+
     def test_a_preset_is_added_the_way_hermes_ships_it(self):
-        with mock.patch.object(bridge, "gateway_rpc", return_value={"ok": True}) as rpc:
+        with mock.patch.object(bridge, "gateway_rpc", return_value={"ok": True, "servers": [{"name": "linear"}]}) as rpc:
             bridge.connector_add("family", {"name": "linear", "preset": True})
         self.assertEqual(rpc.call_args.kwargs, {"profile": "family", "name": "linear", "preset": "linear"})
 
@@ -8802,6 +8823,16 @@ class LocalCallTests(unittest.TestCase):
         (self.root / "hermes-agent/tools/tts_tool.py").unlink()
         self.assertEqual(bridge.mac_call_status()["reason"], "Update Hermes on your Mac first")
 
+    def test_a_newer_hermes_keeps_its_speech_somewhere_else(self):
+        (self.root / "hermes-agent/tools/transcription_tools.py").unlink()
+        self.assertEqual(bridge.mac_call_status()["reason"], "Update Hermes on your Mac first")
+        self.assertFalse(bridge.dictation_status()["available"])
+        moved = self.root / "hermes-agent/speech/transcription/transcriber.py"
+        moved.parent.mkdir(parents=True)
+        moved.write_text("")
+        self.assertTrue(bridge.mac_call_status()["available"])
+        self.assertTrue(bridge.dictation_status()["available"])
+
     def test_a_local_model_is_told_not_to_think_and_gets_the_key(self):
         post = model_says("Hi there.")
         bridge.front_request("omlx/Qwen3.5-4B-4bit", [], bridge.FRONT_TOOLS, post=post)
@@ -9017,8 +9048,7 @@ class DictationTests(unittest.TestCase):
         return "Book a table for two"
 
     def write_config(self, config):
-        import yaml
-        (self.root / "config.yaml").write_text(yaml.safe_dump(config))
+        (self.root / "config.yaml").write_text(bridge.yaml.safe_dump(config))
 
     @staticmethod
     def wav(seconds, rate=16_000):

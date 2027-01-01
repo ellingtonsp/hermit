@@ -1887,6 +1887,14 @@ leaves routine runs out on purpose.
   with systemd running and an ordinary user, `hermes` installs Hermes there from its own installer, and
   the plugin is installed from a Git folder made the way `publish-bridge.sh` lays it out. Everything below
   was found there.
+- **Hermes moves its files, and a check for a file breaks before an import does.** Old module names keep importing for a few
+  releases, so 0.23.6 moving speech to `speech/` broke only the checks for `tools/transcription_tools.py`, and those turned calls
+  and dictation off. Look in both places (`hermes_hears`), import the new name first, and catch only `ModuleNotFoundError`.
+- **An updated Hermes keeps its old `venv`,** still used by the bridge, with the packages it had then. 1.1.2's code runs on it today.
+- **`mcp.catalog` answers with nothing since Hermes 1.0.** `bridge/connectors.json` is Hermit's copy of the list it had.
+- **Trying another Hermes:** clone it to a scratch folder, link that as `hermes-agent` in a scratch `HOME`'s `.hermes`, and give the
+  gateway, the bridge and the plugin's `BRIDGE` ports of their own. Look at what's listening first: bots with their own gateway
+  use ports too.
 - **A fresh Hermes has no venv.** Its packages live where only its own launcher finds them, and the path
   changes with updates. So nothing may assume `hermes-agent/venv/bin/python3`: where it's missing, the
   service runs `hermes hermit bridge`, which starts the bridge inside Hermes's own process, and a child

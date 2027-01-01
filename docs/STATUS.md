@@ -2,6 +2,18 @@
 
 Last updated 2026-12-30. Update this when something is confirmed, breaks, or the plan changes.
 
+## Hermes 1.1.2 (2026-12-31, bridge 0.75.66)
+
+- Fixed for Hermes 0.23.6 and later: calls and dictation on the computer said "Update Hermes first", since speech moved to new
+  files. On a Hermes with no PyYAML, the checkup read every config as empty.
+- Fixed for Hermes 1.0 and later: the list of connectors to add was empty. Hermit now carries the list, 63 of them. Asana, n8n and
+  Unreal Engine are left out there, since they need more than an address and a sign-in.
+- **Run against a separate Hermes 1.1.2** with a made-up model: turns, cards, notifications, approvals (among them the
+  new one before a bot schedules a job), a one-off check reaching the Bot Chat, new bots, groups, projects, connectors, and a
+  spoken sentence written out. The bridge and card tests pass on its Python 3.14. Everything still passes on 0.23.0.
+- **Not tested:** the app itself on a phone against 1.1.2, an existing computer updated to it, calls, live steps, a connector's real sign-in,
+  and Linux.
+
 ## Routines arrive quietly (2026-12-31, bridge 0.75.65, build 60)
 
 - A routine that keeps running posts to its chat with no notification, unless its result ends on a question with choices.
