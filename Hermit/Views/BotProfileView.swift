@@ -134,7 +134,7 @@ struct BotProfileView: View {
                 set: { store.setVoicePrefs(VoicePrefs(calls: prefs.calls, shareContext: $0), profile: bot.profile) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Share chat with voice")
-                    Text("Recent messages go to the voice service when a call starts, so it knows what you were doing.")
+                    Text("A call starts knowing your recent messages, what this bot is doing, its character, and its memory of you. An online voice service gets all of that. Off, it gets only what's said on the call, and what the bot wrote when it calls you.")
                         .font(.system(size: scaled(13)))
                         .foregroundStyle(Theme.secondary)
                 }

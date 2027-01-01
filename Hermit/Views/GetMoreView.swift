@@ -203,7 +203,7 @@ struct AllowComputerNote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Allow this \(Device.name) once").font(.system(size: scaled(16), weight: .semibold))
-            Text("Watching your calendar and mail, the bot browser and the screen need a yes from your \(Host.name). Run this in Terminal there and choose this \(Device.name).")
+            Text("Watching your calendar and mail, the bot browser and the screen need a yes from your \(Host.name). Run this there, in a terminal, and choose this \(Device.name).")
                 .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             CommandBox(command: DeviceKeys.computerSetupCommand)

@@ -1494,19 +1494,19 @@ final class AppStore {
         if let urlError = error as? URLError {
             switch urlError.code {
             case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .timedOut, .networkConnectionLost, .dnsLookupFailed:
-                return "Can't reach Hermes. Check that Tailscale is connected."
+                return "Can't reach Hermes. Check that your \(Host.name) is on and, if you use Tailscale, that it's connected."
             default: break
             }
         }
         if error is DecodingError {
-            return "Hermes sent something Hermit didn't understand. Updating Hermit's setup on your \(Host.name) may fix it."
+            return "Hermes sent something Hermit didn't understand. Updating the Hermit plugin on your \(Host.name) may fix it."
         }
         // Only the bare status needs words. Messages written for people pass through as they are.
         // The Mac's own bare "not found" is no more use to a person than a status.
         if let api = error as? APIError, api.message.hasPrefix("Request failed") || api.message == "not found" {
             switch api.status {
             case 401, 403: return "This bot's key no longer works. Pair it again in Settings."
-            case 404: return "Hermes doesn't have that. Updating Hermit's setup on your \(Host.name) may fix it."
+            case 404: return "Hermes doesn't have that. Updating the Hermit plugin on your \(Host.name) may fix it."
             case 500...: return "Hermes is restarting or not responding. Try again in a minute."
             default: return "Hermes couldn't do that. Try again."
             }

@@ -511,7 +511,7 @@ Tidings**, but it reads nothing, and runs no model, until you choose which bots 
   Tidings bot, which still has no tools. Its button joins the call, or opens the event. Declined,
   cancelled and all-day events, and meetings with no one else invited, get no card, and each meeting gets
   one. The Mac reads Google Calendar every five minutes, read-only, through `gog`.
-- **Morning brief:** **Settings → Morning brief** has a bot you pick write your day at a set time, on
+- **Morning brief:** **Settings → Features → Morning brief** has a bot you pick write your day at a set time, on
   weekdays or every day: what's on, what's waiting on you, what your bots did overnight, and what your watch
   guide flags. It uses that bot's own connectors. It's an ordinary Hermes routine named "Morning brief", so
   it also shows in Routines, and its notification has **Call**, which opens the bot's chat and calls it,
@@ -519,8 +519,9 @@ Tidings**, but it reads nothing, and runs no model, until you choose which bots 
   on, the bot rings you instead when the brief is ready.
 - **Bot calls:** a bot can ring your iPhone or iPad like a phone call. **Settings → Notifications → Calls**
   has **Bots can call you**, off until you turn it on, for a bot that decides something needs a talk (it
-  calls `hermit_call` with a reason, shown on the call screen), and **Routines that call you**, which ring
-  whenever they finish. Answer from the lock screen and the call opens with that bot's chat in context, and
+  calls `hermit_call` with a reason, shown on the call screen). Each routine below has **Notify me** and **Call
+  me**: one set to call rings whenever it finishes, even with **Bots can call you** off, and the page says how many
+  do. A call needs the routine's result in its bot's chat, so Hermit asks before moving one that goes elsewhere. Answer from the lock screen and the call opens with that bot's chat in context, and
   the bot says why it called. Each bot rings at most every five minutes, a muted bot never rings, and **Try a
   call** rings you once to check. It needs the Hermit bridge sending straight to Apple; the relay can't carry
   calls. The Mac doesn't ring.
@@ -594,14 +595,16 @@ Small moments, never in the way: a burst of the bot's color when you send a mail
 tick off a whole checklist, a little hop when a reply lands on Home, a face that breathes while its bot
 works, your message springing into the chat, a bot that hops when you open an empty chat, and a hermit at
 the bottom of Home when you're all caught up. Tap it. It also turns up when you clear the last card in
-Waiting on You. **Settings → Playful touches** turns these off, and Reduce Motion is always respected.
+Waiting on You. **Settings → Appearance → Playful touches** turns these off, and Reduce Motion is always respected.
 
 ### Integrations
 
-Settings is grouped by what each part is about: **Bots** (model, pairing, connectors, tools), **Cards**
-(designs, status bars, Information cards, Card helpers, Card actions), **Features** (Projects and Prepared work, Tidings,
-Morning brief, Routines, Summaries, Watching), **Voice** (voice service, dictation, and calls and
-dictation on the Mac), Chat, Appearance, and Notifications and privacy (with Live Activities).
+Settings starts with what decides who can do what: Connection, **Devices**, the Hermit plugin, **Notifications and
+privacy** (with Live Activities) and **Integrations**. Then come **Bots** (model, pairing, connectors, tools),
+**Cards** (designs, status bars, Information cards, Card helpers, Card actions), **Features** (Projects and Prepared
+work, Tidings, Morning brief, Routines, Summaries, Watching), **Voice** (voice service, dictation, and calls and
+dictation on the Mac), Chat, Appearance, Usage and Help. A line under each group says whether it's for this device
+or every device.
 
 **Settings → Integrations** is access to apps and your Mac, in two groups. On this iPhone: Calendar,
 Meeting invitations, Reminders, Health, Places and Write messages. On your Mac: Files, Read messages,
@@ -612,11 +615,9 @@ so and Hermit sends the change when it can. If the Mac won't turn one on, the ro
 **Watching**, under Settings → Features, is what Hermit may keep an eye on without being asked, so it
 can tell you about something before you ask. Everything is off until you turn it on, and your Mac refuses
 to read anything that's off. There's a switch for each source: from this iPhone, Calendar, Reminders, Places
-(arriving at or leaving a place you've saved, never a trail) and Focus; on the Mac, Mail, Messages and
-Notes. Each bot's connectors, such as Notion or Gmail, get a switch too, listed under the bot they belong
-to, which is the bot that would watch them, so a sign-in never moves. Under each switch is what reads it
-today: Tidings reads Calendar and Reminders through these same switches, and the rest say "Nothing uses
-this yet" until something does. Only a device allowed the computer, in Settings → Devices, can turn something
+(arriving at or leaving a place you've saved, never a trail) and Health; on the Mac, Mail and
+Google Calendar. Under each switch is what reads it today. Focus, Messages, Notes and each bot's connectors have no
+switch to turn on, since nothing uses them yet; one you turned on before still shows, so you can turn it off. Only a device allowed the computer, in Settings → Devices, can turn something
 on, so a bot, which holds only its own profile's key, can't widen what Hermit reads. Turning something off
 works from any key.
 
@@ -655,7 +656,7 @@ model and its voices, and needs iOS 26 with Apple Intelligence on. Both work lik
 chats, hands real work to the bot, and puts updates and the bot's answer into its own words. On an
 iPhone or iPad, talk over the Mac's voice and it stops and listens, and you can keep talking while it thinks.
 Apple's service doesn't hear you over its own voice yet, so tap the call bar to stop it and talk. Calls on the Mac can be switched off in
-Integrations, and the Mac refuses them while they're off.
+Settings → Voice, and the Mac refuses them while they're off.
 
 Leave the call's chat and the call follows you: a small strip at the top of the inbox, every other chat and
 most sheets shows the bot, what the call is doing and how long it's run, with Mute and End. Tap it to go back
@@ -666,13 +667,13 @@ what each side said. Transcripts are kept on the Mac, so every device shows them
 
 ### Dictation
 
-The mic in the composer can use one of three engines, picked in Settings under Chat > Dictation:
+The mic in the composer can use one of three engines, picked in **Settings → Voice → Dictation**:
 
 - **Apple** (the default): Apple's speech recognition on the device, with words appearing as you speak.
 - **Your Mac** ("Your server" on Linux): the device records, and each time you pause it sends that stretch to
   the bridge, where Hermes's own speech-to-text writes it out (Parakeet on a local model server here, about
   0.15 s a sentence, or whatever `stt.provider` names). The audio is never kept on the Mac. It has its own
-  switch in Integrations, and the Mac refuses it while that's off.
+  switch in Settings → Voice, and the Mac refuses it while that's off.
 - **Whisper on this iPhone**: OpenAI's Whisper models running on the device through
   [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift). Nothing downloads until you tap Download in
   the Dictation settings: Base (147 MB), Small (486 MB) or Large v3 Turbo (627 MB, compressed for phones).
@@ -694,7 +695,7 @@ Touch and hold the mic to talk instead: let go and the words are finished and se
 finger away before letting go to keep them in the box instead.
 
 Stop doesn't throw away the last words. It lets the engine finish them, reads the whole dictation over once
-more, then, with Integrations → Tidy dictation on (the default), has the model calls use on the Mac fix
+more, then, with Settings → Voice → Tidy dictation on (the default), has a model Hermes is set up with, which may be online, fix
 punctuation, numbers and the corrections you said out loud ("Tuesday, no, Wednesday"). The bar says "Writing
 out", "Reading it over" and "Tidying" meanwhile, and "Tidied · Undo" for a few seconds after. Send is there
 while it tidies, and takes the tidy along. A second look
@@ -738,7 +739,7 @@ send the crash report. Nothing leaves the device until someone taps Send.
   live picture comes up while they do, and you can take over at any time. They ask before a tap that buys, sends,
   posts or deletes, and never type a password. Needs Apple silicon, about 15 GB of disk and 6 to 9 GB of memory while
   it's on. See `docs/ANDROID-PHONE.md`.
-- **Devices:** **Settings → Connection → Devices** lists the devices that hold a key of their own, and
+- **Devices:** **Settings → Devices** lists the devices that hold a key of their own, and
   removes one by itself, which is what to do if a phone is lost. A device paired by code gets its own key,
   one paired earlier moves to its own by itself the next time Hermit opens, and **Only these devices** makes the server
   refuse the keys every device used to share. The screen says when those were last used. Removing a device ends its
@@ -758,8 +759,8 @@ send the crash report. Nothing leaves the device until someone taps Send.
   Change Face) opens Fit Photo first: drag and pinch inside the square, with the round border drawn as a guide.
 - **Settings:** theme (System, Light, Dark), text size, Return key sends, what a message does while a bot is
   working, haptics and typing haptics, per-bot notifications, Face ID lock, voice service (Codex
-  subscription, OpenAI API key, Hermes on your Mac with its model, or Apple on the device), default model, and a Connection screen showing Hermes, live update and
-  push status.
+  subscription, OpenAI API key, Hermes on your Mac with its model, or Apple on the device), default model, and a Connection screen showing Hermes, the Hermit plugin and
+  whether this device allows notifications.
 - **Plugin updates:** Settings shows the Hermit plugin's version and offers **Update** when a newer one is
   published. It updates the plugin and bridge on the Mac and restarts every gateway, so a reply in progress
   stops. The inbox says so too: a notice above the search field offers the same **Update**, asks before restarting anything, and can be closed until the app next starts.
@@ -822,7 +823,7 @@ flowchart LR
 **Sending a message.** The app posts to `/v1/runs` with the Bot Chat session ID, and the gateway queues
 the turn in that chat's own FIFO. Bot Chat turns only report a final event through the API, so the plugin
 forwards live tokens and steps through the bridge. If the bridge is unavailable, the app falls back to
-polling the transcript, and the Connection screen shows Live updates as Off.
+polling the transcript, and the Connection screen shows Hermit plugin as Unreachable.
 
 **The invisible marker.** Bot Chat turns drop per-request instructions, so the app ends each message with
 U+2063, an invisible separator. The plugin's `pre_llm_call` hook adds phone guidance only to turns
@@ -981,8 +982,8 @@ That code holds every API key, so clear your clipboard afterwards with `pbcopy <
 If your server sits behind a reverse proxy with its own sign-in, such as Authelia, Authentik, oauth2-proxy,
 Pomerium or Cloudflare Access in front of an OIDC provider, Hermit notices when the proxy's login page
 answers instead of the server and opens it in a sheet. Sign in once and Hermit keeps the proxy's session
-cookie in the Keychain, sending it with every request until the proxy asks again. **Settings → Proxy
-Sign-In** signs in or out, and takes extra headers,
+cookie in the Keychain, sending it with every request until the proxy asks again. **Settings → Connection →
+Proxy Sign-In** signs in or out, and takes extra headers,
 one `Name: value` per line, for proxies that use a service token instead, like Cloudflare Access's
 `CF-Access-Client-Id` and `CF-Access-Client-Secret`.
 
@@ -1094,13 +1095,13 @@ data: {...})` shows the real thing. Kinds live in the bot's folder under `hermit
 `~/.hermes/hermit/shared-cards/` for every bot with `shared`. The plugin fills them in, so the chat keeps the finished
 card and older apps show it too.
 
-**Settings → Card designs** lists every design, grouped by bot, with a preview of each. Turning one off makes
+**Settings → Cards → Card designs** lists every design, grouped by bot, with a preview of each. Turning one off makes
 the bot send a plain card instead, and a long press deletes it.
 Each message from the app tells the bot which designs it has, with their data keys, so it uses them
 without being reminded.
 
 Anyone can have a bot make one: ask in plain words ("make me a card for my pipeline"), or use **New Design** in
-Settings → Card designs, which opens the chosen bot's chat with the request written out. The plugin's
+Settings → Cards → Card designs, which opens the chosen bot's chat with the request written out. The plugin's
 `card-designs` skill teaches the bot the blocks, bindings, buttons, inputs and in-place updates, and
 `hermit_card_kind(name, read: true)` gives a saved design back so the bot changes it rather than starting over.
 A card stays current with an `id` and a Refresh button that asks the bot to send it again.
@@ -1129,7 +1130,7 @@ same for made-up routine results, and `--replay <bot>` for that bot's latest rea
 
 An action can `call` one of the bot's connector tools directly, by its exact name (`mcp__notion__...`), with
 `with` as its arguments, instead of sending a message. The user sees exactly what will run and confirms
-(unless `confirm` is false, for harmless reads), and the card shows `done` afterwards:
+it, every time, and the card shows `done` afterwards:
 
 ```json
 {"label": "Mark Done", "style": "primary", "call": "mcp__notion__notion_update_page",
@@ -1139,7 +1140,7 @@ An action can `call` one of the bot's connector tools directly, by its exact nam
 The phone only says which button on which card was tapped. The plugin finds that card in the bot's own
 conversation and runs what the bot put there, inside the bot's turn, with no model call, so nothing else can
 be asked for. Only connector tools can be called, the connector's own trust and spend rules still apply, and
-**Settings → Integrations → Card actions** turns it on (off until then, and enforced on the Mac).
+**Settings → Cards → Card actions** turns it on (off until then, and enforced on the Mac).
 
 ### Inputs on a card
 
@@ -1228,8 +1229,8 @@ any css, js, images or json it needs, and the button appears.
   `--hermit-text`, `--hermit-secondary`, `--hermit-accent` and `--hermit-separator`. The page gets a
   `hermit:theme` event when they change.
 
-Long-press a mini app's button under the header to hide it from that row, or use Settings → Status bar and
-apps. A hidden app stays in the chat's ⋯ menu. Hiding is kept on each device.
+Long-press a mini app's button under the header to hide it from that row, or use Settings → Cards → Status
+bars and mini apps. A hidden app stays in the chat's ⋯ menu. Hiding is kept on each device.
 
 There's a working example in `docs/examples/mini-app/`.
 
@@ -1615,7 +1616,7 @@ types. Inside one, they inherit its isolation and crash at runtime. `VoiceSessio
 
 | Symptom | Check |
 |---|---|
-| Answers arrive all at once | Settings → Connection → Live updates. If Off, check the bridge with `curl 127.0.0.1:8650/health` |
+| Answers arrive all at once | Settings → Connection → Hermit plugin. If Unreachable, check the bridge with `curl 127.0.0.1:8650/health` |
 | 401 on a named profile | That profile needs its own `API_SERVER_KEY` |
 | 404 on a standalone profile | It needs its own port and a `tailscale serve --set-path` mapping |
 | Can't reach Hermes | Tailscale must be on for the iPhone |

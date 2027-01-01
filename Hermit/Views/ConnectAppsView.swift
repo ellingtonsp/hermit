@@ -98,7 +98,7 @@ struct ConnectAppsView: View {
                         Text(skillsNote).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
                     }
                     if !visibleToolsets.isEmpty {
-                        sectionTitle("Tools", "What Hermes lets this bot use. These are set on your \(Host.name).")
+                        sectionTitle("Tools", "What Hermes lets this bot use. To change it, run hermes -p \(bot?.profile ?? "default") tools on your \(Host.name).")
                         ForEach(visibleToolsets) { set in
                             AppRow(icon: "puzzlepiece.extension", title: set.label ?? set.name, detail: set.description,
                                    status: set.enabled ? "On" : (set.configured ? "Off" : "Not set up"), opens: false)
@@ -233,7 +233,7 @@ private struct NewSkillSheet: View {
                 await saved()
                 dismiss()
             } catch let error as APIError where error.status == 404 {
-                errorText = "A skill with that name already exists, or your \(Host.name)'s Hermit setup is too old to add skills. Try another name, or update it in Settings."
+                errorText = "A skill with that name already exists, or the Hermit plugin on your \(Host.name) needs updating. Try another name first."
             } catch {
                 errorText = AppStore.friendly(error)
             }

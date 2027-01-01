@@ -226,7 +226,7 @@ struct RecapSettingsView: View {
                 if let overview = store.overview {
                     title("Inbox")
                     SettingsCard {
-                        ToggleRow(title: "Inbox summary", subtitle: "A line across your bots, above the search field",
+                        ToggleRow(title: "Inbox summary", subtitle: "One line on Home about all your bots",
                                   isOn: Binding(get: { overview.on }, set: { change(["on": $0]) }))
                         if overview.on {
                             CardDivider()
@@ -258,6 +258,8 @@ struct RecapSettingsView: View {
                     }
                     SwitchNote(name: "recaps").padding(.horizontal, 18).padding(.bottom, 12)
                 }
+                Text("The time is for this \(Device.name). Off stops these on your other devices too.")
+                    .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
                 if let tidings {
                     title("Model")
                     TidingsModelCard(tidings: tidings, models: models, pick: choose)
@@ -275,7 +277,7 @@ struct RecapSettingsView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Text("Your \(Host.name) writes each summary with the model chosen for Tidings, from only the chats named here or the one you opened, and keeps it until they move on.")
+                Text("Your \(Host.name) has the model above write each summary, from only the chats named here or the one you opened, and keeps it until they move on. The model may be online, and Tidings uses the same one. All but the time and the voice are for every device.")
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Theme.secondary)
                 Text(voiceNotes)

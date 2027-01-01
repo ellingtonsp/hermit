@@ -298,7 +298,7 @@ struct TidingsView: View {
             }
             if tidings == nil {
                 if outdated {
-                    Text("Tidings needs the latest Hermit bridge on your \(Host.name).").foregroundStyle(Theme.secondary)
+                    Text("Update the Hermit plugin on your \(Host.name) to use Tidings.").foregroundStyle(Theme.secondary)
                 } else if offline {
                     Text("Can't reach your \(Host.name)").foregroundStyle(Theme.secondary)
                     Text("Hermit will keep trying.").font(.system(size: scaled(13))).foregroundStyle(Theme.tertiary)

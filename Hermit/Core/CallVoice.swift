@@ -74,9 +74,9 @@ enum CallService: String, CaseIterable, Sendable {
 
     @MainActor var detail: String {
         switch self {
-        case .api: "$0.05 per minute of call time"
-        case .subscription: "Uses your Hermes sign-in, no per-minute charge"
-        case .mac: "Hermes's own voice and a model on your \(Host.name)"
+        case .api: "OpenAI charges your key, about $0.05 a minute"
+        case .subscription: "The ChatGPT sign-in Hermes has for Codex, within that plan's limits"
+        case .mac: "Hermes's own voice and a model it's set up with. Either may be online."
         case .apple: "Apple's speech, voices and on-device model"
         }
     }

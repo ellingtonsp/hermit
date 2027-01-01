@@ -13,7 +13,7 @@ struct CallsSettingsSection: View {
         Text("Calls").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
         SettingsCard {
             ToggleRow(title: "Bots can call you",
-                      subtitle: "A bot rings this \(Device.name) when it decides something needs a talk, or you ask it to. Each bot rings at most every five minutes.",
+                      subtitle: "When a bot decides something needs a talk, or you ask it to call. At most once every five minutes for each bot.",
                       isOn: Binding(get: { store.botsCanCall }, set: { store.botsCanCall = $0 }))
             if ringing > 0 {
                 CardDivider()
@@ -52,8 +52,11 @@ struct CallsSettingsSection: View {
             try await api.testCall(callToken: token)
             testText = "It should ring now. Answer to talk with \(store.displayName(handle: profile))."
         } catch {
-            errorText = (error as? APIError)?.status == 404
-                ? "Calls need the latest Hermit bridge on your \(Host.name)." : AppStore.friendly(error)
+            errorText = switch (error as? APIError)?.status {
+            case 404: "Update the Hermit plugin on your \(Host.name) first."
+            case 502: "It didn't ring. If your notifications go through Hermit's relay, it can't carry calls: those need your own Apple push key on your \(Host.name)."
+            default: AppStore.friendly(error)
+            }
         }
     }
 }
@@ -79,7 +82,7 @@ struct RoutineAlertsSection: View {
     var body: some View {
         let _ = refresh
         Text("Routines").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
-        Text("Routines that keep running post to their chat quietly. Turn one on to be notified of every result. A question with choices always notifies.")
+        Text("For this \(Device.name). A routine that repeats posts to its bot's chat without notifying you, unless you turn on Notify me. A question with choices notifies either way, as long as its bot is on above.")
             .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
         ForEach(store.pairedProfiles.filter { !names($0).isEmpty }, id: \.self) { profile in
             Text(botName(profile)).font(.system(size: scaled(13))).foregroundStyle(Theme.tertiary).padding(.horizontal, 4)
@@ -97,7 +100,10 @@ struct RoutineAlertsSection: View {
 
     private func row(_ name: String, profile: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(name).font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
+                if let place = places(name, profile).first { note("Its results go to \(place).") }
+            }
             Toggle(isOn: Binding(
                 get: { store.routineNotifies(profile, name, keepsRunning: same(name, profile).contains(where: \.keepsRunning)) },
                 set: { store.setRoutineNotifies($0, profile: profile, routine: name); refresh += 1 })) { label("Notify me") }
@@ -138,9 +144,13 @@ struct RoutineAlertsSection: View {
     private func names(_ profile: String) -> [String] { Array(Set((jobs[profile] ?? []).compactMap(\.name))).sorted() }
     private func same(_ name: String, _ profile: String) -> [Job] { (jobs[profile] ?? []).filter { $0.name == name } }
 
+    private func places(_ name: String, _ profile: String) -> [String] {
+        same(name, profile).compactMap { $0.resultsElsewhere(bot: profile, botName: botName) }
+    }
+
     private func setRinging(_ on: Bool, name: String, profile: String) {
         said = nil
-        let places = same(name, profile).compactMap { $0.resultsElsewhere(bot: profile, botName: botName) }
+        let places = places(name, profile)
         if on, let place = places.first {
             moving = Move(profile: profile, name: name, place: place)
             return

@@ -2,6 +2,16 @@
 
 Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
 
+## Settings in a new order, with truer words (2026-12-31, app only)
+
+- Who can do what comes first. Each routine appears once under Notifications, and a call asks before it moves where a
+  routine posts. Tips and Get more open the setting they name. Watching offers only what something reads.
+- Wording now says when text may go to an online model, what a call shares, that usage is partial, and which device a
+  switch is for. Written for card buttons always asking first, project pages following Watching's Mail and Google
+  Calendar, and Computer covering bots' safety settings, which land separately.
+- **Simulator, in the demo:** iPhone and iPad, default and largest text, and the unit tests.
+- **Not tested:** a real phone, a real bridge, a real call, a Linux server, and the Mac app beyond building it.
+
 ## Siri says what's waiting and reads the brief (2026-12-31, not in a build yet)
 
 - **What's Waiting** and **Brief Me**, as Siri phrases and Shortcuts actions. They need no bridge update.

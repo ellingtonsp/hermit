@@ -76,7 +76,7 @@ struct ConnectorsView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 4)
-                    Text("Connectors give a bot new tools, such as Notion or Linear. Sign-ins and keys are stored on your \(Host.name), never on this iPhone.")
+                    Text("Each bot has its own connectors. After signing in, ask \(botName) for something from it, such as \u{201C}What's due in Linear this week?\u{201D} Sign-ins and keys are stored on your \(Host.name), never on this \(Device.name).")
                         .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)

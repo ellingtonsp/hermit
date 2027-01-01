@@ -122,7 +122,7 @@ struct LinkedFileView: View {
                 ? String(data: data, encoding: .utf8) : nil
             loaded = Loaded(name: name, url: url, text: text, isMarkdown: isMarkdown)
         } catch let error as APIError where error.status == 404 && error.message.hasPrefix("Request failed") {
-            errorText = "Your \(Host.name)'s Hermit setup is too old to open files. Update it in Settings, then try again."
+            errorText = "Update the Hermit plugin on your \(Host.name) to open files."
         } catch is MediaStore.Failure {
             errorText = "That picture couldn't be loaded."
         } catch {

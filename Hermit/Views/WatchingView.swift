@@ -19,7 +19,7 @@ struct WatchingView: View {
                     Text("Watching").font(.system(size: scaled(19)))
                     if saving { ProgressView() }
                 }
-                note("What Hermit may keep an eye on without being asked, to tell you about something before you ask. All of it is off until you turn it on, and your \(Host.name) refuses to read anything that's off.")
+                note("What Hermit may look at without being asked, so it can tell you about something first. Each is off until you turn it on, for every device. What's on can go to models Hermes is set up with, which may be online. A bot's own tools and connectors are separate.")
                 SettingsCard {
                     NavigationLink { WatchGuideView() } label: {
                         SettingsRow(title: "Watch guide", subtitle: "What to look out for, in your words")
@@ -27,7 +27,7 @@ struct WatchingView: View {
                     .buttonStyle(.plain)
                 }
                 if !store.hasDeviceKey {
-                    note("Turning something on needs this device paired with its own key. Pair again from Settings to get one.")
+                    note("To turn something on, give this \(Device.name) its own key and turn on Computer for it, both in Settings, under Devices.")
                 }
                 if let errorText {
                     Text(errorText).font(.system(size: scaled(13))).foregroundStyle(Theme.danger).padding(.horizontal, 4)
@@ -41,9 +41,12 @@ struct WatchingView: View {
                     }
                 }
                 if let watching {
-                    sources(watching, where: "phone", heading: "From this \(Device.name)")
+                    sources(watching, where: "phone", heading: "From your devices")
                     readers(watching)
                     sources(watching, where: "mac", heading: "On your \(Host.name)")
+                    if watching.sources.contains(where: { $0.id == "mail" }) {
+                        note("Mail and Google Calendar also decide what project pages read, and what Hermit asks bots to look through for a project. Even with Mail off, Hermit checks the email a waiting card is about, to clear the card once you've answered.")
+                    }
                     connectors(watching)
                 } else if errorText == nil {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
@@ -61,13 +64,14 @@ struct WatchingView: View {
 
     @ViewBuilder private func sources(_ watching: Watching, where place: String, heading: String) -> some View {
         // Messages and Notes are Apple's, so a Linux server has neither to offer.
+        // One nothing reads yet would be a switch that does nothing, so it shows only to be turned off.
         let shown = watching.sources.filter { $0.where == place && (Host.isMac || !["messages", "notes"].contains($0.id))
-            && (Self.readsHere($0.id) || $0.on) }
+            && ((Self.readsHere($0.id) && $0.isRead) || $0.on) }
         if !shown.isEmpty {
             title(heading)
             SettingsCard {
                 ForEach(shown) { source in
-                    ToggleRow(title: source.title, subtitle: source.detail + ". " + Watching.usage(source.uses) + ".",
+                    ToggleRow(title: source.title, subtitle: source.about + ". " + Watching.usage(source.readBy) + ".",
                               isOn: sourceBinding(source))
                     if source.id != shown.last?.id { CardDivider() }
                 }
@@ -75,25 +79,20 @@ struct WatchingView: View {
         }
     }
 
+    /// Nothing reads a watched connector yet, so only one that's already on shows, to turn off.
     @ViewBuilder private func connectors(_ watching: Watching) -> some View {
-        title("Connectors")
-        if watching.bots.isEmpty {
-            note("None of your bots has a connector yet. Add one from a bot's profile, under Connectors.")
-        } else {
-            note("Each one is watched by the bot it belongs to, so its sign-in stays with that bot. \(Watching.usage([])).")
-            ForEach(watching.bots) { bot in
+        let left = watching.bots.filter { $0.connectors.contains(where: \.on) }
+        if !left.isEmpty {
+            title("Connectors")
+            note("\(Watching.usage([])), so Hermit no longer offers these. You can turn off the ones you had on.")
+            ForEach(left) { bot in
                 // The app's own name for the bot, as the inbox shows it; the Mac's is often only the profile.
                 title(store.displayName(handle: bot.bot))
                 SettingsCard {
-                    if !bot.available {
-                        Text("\(store.displayName(handle: bot.bot)) didn't answer, so its connectors couldn't be listed.")
-                            .font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
-                            .padding(.horizontal, 18).padding(.vertical, 11)
-                    }
-                    ForEach(bot.connectors) { connector in
-                        ToggleRow(title: connector.name, subtitle: connector.ready ? nil : "Needs signing in again",
-                                  isOn: connectorBinding(bot.bot, connector.name))
-                        if connector.id != bot.connectors.last?.id { CardDivider() }
+                    let on = bot.connectors.filter(\.on)
+                    ForEach(on) { connector in
+                        ToggleRow(title: connector.name, subtitle: nil, isOn: connectorBinding(bot.bot, connector.name))
+                        if connector.id != on.last?.id { CardDivider() }
                     }
                 }
             }
@@ -235,7 +234,7 @@ struct WatchingView: View {
             AppStore.deviceSourcesOn = Set(latest.sources.filter { ($0.id == "health" || $0.id == "location") && $0.on }.map(\.id))
         } catch {
             errorText = (error as? APIError)?.status == 404 || error is DecodingError
-                ? "Watching needs the latest Hermit bridge on your \(Host.name)." : AppStore.friendly(error)
+                ? "Update the Hermit plugin on your \(Host.name) first." : AppStore.friendly(error)
         }
     }
 

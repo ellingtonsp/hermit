@@ -69,10 +69,10 @@ struct TidingsSettingsView: View {
                     }
                     if !tidings.on {
                         // What someone reads who came here to find out what it is.
-                        note("A few times a day, a bot of its own reads the chats you choose and leaves cards here: a step you said you'd take, a clash coming up, something worth reading. It reads nothing until you switch it on and pick what it can see, and it can't send or change anything.")
+                        note("Twice a day, or at times you pick, a bot of its own reads the chats you choose and leaves cards here: a step you said you'd take, a clash coming up, something worth reading. It also reads what's on in Watching. It reads nothing while it's off here, and it can't send or change anything.")
                     }
                     if tidings.on {
-                        note("Tidings has its own bot. It reads only the sources switched on below, and can't send or change anything: a card's button asks one of your bots, in its chat.")
+                        note("Tidings has its own bot. It reads the chats and sources below, and Health and Places while they're on in Watching. What it reads goes to the model below, which may be online. It can't send or change anything: a card's button asks one of your bots, in its chat. These settings are for every device.")
                         title("Chats")
                         SettingsCard {
                             ForEach(store.bots) { bot in
@@ -82,10 +82,10 @@ struct TidingsSettingsView: View {
                         }
                         title("Other sources")
                         SettingsCard {
-                            ToggleRow(title: "Calendar", subtitle: "The next two weeks, from the calendars Hermit checks on this device",
+                            ToggleRow(title: "Calendar", subtitle: "The next two weeks, from whichever device sent them last",
                                       isOn: source(\.calendar, "calendar", .event, Integrations.calendar))
                             CardDivider()
-                            ToggleRow(title: "Reminders", subtitle: "The ones still open", isOn: source(\.reminders, "reminders", .reminder, Integrations.reminders))
+                            ToggleRow(title: "Reminders", subtitle: "The ones still open, from whichever device sent them last", isOn: source(\.reminders, "reminders", .reminder, Integrations.reminders))
                             CardDivider()
                             ToggleRow(title: "Search the web", subtitle: "For links and ideas. Searches can include details from what it reads.",
                                       isOn: toggle(\.web, "web"))
@@ -175,7 +175,7 @@ struct TidingsSettingsView: View {
                     .buttonStyle(.plain)
                 }
             }
-            note("At most six notifications a day, and none from 10 PM to 7 AM. Cards still arrive.")
+            note("At most six notifications in 24 hours, and none from 10 PM to 7 AM on your \(Host.name)'s clock. Cards still arrive. Checking something new uses the model below.")
         }
         if let prep = tidings.prep {
             title("Meeting prep")
@@ -207,7 +207,7 @@ struct TidingsSettingsView: View {
                 change(["lead": choice]) { $0.lead = choice }
             }
             CardDivider()
-            choiceRow("Chat about this", subtitle: "Bot for Calendar and Reminders cards",
+            choiceRow("Chat about this", subtitle: "The bot that answers for cards from Calendar and Reminders",
                       options: [("", "None")] + store.bots.map { ($0.profile, $0.name) }, current: tidings.chat ?? "") { choice in
                 change(["chat": choice.isEmpty ? NSNull() : choice]) { $0.chat = choice.isEmpty ? nil : choice }
             }
@@ -282,14 +282,14 @@ struct TidingsSettingsView: View {
         }
         title("Feedback")
         SettingsCard {
-            ToggleRow(title: "Thumbs", subtitle: "Rate cards. Ratings stay on your \(Host.name).", isOn: toggle(\.thumbs, "thumbs"))
+            ToggleRow(title: "Thumbs", subtitle: "Rate cards. Ratings are kept on your \(Host.name).", isOn: toggle(\.thumbs, "thumbs"))
             CardDivider()
             if tidings.thumbs != false, tidings.learns != nil {
-                ToggleRow(title: "Learn from thumbs", subtitle: "Recent ratings and notes shape each run and what's noticed as it happens",
+                ToggleRow(title: "Learn from thumbs", subtitle: "Recent ratings, with card titles and your notes, go to the model so it picks better",
                           isOn: toggle(\.learns, "learns"))
                 CardDivider()
             }
-            choiceRow("Keep run data", subtitle: "What each run read, for tracing ratings",
+            choiceRow("Keep run data", subtitle: "What each run read. Ratings are kept either way.",
                       options: [(0, "Never"), (30, "30 days"), (60, "60 days"), (180, "6 months"), (365, "A year")],
                       current: tidings.keep ?? 60) { choice in
                 change(["keep": choice]) { $0.keep = choice }
@@ -418,7 +418,7 @@ struct TidingsSettingsView: View {
             // Only "not found", or an answer missing what the app needs, means an older bridge. Anything
             // else said so too, which sent the owner to update a bridge that was only out of reach.
             errorText = (error as? APIError)?.status == 404 || error is DecodingError
-                ? "Tidings needs the latest Hermit bridge on your \(Host.name)." : AppStore.friendly(error)
+                ? "Update the Hermit plugin on your \(Host.name) first." : AppStore.friendly(error)
         }
     }
 }

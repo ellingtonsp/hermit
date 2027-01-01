@@ -2,6 +2,18 @@
 
 Why things are built the way they are, and the traps already hit. Check here before changing these areas.
 
+## Settings
+
+- The order is who can do what first: Connection, Devices, the plugin, Notifications and privacy, Integrations. Then
+  bots, cards, features, voice and looks.
+- A group's footer says who it's for. `Integrations.shared` is the list that goes to every device; any other switch is
+  this device's own, and says so in its subtitle when it sits in a shared group.
+- Say a model "may be online" wherever text leaves for one Hermes picks, and never that something "stays on the Mac"
+  unless the code can't send it on.
+- Tips and Get more open a page through `SettingsPage`. `HERMES_SCREEN=settings-devices` (or `integrations`,
+  `summaries`, `projects`, `liveActivities`) does the same in a debug build.
+- Devices shows a terminal permission a device holds even with Terminal off, so it can be taken back.
+
 ## Private HTTP connections
 
 - `ServerAddress` validates supported schemes and private HTTP host forms, rejects URL credentials,
@@ -1569,7 +1581,9 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
   leaves them out of `tidings.json` so a stale copy can't return. The first read of Watching copies them
   from `tidings.json` and saves at once, since Tidings stops keeping them.
 - `WATCH_SOURCES[...]["uses"]` is what Settings shows under each switch. Add the reader's name when
-  something starts reading a source.
+  something starts reading a source: Settings hides a source with none (`Source.isRead`) unless it's already on.
+  Connectors are hidden the same way, since nothing calls `connector_watched` yet.
+- `Watching.Source.about` replaces the bridge's line for mail, calendar and places, which said less than is read.
 - `watch_connectors` asks every bot's gateway at once on threads with an 8-second cap, so one gateway
   that's down shows as "didn't answer" rather than holding the screen. Fifteen bots took about 0.3 s.
 - Connectors are watched by the bot that owns them, never the Tidings bot, which stays without tools.
@@ -1693,7 +1707,11 @@ leaves routine runs out on purpose.
   the turn, so the reply is already in the chat when the call connects. Not while that chat is on screen.
 - A ringing routine must deliver to `bot-chat`, since that's where its routine tag comes from: Hermes's own
   cron turn starts "[IMPORTANT: You are running as a scheduled cron job", with no name. Turning one on in
-  Settings moves its delivery there.
+  Settings asks before moving its delivery there, names where it goes now (`Job.resultsElsewhere`), and sends Hermes
+  only `deliver`, so nothing else about the routine changes. Declining changes nothing. Turning calls off leaves
+  the results in the chat.
+- A routine set to call rings with "Bots can call you" off, since each was chosen by name. The Calls card counts the
+  ones that can still ring (`routinesThatRing`), leaving out muted bots and routines.
 - `ring` sends `apns-push-type: voip` to the device's `voip_token` on topic `<bundle id>.voip`, with priority
   10 and expiration 0. The same .p8 key works. One ring per bot every `RING_GAP_SECONDS` (five minutes);
   Settings' "Try a call" (`POST /calls/test`) rings only the asking device and skips the gap. The relay

@@ -360,7 +360,7 @@ struct MacScreenSettingsView: View {
                     }
                     .buttonStyle(.plain)
                     CardDivider()
-                    ToggleRow(title: "Show the screen as a bot uses the \(Host.name)", subtitle: "A small live picture in a corner of the chat",
+                    ToggleRow(title: "Show the screen as a bot uses the \(Host.name)", subtitle: "A small live picture in a corner of the chat, on this \(Device.name)",
                               isOn: $auto)
                 }
             }

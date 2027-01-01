@@ -598,3 +598,23 @@ enum DemoFixtures {
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 }
+
+extension DemoFixtures {
+    /// What a computer answers for Watching, in its own words. Changes aren't kept: a demo watches nothing.
+    static func watching(_ changed: [String: Bool]) -> [String: Any] {
+        let sources: [(id: String, title: String, place: String, uses: [String], detail: String)] = [
+            ("calendar", "Calendar", "phone", ["Tidings"], "Your events for the next two weeks"),
+            ("reminders", "Reminders", "phone", ["Tidings"], "Reminders you haven't ticked off"),
+            ("health", "Health", "phone", ["Tidings", "the bots you choose"], "A daily summary from Apple Health: sleep, steps, exercise, workouts, resting heart rate, HRV, mindful minutes and weight"),
+            ("location", "Places", "phone", ["Tidings", "the bots you choose"], "When you arrive at or leave a place you've saved, never a trail of where you go"),
+            ("focus", "Focus", "phone", [], "Which Focus is on"),
+            ("google-calendar", "Google Calendar", "mac", ["Meeting prep", "Notice as it happens"], "Meetings on the Google accounts signed in on your Mac: when, the title and who's invited"),
+            ("mail", "Mail", "mac", ["Meeting prep", "Notice as it happens"], "Gmail on your Mac: who mail is from, the subject and the first lines"),
+            ("messages", "Messages", "mac", [], "New texts: who they're from and the first lines"),
+        ]
+        return ["sources": sources.map { ["id": $0.id, "title": $0.title, "where": $0.place, "uses": $0.uses, "detail": $0.detail,
+                                          "on": changed[$0.id] ?? ($0.id == "calendar")] as [String: Any] },
+                "bots": [["bot": "research", "title": "Research Lead", "available": true,
+                          "connectors": [["name": "notion", "ready": true, "on": false]]] as [String: Any]]]
+    }
+}

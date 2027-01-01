@@ -50,12 +50,12 @@ struct FinderSettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let finder {
                     SettingsCard {
-                        ToggleRow(title: "Find projects in your chats", subtitle: "Once a day, suggests projects from what keeps coming up",
+                        ToggleRow(title: "Find projects in your chats", subtitle: "Once a day, files new cards and suggests projects from what keeps coming up",
                                   isOn: Binding(get: { isOn }, set: { on in send(on: on, bots: on ? chosen.sorted() : nil, look: on) }))
                             .disabled(!isOn && chosen.isEmpty)
                     }
-                    note("Sonnet, through Hermes, reads the last 45 days of the chats and cards you choose and compares them with every project you have. Without Sonnet, it uses another model from Hermes. It only suggests: you add, merge or turn down each one.")
-                    Text("Chats").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+                    note("Each day a model reads the last 45 days of every chat and card from the bots you choose. It's Claude Sonnet, or another Hermes has if you don't have that, at that account's cost. Cards that fit a project you have are filed there by themselves. New projects and merges wait for your yes.")
+                    Text("Bots").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
                     SettingsCard {
                         ForEach(store.bots) { bot in
                             ToggleRow(title: bot.name, subtitle: nil, isOn: reads(bot.profile))

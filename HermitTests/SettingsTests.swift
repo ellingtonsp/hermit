@@ -101,4 +101,25 @@ struct SettingsTests {
         #expect(chosen == ["model": "fast", "provider": "northwind"])
         #expect(Tidings.modelFields(nil)["model"] is NSNull)
     }
+
+    /// Against the demo's copy of what a computer answers: Focus and Messages have no reader.
+    @Test func onlyWhatSomethingReadsIsOfferedInWatching() async throws {
+        let watching = try await HermesAPI(baseURL: DemoServer.baseURL, profile: "devops", key: "demo").watching()
+        #expect(Set(watching.sources.filter { !$0.isRead }.map(\.id)) == ["focus", "messages"])
+    }
+
+    @Test func watchingSaysProjectsReadMailOnce() throws {
+        func mail(_ uses: String) throws -> Watching.Source {
+            try JSONDecoder().decode(Watching.Source.self, from: Data(#"{"id": "mail", "title": "Mail", "detail": "d", "where": "mac", "uses": \#(uses), "on": true}"#.utf8))
+        }
+        #expect(try mail(#"["Meeting prep"]"#).readBy == ["Meeting prep", "Projects"])
+        #expect(try mail(#"["Meeting prep", "Projects"]"#).readBy == ["Meeting prep", "Projects"])
+    }
+
+    @Test func connectionSaysWhatThisDeviceAllows() {
+        #expect(ConnectionView.notificationState(.denied, registered: true) == "Turned off")
+        #expect(ConnectionView.notificationState(.notDetermined, registered: false) == "Not allowed yet")
+        #expect(ConnectionView.notificationState(.authorized, registered: false) == "Not registered yet")
+        #expect(ConnectionView.notificationState(.authorized, registered: true) == "Allowed")
+    }
 }

@@ -371,7 +371,7 @@ struct HermesAPI: Sendable {
         do {
             return try JSONDecoder().decode(Created.self, from: await send(request)).profile
         } catch let error as APIError where error.status == 404 {
-            throw APIError(status: 404, message: "Update Hermit's setup on your \(Host.name) to make bots from here.")
+            throw APIError(status: 404, message: "Update the Hermit plugin on your \(Host.name) to make bots from here.")
         }
     }
 

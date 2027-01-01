@@ -38,7 +38,7 @@ enum Tips {
         var tips: [Tip] = []
         if tidings?.on == true, tidings?.allowed.isEmpty == true {
             tips.append(Tip(id: "tidings.bots", symbol: "sparkles", tint: .yellow, title: "Choose what Tidings reads",
-                            text: "Pick the bots whose chats Tidings may read, and it'll bring you what needs you, a few times a day.",
+                            text: "Pick the bots whose chats Tidings may read, and it'll bring you what needs you, twice a day unless you change it.",
                             button: "Choose Bots", destination: .tidingsSettings))
         }
         if !store.hasDeviceKey, !store.isDemo {
@@ -75,8 +75,8 @@ enum Tips {
         }
         if Integrations.isOn(Integrations.terminal, default: false), store.hasDeviceKey,
            !defaults.bool(forKey: TerminalStore.faceIDKey) {
-            tips.append(Tip(id: "terminal.faceid", symbol: "faceid", tint: .green, title: "Lock the terminal with Face ID",
-                            text: "Ask for Face ID before the terminal opens, so a phone left unlocked isn't a shell.",
+            tips.append(Tip(id: "terminal.faceid", symbol: "lock.fill", tint: .green, title: "Lock the terminal",
+                            text: "Ask for \(SettingsView.unlockName) before the terminal shows, so \(Device.name == "iPhone" || Device.name == "iPad" ? "an" : "a") \(Device.name) left unlocked doesn't open your \(Host.name).",
                             button: "Open Integrations", destination: .settings(.integrations)))
         }
         if let tidings, tidings.on, !tidings.allowed.isEmpty, !tidings.calendar, Integrations.isOn(Integrations.calendar) {

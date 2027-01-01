@@ -69,9 +69,9 @@
     <key>NSFaceIDUsageDescription</key>
     <string>Hermit can ask for Face ID before it opens the terminal.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Hermit adds events your bots suggest, and checks them against your calendar.</string>
+    <string>Hermit adds events your bots suggest, and checks them against your calendar. If you turn Calendar on for Tidings, your next two weeks are also sent to the computer Hermes runs on.</string>
     <key>NSRemindersFullAccessUsageDescription</key>
-    <string>Hermit adds reminders your bots suggest, and lets you tick them off.</string>
+    <string>Hermit adds reminders your bots suggest, and lets you tick them off. If you turn Reminders on for Tidings, your open ones are also sent to the computer Hermes runs on.</string>
     <key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSSupportsLiveActivities</key>

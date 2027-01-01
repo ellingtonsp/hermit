@@ -226,7 +226,7 @@ struct MiniAppSheet: View {
         do {
             address = try await api.openMiniApp(app.name).url
         } catch let error as APIError where error.status == 404 && error.message.hasPrefix("Request failed") {
-            errorText = "Your \(Host.name)'s Hermit setup is too old for mini apps. Update it in Settings, then try again."
+            errorText = "Update the Hermit plugin on your \(Host.name) to use mini apps."
         } catch {
             errorText = AppStore.friendly(error)
         }

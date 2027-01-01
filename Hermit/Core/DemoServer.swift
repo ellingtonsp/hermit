@@ -293,6 +293,8 @@ enum DemoServer {
                 ["id": "demo-phone", "name": "Alex's iPhone", "made": now - 40 * 86_400, "seen": now - 60, "this": true, "computer": true, "mail": true],
                 ["id": "demo-pad", "name": "Alex's iPad", "made": now - 12 * 86_400, "seen": now - 3 * 86_400, "this": false, "computer": false, "mail": true],
             ]] as [String: Any]
+        case (_, "watching"):
+            return DemoFixtures.watching(call.fields["sources"] as? [String: Bool] ?? [:])
         case (true, "overview"), (false, "overview/settings"), (false, "overview/refresh"):
             // The inbox's own summary, switched on and already written.
             return ["on": true, "bots": DemoData.bots.map(\.profile), "waiting": true,
