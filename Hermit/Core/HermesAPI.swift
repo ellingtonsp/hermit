@@ -1018,12 +1018,41 @@ struct HermesAPI: Sendable {
     }
 
     /// Nil from a bridge too old to look.
-    func hermesHealth() async throws -> HermesHealth? {
+    func hermesHealth() async throws -> HermesHealth? { try await fromNewerBridge("/hermes-health") }
+
+    /// Nil from a bridge that can't restart Hermes.
+    func hermesRestart() async throws -> HermesRestart? { try await fromNewerBridge("/hermes-restart") }
+
+    /// Nil from a bridge that can't say who may message a bot.
+    func hermesPeople() async throws -> HermesPeople? { try await fromNewerBridge("/hermes-people") }
+
+    /// What a route answers, or nil from a bridge too old to have it. Hermes, its dashboard or a proxy can say 404 at the same
+    /// address, as while the bridge restarts, and that's a failure. So a 404 counts only in the bridge's own words, and only
+    /// while the bridge answers.
+    private func fromNewerBridge<T: Decodable>(_ path: String) async throws -> T? {
         do {
-            return try JSONDecoder().decode(HermesHealth.self, from: await send(bridgeRequest("/hermes-health")))
-        } catch let error as APIError where error.status == 404 {
+            return try JSONDecoder().decode(T.self, from: await send(bridgeRequest(path)))
+        } catch let error as APIError where error.status == 404 && error.message == "not found" {
+            _ = try await bridgeStatus()
             return nil
         }
+    }
+
+    /// Asks for a restart once nothing is running, or takes that back while it waits.
+    func restartHermes(cancel: Bool = false) async throws -> HermesRestart {
+        try JSONDecoder().decode(HermesRestart.self, from: await bridgePost(cancel ? "/hermes-restart/cancel" : "/hermes-restart", body: Data("{}".utf8)))
+    }
+
+    /// Approves one request, or removes one person. Answers with what may still let a removed person in.
+    func answerPerson(_ person: HermesPeople.Person, approve: Bool) async throws -> String? {
+        struct Answer: Decodable { var ok: Bool?, still: String? }
+        let fields = ["action": approve ? "approve" : "remove", "profile": person.profile, "id": person.id]
+        let data = try await bridgePost("/hermes-people", body: JSONSerialization.data(withJSONObject: fields))
+        // Something else at the same address can say 200 to anything.
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: data), answer.ok == true else {
+            throw APIError(status: 200, message: "Hermes didn't say whether that worked. Check the list before you try again.")
+        }
+        return answer.still
     }
 
     func registerDevice(token: String, sandbox: Bool, muted: [String], mutedRoutines: [String] = [],

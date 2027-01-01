@@ -772,6 +772,12 @@ send the crash report. Nothing leaves the device until someone taps Send.
   `/approvals off`, `/yolo` and `/pause off`, and your own shortcut and plugin commands, which can do anything. Other
   devices still allow something once or for one chat, pause new work, and run everyday commands. The list of commands
   leaves out what a device can't run, and typing one says why.
+- **Restart Hermes when it's idle,** in Settings → Hermes, from a device with Computer on. Hermes waits until no bot is
+  working, then is away for about a minute. You can cancel while it waits. It needs Hermes 1.0.2 or later, run by
+  the service `hermes gateway install` sets up, and the page says so or leaves it out where it can't work.
+- **Choose who may message a bot** from another app, such as Telegram, on the same page and with the same permission: approve
+  someone who is waiting, or remove someone you let in. The name shown is the one they gave themselves. Someone you
+  approve can ask that bot for anything it can do and use all its commands, unless you've set admins in Hermes.
 - **Sending, device by device:** **Send mail and invites** beside each device lets Send work there, on cards and on a project's
   page. Devices paired before bridge 0.75.61 keep it. On a new install the first is chosen on the computer, with
   `hermes hermit setup --mail`, and it can allow the others. One with Computer or Terminal on has it already.
@@ -1333,6 +1339,8 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `POST /cards/kinds` | Any key | Turn a card design off or on, or delete it |
 | `ANY /hermes/<profile>/...` | A device key, or that profile's key | Passed to that profile's own API with its real key put in: any read, and only the changes the app makes. An approval's "always" takes a device with Computer on |
 | `GET /hermes-health` | Any key | Whether each bot answers and is paused, and the sign-ins that are over. A device's own key sees every bot, and a bot's key only that bot |
+| `GET /hermes-restart`, `POST /hermes-restart`, `/hermes-restart/cancel` | A device with Computer on | Whether Hermes can be restarted from here and how a restart is going, restart it once nothing is running, or cancel while it waits |
+| `GET /hermes-people`, `POST /hermes-people` | A device with Computer on | Who is waiting to message each bot from another app and who may, without any pairing code. Approve one request, or remove one person |
 | `GET /access/devices` | Any key | The devices that hold a key of their own, and whether only those are accepted |
 | `POST /access/enroll` | Any key | Give a device its own key |
 | `POST /access/revoke` | Any device's own key | Take a device's key away |

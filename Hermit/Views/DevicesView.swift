@@ -93,7 +93,7 @@ struct DevicesView: View {
                                    approving: keys.mailApproving == true, needsSetup: keys.mailNeedsSetup, command: DeviceKeys.mailSetupCommand)
                     }
                     if keys.computerApproving != nil {
-                        permission("Computer", "Your \(Host.name)'s \(Host.isMac ? "screen, the Android phone, " : "")bot browser and saved logins, and what Hermit watches. Includes sending. A device with Computer on can also change a bot's safety settings, such as turning approvals off or choosing Always Allow.",
+                        permission("Computer", "Your \(Host.name)'s \(Host.isMac ? "screen, the Android phone, " : "")bot browser and saved logins, and what Hermit watches. Includes sending. A device with Computer on can also change a bot's safety settings, such as turning approvals off or choosing Always Allow, restart Hermes, and choose who may message a bot.",
                                    approving: keys.computerApproving == true, needsSetup: keys.computerNeedsSetup, command: DeviceKeys.computerSetupCommand)
                     }
                     if terminalOn || keys.devices.contains(where: { $0.terminal == true }) {

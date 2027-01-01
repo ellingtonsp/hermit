@@ -131,10 +131,78 @@ import Testing
         #expect(HermesHealth.merged([]) == nil)
     }
 
+    @Test @MainActor func lookingAgainReplacesTooOld() async throws {
+        let mac = try await FakeMac(keys: ["hd_one"], profiles: ["default"])
+        defer { mac.stop() }
+        mac.give("/app/status", ["push": true])
+        let api = HermesAPI(baseURL: URL(string: mac.address)!, profile: "default", key: "hd_one")
+        let check = HermesCheck()
+        await check.look([api])
+        #expect(check.note == HermesHealth.tooOld)
+        #expect(check.canCheckAgain)
+        // The plugin is updated while the page is open.
+        mac.give("/app/hermes-health", ["checked": 1, "bots": [["profile": "sales", "answers": "yes"]], "signIns": [[String: Any]]()])
+        mac.hold("/hermes-health")
+        let again = Task { await check.look([api]) }
+        for _ in 0..<100 where mac.heldCount == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(check.loading && check.note == nil && !check.canCheckAgain)
+        mac.letGo()
+        await again.value
+        #expect(check.note == nil && !check.canCheckAgain && !check.loading)
+        #expect(check.health?.bots.map(\.profile) == ["sales"])
+        mac.set(reachable: false)
+        await check.look([api])
+        #expect(check.health == nil && check.canCheckAgain)
+        #expect(check.note?.contains("Last checked") == true)
+    }
+
+    @Test @MainActor func aSlowLookNeverReplacesANewerOne() async throws {
+        let mac = try await FakeMac(keys: ["hd_one"], profiles: ["default"])
+        defer { mac.stop() }
+        mac.give("/app/status", ["push": true])
+        let api = HermesAPI(baseURL: URL(string: mac.address)!, profile: "default", key: "hd_one")
+        let check = HermesCheck()
+        mac.hold("/hermes-health")  // its answer is made when it's let go, so this one is asked with a key that fails
+        let slow = Task { await check.look([HermesAPI(baseURL: URL(string: mac.address)!, profile: "default", key: "hd_wrong")]) }
+        for _ in 0..<100 where mac.heldCount == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        mac.give("/app/hermes-health", ["checked": 1, "bots": [["profile": "sales"]], "signIns": [[String: Any]]()])
+        let quick = Task { await check.look([api]) }
+        for _ in 0..<100 where mac.heldCount < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        mac.letGo(1)
+        await quick.value
+        #expect(check.health != nil)
+        mac.letGo(0)
+        await slow.value
+        #expect(check.health != nil && check.note == nil)
+    }
+
+    @Test func onlyTheBridgesOwn404MeansTooOld() async throws {
+        let mac = try await FakeMac(keys: ["hd_one"], profiles: ["default"])
+        defer { mac.stop() }
+        let api = HermesAPI(baseURL: URL(string: mac.address)!, profile: "default", key: "hd_one")
+        mac.give("/app/status", ["push": true])
+        // Hermes's own listener, a bot it doesn't serve, and a proxy with nothing behind it.
+        for odd in [[:], ["error": ["message": "Unknown profile", "code": "profile_not_served"]], ["detail": "Not Found"]] as [[String: Any]] {
+            mac.answerOddly("/app/hermes-health", 404, odd)
+            await #expect(throws: APIError.self) { _ = try await HermesHealth.ask([api]) }
+        }
+        for status in [502, 503] {
+            mac.answerOddly("/app/hermes-health", status)
+            await #expect(throws: APIError.self) { _ = try await HermesHealth.ask([api]) }
+        }
+        // Hermes's dashboard uses the bridge's words, but it isn't the bridge.
+        mac.answerOddly("/app/hermes-health", 404, ["error": "not found"])
+        mac.answerOddly("/app/status", 404, ["error": "not found"])
+        await #expect(throws: APIError.self) { _ = try await HermesHealth.ask([api]) }
+        mac.answerOddly("/app/status", nil)
+        #expect(try await HermesHealth.ask([api]) == nil)
+    }
+
     @Test func anOlderBridgeIsToldApartFromOneThatCantAnswer() async throws {
         let mac = try await FakeMac(keys: ["hd_one"], profiles: ["default"])
         defer { mac.stop() }
         let api = HermesAPI(baseURL: URL(string: mac.address)!, profile: "default", key: "hd_one")
+        mac.give("/app/status", ["push": true])
         #expect(try await HermesHealth.ask([api]) == nil)
         #expect(HermesHealth.tooOld.contains("Hermit plugin"))
         // Fields left out, as a bridge between versions might, still read.

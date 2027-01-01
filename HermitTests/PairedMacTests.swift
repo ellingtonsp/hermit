@@ -24,6 +24,7 @@ final class FakeMac: @unchecked Sendable {
     private var fixed: [String: [String: Any]] = [:]
     private var silent: String?
     private var refusedPaths: Set<String> = []
+    private var oddly: [String: (Int, [String: Any])] = [:]
     private(set) var port: UInt16 = 0
 
     init(keys: Set<String>, profiles: [String]) async throws {
@@ -67,12 +68,16 @@ final class FakeMac: @unchecked Sendable {
         let waiting = lock.withLock { defer { holding = nil; late = [] }; return late }
         waiting.forEach { $0() }
     }
+    /// Answers only one of those waiting, counted from the oldest.
+    func letGo(_ index: Int) { lock.withLock { late.remove(at: index) }() }
     /// What was sent to paths ending so, oldest first.
     func sent(_ path: String) -> [[String: Any]] {
         requests.filter { $0.path.hasSuffix(path) }.compactMap { (try? JSONSerialization.jsonObject(with: $0.body)) as? [String: Any] }
     }
     /// What to answer at a path, for what this stand-in doesn't know.
     func give(_ path: String, _ answer: [String: Any]) { lock.withLock { fixed[path] = answer } }
+    /// What another program at the same address answers, or nil to go back.
+    func answerOddly(_ path: String, _ status: Int?, _ answer: [String: Any] = [:]) { lock.withLock { oddly[path] = status.map { ($0, answer) } } }
     /// Takes requests under `path` and never answers them.
     func goSilent(on path: String = "/") { lock.withLock { silent = path } }
     func refusePath(_ path: String, _ on: Bool) { lock.withLock { if on { refusedPaths.insert(path) } else { refusedPaths.remove(path) } } }
@@ -121,6 +126,7 @@ final class FakeMac: @unchecked Sendable {
             let path = request.path.split(separator: "?").first.map(String.init) ?? request.path
             let fields = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] ?? [:]
             if refusedPaths.contains(path) { return (401, ["error": "unauthorized"]) }
+            if let odd = oddly[path] { return odd }
             if let answer = fixed[path] { return (200, answer) }
             switch path {
             case "/app/bots": return (200, ["bots": profiles.map { ["profile": $0] }])

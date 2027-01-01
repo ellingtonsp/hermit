@@ -363,6 +363,13 @@ enum DemoFixtures {
 
     // MARK: Achievements
 
+    /// One person waiting to message a bot, and two who may.
+    static func people(now: Double = Date().timeIntervalSince1970) -> (waiting: [[String: Any]], allowed: [[String: Any]]) {
+        ([["id": "demo-person-1", "profile": "family", "app": "telegram", "name": "Maya", "account": "5550142", "at": now - 720]],
+         [["id": "demo-person-2", "profile": "family", "app": "telegram", "name": "Jordan", "account": "5550117", "at": now - 20 * 86_400],
+          ["id": "demo-person-3", "profile": "product", "app": "slack", "name": "Priya", "account": "U0DEMO", "at": now - 34 * 86_400]])
+    }
+
     static func achievements(now: Double) -> [String: Any] {
         let day = 86_400.0
         func badge(_ id: String, _ name: String, _ about: String, _ category: String, tier: String? = nil, days: Double = 0,
