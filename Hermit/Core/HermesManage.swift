@@ -37,7 +37,7 @@ struct HermesRestart: Decodable, Equatable, Sendable {
             return .init(title: !names.isEmpty ? "Waiting for \(names)" : more == true ? "Waiting for work to finish" : "Waiting for a quiet moment",
                          detail: "Hermes waits until nothing is running, then restarts.")
         case "restarting":
-            return .init(title: "Restarting Hermes", detail: "Your bots are away for about a minute.")
+            return .init(title: "Restarting Hermes", detail: "Your bots are away for a minute or two.")
         case "late":
             return .init(title: "Hermes hasn't come back yet", detail: "It's taking longer than it should. Hermit is still looking."
                          + (command == nil ? "" : " To start it yourself, \(HermesHealth.run(on: Host.name))"), command: command)
@@ -51,7 +51,7 @@ struct HermesRestart: Decodable, Equatable, Sendable {
     /// What the confirmation says will happen.
     func warning(name: (String) -> String) -> String {
         let others = HermesHealth.list((apart ?? []).map(name))
-        return "Hermes waits until nothing is running. Then your bots are away for about a minute. Anything they left running in the background stops, and so do their browsers."
+        return "Hermes waits until nothing is running. Then your bots are away for a minute or two. Anything they left running in the background stops, and so do their browsers."
             + (others.isEmpty ? "" : " \(others) \(apart?.count == 1 ? "runs a Hermes of its own, which isn't" : "run a Hermes of their own, which aren't") restarted.")
     }
 }

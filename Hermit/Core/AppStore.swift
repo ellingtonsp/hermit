@@ -166,7 +166,7 @@ final class AppStore {
 
     /// How an update that was asked for is going or went, for Settings and the inbox. Nil when there's nothing to say.
     var pluginProgress: String? {
-        if pluginUpdating, pluginUpdate?.request?.going != true { return "Updating. Bots will be back in about a minute." }
+        if pluginUpdating, pluginUpdate?.request?.going != true { return "Updating. Bots will be back in a minute or two." }
         guard let request = pluginUpdate?.request else { return nil }
         // While everything restarts nothing answers for a minute, which is as it should be.
         if let pluginLost, request.waiting || Date.now.timeIntervalSince(pluginLost) > 300 {
