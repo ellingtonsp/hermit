@@ -11,6 +11,16 @@ struct SessionPillTests {
 
     private let bot = Bot(profile: "family", name: "Family", shape: .triangle, color: .green, sessionId: "chat")
 
+    /// Hiding the row did nothing on another session, because it was always shown there.
+    @Test func theSwitchDecidesAndOnlyAnUnsetOneFollowsTheSession() {
+        var away = bot
+        away.pickedSession = true
+        #expect(!SessionPills.shows(away, choice: false))
+        #expect(SessionPills.shows(away, choice: true) && SessionPills.shows(bot, choice: true))
+        #expect(SessionPills.shows(away, choice: nil))
+        #expect(!SessionPills.shows(bot, choice: nil) && !SessionPills.shows(bot, choice: false))
+    }
+
     @Test func routinesTheBotChatArchivedAndEmptySessionsGetNoPill() {
         let all = [
             session("chat", title: "Bot Chat", active: 9),

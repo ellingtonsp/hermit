@@ -2,6 +2,13 @@
 
 Last updated 2027-01-01. Update this when something is confirmed, breaks, or the plan changes.
 
+## Build 61 (2027-01-01, needs bridge 0.75.73)
+
+- Prepared, not released. It adds everything below down to build 60: Siri's answers, the Hermes page with its restart and people,
+  routine results, Settings in a new order, safer buttons, updates that wait, and approvals during dashboard setup.
+- **Sessions switch:** it did nothing while another session was open, since the row was always shown there. It's now followed
+  everywhere, and the ⋯ menu has Back to Bot Chat. Checked in the iPhone simulator, not on a real phone.
+
 ## Approvals while setting up through the dashboard (2027-01-01, app only)
 
 - Setting up through Hermes's dashboard shows an approval and sends the answer the way each Hermes expects. Before, current
@@ -69,8 +76,10 @@ Last updated 2027-01-01. Update this when something is confirmed, breaks, or the
   be seen, was only tested in code. A restart that fails, is late or can't be done here was only tested in code.
 - Also seen there, with a stand-in bridge: "too old" replaced after the plugin was updated and the app reopened, and the bridge
   going away.
-- **Not tested:** restarting a real Hermes, a real service starting it again, approving a real person in any app, whether a
-  running gateway lets someone in or out at once, Linux, a real phone, and the page on a Mac or iPad.
+- **Confirmed on a real Mac (2027-01-01):** one restart of a real Hermes 1.1.2 with nothing running. It was asked at once, launchd
+  started it again, and it was back 48 seconds later. Every bot answered when checked soon after.
+- **Not tested:** waiting for a real bot to finish, approving a real person in any app, whether a running gateway lets someone in
+  or out at once, Linux, and the page on a Mac or iPad.
 
 ## The Hermes page (2026-12-31, bridge 0.75.71)
 
@@ -166,7 +175,7 @@ Last updated 2027-01-01. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real gateway, a real phone on either build, and the refusals as they look on screen.
 - Until **Only these devices** is on, a bot's key can still be traded for a device key, which gets everyday access to every bot.
 
-## Siri says what's waiting and reads the brief (2026-12-31, not in a build yet)
+## Siri says what's waiting and reads the brief (2026-12-31, first in build 61)
 
 - **What's Waiting** and **Brief Me**, as Siri phrases and Shortcuts actions. They need no bridge update.
 - **App tests:** the words for none, one, many, long titles, a saved copy, no answer, locked, unpaired, private and hidden

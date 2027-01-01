@@ -45,7 +45,7 @@ struct ChatView: View {
     @State private var editor: BotEditorMode?
     @State private var showHistory = false
     /// The session pills under the status bar, set per chat from the menu.
-    @State private var showSessions = false
+    @State private var sessionsChoice: Bool?
     /// True from opening a search result or a waiting card until it's scrolled to, so opening the chat doesn't
     /// jump to the end.
     @State private var openingAtMessage = false
@@ -62,6 +62,8 @@ struct ChatView: View {
     /// A card's field has the keyboard. The composer steps aside, since it rode up on the keyboard and
     /// covered the card's Send, with Dictate over it.
     @State private var cardEditing = false
+
+    private var showSessions: Bool { SessionPills.shows(chat.bot, choice: sessionsChoice) }
 
     // What's in the box belongs to the session, so leaving the chat keeps it.
     private var draft: String {
@@ -92,8 +94,7 @@ struct ChatView: View {
                     header
                     if call.isActive, call.bot?.id == chat.bot.id { VoiceBar(bot: chat.bot, call: call) }
                     PinnedRow(profile: chat.bot.profile, status: chat.pinnedStatus, apps: chat.miniApps, openStatus: openPinned, configure: { showBar = true }) { launching = MiniAppLaunch(app: $0) }
-                    // Also there while away from the Bot Chat, so the way back never hides.
-                    if !store.isDemo, showSessions || chat.bot.pickedSession == true {
+                    if !store.isDemo, showSessions {
                         SessionPillRow(chat: chat) { showHistory = true }
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
@@ -130,7 +131,7 @@ struct ChatView: View {
         .environment(\.fileBot, chat.bot)
         .toolbar(.hidden, for: .navigationBar)
         .task {
-            showSessions = SessionPills.isOn(chat.bot)
+            sessionsChoice = SessionPills.choice(chat.bot)
             ScrollMeter.shared.chat = chat.bot.name
             await chat.preload()
             if !chat.lines.isEmpty {
@@ -587,7 +588,7 @@ struct ChatView: View {
                     Button("Status Bar", systemImage: "slider.horizontal.3") { showBar = true }
                     Toggle(isOn: Binding(get: { showSessions }, set: { on in
                         SessionPills.set(on, bot: chat.bot)
-                        withAnimation(.spring(duration: 0.35)) { showSessions = on }
+                        withAnimation(.spring(duration: 0.35)) { sessionsChoice = on }
                     })) {
                         Label("Sessions", systemImage: "rectangle.stack")
                     }
@@ -604,6 +605,11 @@ struct ChatView: View {
                             }
                         }
                     }
+                }
+                // Here whether or not the pills show, so hiding them never hides the way back.
+                if chat.bot.usesBotChat, !chat.bot.followsBotChat, !store.isDemo {
+                    Button("Back to Bot Chat", systemImage: "arrow.uturn.backward") { chat.open(session: nil) }
+                        .disabled(!chat.canSwitch)
                 }
                 Button("New Conversation", systemImage: "square.and.pencil") { chat.startNewConversation() }
                     .disabled(!chat.canSwitch || store.isDemo)

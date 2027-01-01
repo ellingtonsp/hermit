@@ -51,7 +51,7 @@ enum Tips {
                             text: "Open a shell on your \(Host.name), or SSH and Mosh to your servers, and it keeps running while you're away.",
                             button: "Open Integrations", destination: .settings(.integrations)))
         }
-        let pillsUsed = store.bots.contains { SessionPills.isOn($0) }
+        let pillsUsed = store.bots.contains { SessionPills.choice($0) == true }
         if !pillsUsed, store.bots.contains(where: \.usesBotChat) {
             tips.append(Tip(id: "sessions", symbol: "rectangle.stack.fill", tint: .teal, title: "Keep sessions at hand",
                             text: "In a chat's ⋯ menu, turn on Sessions to see your recent ones, New and More, right under the status bar."))

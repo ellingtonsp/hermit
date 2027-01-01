@@ -164,7 +164,7 @@ history carries across surfaces. An open chat also picks up new messages from ot
   for its Bot Chat, the three most recent sessions, New, and More. Tap one to continue that session right
   there. More opens every session, with archived ones at the bottom. Long-press a pill or swipe a row to
   archive it. Archiving uses Hermes's own flag, so Desktop and your other devices see it too. Routine runs
-  aren't listed, but All Conversations still has them. You can switch while a bot is answering, once the
+  aren't listed, but All Conversations still has them. With the row hidden, Back to Bot Chat is in the ⋯ menu. You can switch while a bot is answering, once the
   Mac has the message: the reply finishes in its own session, which shows it working until then.
 - **Editable:** name, description and face. Choose from 10 Hermes silhouettes, shuffle for new faces, or
   use a photo. These save to Hermes itself, in the files Desktop uses.

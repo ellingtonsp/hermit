@@ -3,7 +3,10 @@ import SwiftUI
 /// Which chats show their session pills. Archiving uses Hermes's own flag, so it's the same on every device
 /// and in Desktop.
 enum SessionPills {
-    static func isOn(_ bot: Bot) -> Bool { UserDefaults.standard.bool(forKey: "sessionPills.\(bot.id)") }
+    /// What was last chosen in the chat's menu, or nil if it never was.
+    static func choice(_ bot: Bot) -> Bool? { UserDefaults.standard.object(forKey: "sessionPills.\(bot.id)") as? Bool }
+    /// The choice always wins. Until one is made, the pills show while away from the Bot Chat, as the way back.
+    static func shows(_ bot: Bot, choice: Bool?) -> Bool { choice ?? (bot.pickedSession == true) }
     static func set(_ on: Bool, bot: Bot) { UserDefaults.standard.set(on, forKey: "sessionPills.\(bot.id)") }
 
     /// Archives Hermes's copy of each session archived on this phone before the flag was used, then forgets them.
