@@ -230,23 +230,22 @@ struct HermesHealth: Decodable, Equatable, Sendable {
         loading = true
         note = nil
         async let answered = try? asking.first?.bridgeStatus()
-        let found: Result<HermesHealth?, any Error>
-        do { found = .success(try await HermesHealth.ask(asking)) } catch { found = .failure(error) }
+        var found: HermesHealth?, failure: (any Error)?
+        do { found = try await HermesHealth.ask(asking) } catch { failure = error }
         let status = await answered
         // Cut short, as when the page closes: the next look says.
         guard look == looks, !Task.isCancelled else { return }
         loading = false
         hermes = status?.hermes
-        switch found {
-        case .success(let now):
-            health = now
-            reached = true
-            if let now { lastChecked = Date(timeIntervalSince1970: now.checked) } else { note = HermesHealth.tooOld }
-        case .failure(let error):
-            // What was seen before may not be so now, so only the time it was seen stays.
-            health = nil
-            reached = !(error is URLError)
-            note = "\(HermesHealth.notChecked(since: lastChecked)) \(AppStore.friendly(error))"
+        // After a failure, what was seen before may not be so now, so only the time it was seen stays.
+        health = found
+        reached = !(failure is URLError)
+        if let failure {
+            note = "\(HermesHealth.notChecked(since: lastChecked)) \(AppStore.friendly(failure))"
+        } else if let found {
+            lastChecked = Date(timeIntervalSince1970: found.checked)
+        } else {
+            note = HermesHealth.tooOld
         }
     }
 }

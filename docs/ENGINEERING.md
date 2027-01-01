@@ -2270,8 +2270,8 @@ leaves routine runs out on purpose.
     name is set is looked at.
   - Qwen no longer offers its sign-in, so the command changes the model, one for each bot whose model is Qwen's.
 - A provider without a name in `PROVIDER_NAMES` isn't named, since it may be called after a server.
-- **The page looks again** when it shows again and when the app comes back to the front. Before, "too old" stayed up after
-  the plugin was updated. While it looks, what it saw before is dimmed and says when it was. Only the newest look counts.
+- **The page looks again** when it shows again and when the app comes back to the front, so an answer from before a
+  plugin update doesn't stay up. While it looks, what it saw before is dimmed and says when it was. Only the newest look counts.
 - **"Too old"** takes the bridge's own 404 (`{"error": "not found"}`) and an answer from its `/status`. Hermes's listener, a
   proxy, or Hermes's dashboard, which uses the same words, can answer 404 there too, as while the bridge restarts.
 - What it can't see: a token refused moments ago, which the gateway holds only in memory, and a usage limit.
