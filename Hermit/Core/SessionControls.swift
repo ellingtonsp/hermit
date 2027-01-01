@@ -4,6 +4,8 @@ import Foundation
 struct SlashCommand: Decodable, Identifiable, Hashable, Sendable {
     let name: String
     let description: String
+    /// False when the computer won't run it for this device. Missing from an older bridge, which runs any.
+    var allowed: Bool?
     var id: String { name }
 
     struct List: Decodable, Sendable { let commands: [SlashCommand] }
@@ -16,10 +18,11 @@ struct SlashCommand: Decodable, Identifiable, Hashable, Sendable {
     nonisolated static func matches(_ typed: String, in commands: [SlashCommand], limit: Int = 6) -> [SlashCommand] {
         let prefix = typed.lowercased()
         guard prefix.hasPrefix("/"), !prefix.contains(" "), !prefix.contains("\n") else { return [] }
-        return Array(commands.lazy.filter { !hidden.contains($0.name) && $0.name.lowercased().hasPrefix(prefix) }.prefix(limit))
+        return Array(commands.lazy.filter { !hidden.contains($0.name) && $0.allowed != false && $0.name.lowercased().hasPrefix(prefix) }.prefix(limit))
     }
 
-    /// The command a message starts with, if it is one the catalog knows.
+    /// The command a message starts with, if it is one the catalog knows. One this device can't run still counts: sent
+    /// to Hermes it comes back with the reason, where as a message the bot would only read it.
     nonisolated static func command(in text: String, known: [SlashCommand]) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("/"), !trimmed.contains("\n"),
