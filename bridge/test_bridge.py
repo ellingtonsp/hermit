@@ -4800,7 +4800,7 @@ class TerminalTests(unittest.TestCase):
         terminal = bridge.Terminal({"id": "x", "name": "This Mac", "kind": "local", "host": "", "user": "",
                                     "port": 22, "mux": "", "session": ""}, 100, 30)
         terminal.write(b"stty size; exit\n")
-        deadline = time.time() + 10
+        deadline = time.time() + 60  # a login shell reads its owner's settings first, which is slow on a busy computer
         while terminal.ended is None and time.time() < deadline:
             time.sleep(0.05)
         _, data = terminal.since(0)

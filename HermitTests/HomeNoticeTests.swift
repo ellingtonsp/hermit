@@ -90,16 +90,16 @@ struct HomeNoticeTests {
     /// "Up to date" is only said when it's known, and a failure isn't hidden because GitHub can't be reached.
     @Test func settingsSaysOnlyWhatIsKnown() throws {
         func detail(_ latest: String?, _ stage: String?, _ progress: String?) -> String {
-            HermesAPI.BridgeUpdate(installed: "0.75.72", latest: latest, available: latest == "0.75.73", canUpdate: true, waits: true,
+            HermesAPI.BridgeUpdate(installed: "9.0.0", latest: latest, available: latest == "9.0.1", canUpdate: true, waits: true,
                                    request: stage.map { .init(stage: $0) }).detail(progress: progress, going: false, auto: false, host: "Mac")
         }
         #expect(detail(nil, nil, nil) == "Hermit couldn't check for a newer version")
         #expect(detail(nil, "failed", "It didn't work.") == "It didn't work.")
-        #expect(detail("0.75.73", "failed", "It didn't work.") == "It didn't work.")
-        #expect(detail("0.75.72", "failed", "It didn't work.") == "Up to date")
-        #expect(detail("0.75.72", "done", "Updated") == "Updated")
-        #expect(detail("0.75.72", nil, nil) == "Up to date")
-        #expect(detail("0.75.73", nil, nil) == "Version 0.75.73 is available")
+        #expect(detail("9.0.1", "failed", "It didn't work.") == "It didn't work.")
+        #expect(detail("9.0.0", "failed", "It didn't work.") == "Up to date")
+        #expect(detail("9.0.0", "done", "Updated") == "Updated")
+        #expect(detail("9.0.0", nil, nil) == "Up to date")
+        #expect(detail("9.0.1", nil, nil) == "Version 9.0.1 is available")
     }
 
     @Test func anUpdateThatWasAskedForShowsOnAComputerThatUpdatesItself() throws {
