@@ -717,6 +717,11 @@ already written stays; it never switches engines on its own. Dictation is off du
 
 ### Everything else
 
+**Hermes** (Settings) says whether Hermes is running and works with this Hermit, and whether each bot answers or is
+paused. It names sign-ins Hermes says are over, with the command to run on the computer for each. What Hermes doesn't
+say, such as whether a provider's key still works, is shown as not known. It only looks, and changes none
+of your settings. Pull down to check again. Needs Hermit plugin 0.75.71.
+
 **Send Feedback** (Settings) sends a problem, an idea or a question to the people who make Hermit, with a
 screenshot and a reply address if you like. It goes from inside the app through Hermit's relay into a private
 list, or by email if that doesn't work. A problem can carry a diagnostics file you can read first: app, system
@@ -1327,6 +1332,7 @@ copy inside the installed plugin, not this working tree, so a change here is liv
 | `GET /cards/kinds` | Any key | Every saved card design, each bot's and the shared ones, with previews |
 | `POST /cards/kinds` | Any key | Turn a card design off or on, or delete it |
 | `ANY /hermes/<profile>/...` | A device key, or that profile's key | Passed to that profile's own API with its real key put in: any read, and only the changes the app makes. An approval's "always" takes a device with Computer on |
+| `GET /hermes-health` | Any key | Whether each bot answers and is paused, and the sign-ins that are over. A device's own key sees every bot, and a bot's key only that bot |
 | `GET /access/devices` | Any key | The devices that hold a key of their own, and whether only those are accepted |
 | `POST /access/enroll` | Any key | Give a device its own key |
 | `POST /access/revoke` | Any device's own key | Take a device's key away |

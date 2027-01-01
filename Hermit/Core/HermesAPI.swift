@@ -1017,6 +1017,15 @@ struct HermesAPI: Sendable {
         try JSONDecoder().decode(BridgeStatus.self, from: await send(bridgeRequest("/status")))
     }
 
+    /// Nil from a bridge too old to look.
+    func hermesHealth() async throws -> HermesHealth? {
+        do {
+            return try JSONDecoder().decode(HermesHealth.self, from: await send(bridgeRequest("/hermes-health")))
+        } catch let error as APIError where error.status == 404 {
+            return nil
+        }
+    }
+
     func registerDevice(token: String, sandbox: Bool, muted: [String], mutedRoutines: [String] = [],
                         mutedUntil: [String: Double] = [:], callToken: String? = nil, botsCanCall: Bool = false,
                         ringingRoutines: [String] = [], loudRoutines: [String] = [], liveToken: String? = nil) async throws {

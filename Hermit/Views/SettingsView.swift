@@ -60,6 +60,10 @@ struct SettingsView: View {
                                 SettingsRow(title: "Connection", subtitle: host)
                             }
                             CardDivider()
+                            NavigationLink { HermesHealthView() } label: {
+                                SettingsRow(title: HermesHealthView.title, subtitle: HermesHealthView.subtitle)
+                            }
+                            CardDivider()
                             NavigationLink { DevicesView() } label: {
                                 SettingsRow(title: "Devices", subtitle: "Who can send mail, use the \(Host.name) and open the terminal")
                             }
