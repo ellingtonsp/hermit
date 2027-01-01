@@ -951,6 +951,41 @@ CallKit, so Siri reads "Call Family in Hermit" as a phone call of its own kind, 
 offer, and answers that the app can't be used. Siri only learns the bots' names when
 `updateAppShortcutParameters()` is called, which the inbox does whenever they change.
 
+### What's Waiting and Brief Me
+
+Siri's two answers (`SiriAnswers`, `SpokenText`) run in the app's process with no window. They answer, approve and send
+nothing.
+
+- They don't use `InboxSnapshot`. It holds one need for each bot, its `updated` is when something last changed rather
+  than when it was checked, and a cold launch that can't reach the Mac publishes one with nothing waiting. `WaitingList`
+  is saved only after the Mac answers, at most once a minute when nothing changed, so a saved "nothing" was true then.
+- `/inbox/state` must be asked about every chat (`inboxSessions`), as Home does. The bridge keeps the list it was last
+  asked for and counts the badge from it, so asking about fewer would change the badge. Asking is not free of effects:
+  the bridge starts read times for new chats and settles cards already answered in words, exactly as when Hermit opens.
+  A second route without those effects wasn't worth having, since Home makes the same request every few seconds.
+- The brief is read from the routine's own message in the Bot Chat, which starts `[Cronjob "Morning brief"`, as the
+  plugin's `brief_text` does. Hermes posts a failed run's notice the same way ("⚠️ Cron 'Morning brief' failed"), so that
+  is told apart. Today is this device's day: a brief written late in the evening where the phone is now isn't today's the
+  next morning, whatever the Mac's clock said.
+- `existingBotChat` only looks. `botChat` makes a missing chat, which a question to Siri shouldn't.
+- `/api/jobs` leaves out routines that are off unless asked, so a paused brief looked like none.
+- Hermit's Face ID lock lives in the app's window, and Siri can't ask for it. With it on, nothing is read, not even a
+  count. The widgets do still show names and needs with the lock on, as they did before.
+- `requiresLocalDeviceAuthentication`, so an unlocked watch or another device can't stand in for this phone.
+- A 401 or 403 from any bot stops every saved copy, since the device may have been removed. It's kept between launches
+  (`refusedProfiles`) until that bot answers again or the device pairs again, and the saved list is deleted.
+- The lock, the pairing and the server are checked before asking and again right before speaking.
+- A hidden bot's cards are counted, as on Waiting on You, and never named.
+- Keeping a project private is about the Lock Screen. Brief Me reads people their own brief, on a phone they just
+  unlocked, so a private project in it is read. What's Waiting still leaves out private titles, as the widgets do, and
+  saves no titles at all: one could be made private later, and the projects list kept here doesn't say which are.
+- `WaitingList.covered` holds the chat each bot was checked in, so a bot or chat that's new since never inherits an old
+  "nothing". Its time is when the Mac was asked, and an older request's answer never replaces a newer one's.
+- Hermes holds a brief it can't deliver and delivers it later, so the routine's `last_run_at` has to be today as well.
+  That's only written after delivery, so one that arrived since `live_execution` was claimed counts too.
+- Pairing with another server clears everything kept from the old one's chats and each bot's session. Names, looks,
+  order and which chats show session pills stay. Before, bots of the same name kept the old server's chats.
+
 ## Contact names for Messages
 
 - `imsg` resolves names through the Contacts framework, and macOS only grants that to a process that can
@@ -2109,8 +2144,10 @@ leaves routine runs out on purpose.
   lines, which the earlier fix's test didn't have.
 - A shortcut or notification that starts the app sets its state before any view exists. Read it with
   `onChange(..., initial: true)`, and again when what it depends on has loaded.
-- Siri and the Shortcuts app can't be run from here. `HERMES_SHORTCUT_CALL=<profile>` does what the Call
-  Bot shortcut does, which tests the hand-off and nothing of Siri's matching.
+- Siri can't be run from here. `HERMES_SHORTCUT_CALL=<profile>` does what the Call Bot shortcut does, which tests the
+  hand-off and nothing of Siri's matching. The simulator does have the Shortcuts app, which lists Hermit's actions and
+  runs them with a tap, with Hermit closed. A server given in the launch environment is gone by then, so write
+  `serverURL` into the app's defaults first.
 - Stacked PRs don't survive squash merges. Merging the bottom one and deleting its branch closed the PR
   above it and sent the next into a dead branch. Land them one at a time on main.
 

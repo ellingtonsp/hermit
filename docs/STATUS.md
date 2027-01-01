@@ -17,6 +17,20 @@ Last updated 2026-12-31. Update this when something is confirmed, breaks, or the
 - **Not tested:** a real Hermes scheduling the jobs chosen, a real routine's result arriving, a bot with no Bot Chat, the
   oldest Hermes supported, and a real phone.
 
+## Siri says what's waiting and reads the brief (2026-12-31, not in a build yet)
+
+- **What's Waiting** and **Brief Me**, as Siri phrases and Shortcuts actions. They need no bridge update.
+- **App tests:** the words for none, one, many, long titles, a saved copy, no answer, locked, unpaired, private and hidden
+  bots, a brief from today, one from yesterday by time zone, a failed run, and markdown. Against a stand-in computer: a fresh
+  answer, no answer, a refused key then and later offline, one bot refusing, the lock on before and during a request, moving
+  to another server, a brief delivered a day late, one being written, and a run that failed or wasn't delivered.
+- **iPhone simulator, run from the Shortcuts app with Hermit closed, against a made-up server:** what's waiting, the brief,
+  what's waiting with the server gone, Hermit's lock, and unpaired. Hermit never came to the front.
+  That was before the review's fixes, which only the app tests have covered.
+- The Mac app builds.
+- **Not tested:** Siri itself, hearing any phrase or reading aloud, a real phone, a locked phone, a real brief or a real
+  computer, how it does over a slow connection, and passing the words to another action.
+
 ## Hermes 1.1.2 (2026-12-31, bridge 0.75.66)
 
 - Fixed for Hermes 0.23.6 and later: calls and dictation on the computer said "Update Hermes first", since speech moved to new

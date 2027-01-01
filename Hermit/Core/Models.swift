@@ -941,6 +941,20 @@ struct Job: Decodable, Identifiable, Sendable {
     /// Where its result goes: "bot-chat" puts it in the bot's chat, which notifies; "local" keeps it in Hermes only.
     @CommaSeparated var deliver: String? = nil
     var `repeat`: Repeat? = nil
+    /// The run going on right now. Nil when there's none, or from an older Hermes.
+    var liveExecution: Live? = nil
+
+    /// Read loosely, like `Repeat`.
+    struct Live: Decodable, Sendable {
+        var began: Date?
+
+        private enum CodingKeys: String, CodingKey { case began = "claimed_at" }
+
+        init(from decoder: Decoder) throws {
+            began = (try? decoder.container(keyedBy: CodingKeys.self))
+                .flatMap { try? $0.decodeIfPresent(String.self, forKey: .began) }.flatMap(RoutineSchedule.date)
+        }
+    }
 
     /// How many times it runs. Hermes leaves `times` empty for one that never ends.
     struct Repeat: Decodable, Sendable {
@@ -979,11 +993,13 @@ struct Job: Decodable, Identifiable, Sendable {
     var scheduleText: String { schedule?.expr ?? schedule?.display ?? scheduleDisplay ?? "" }
 
     var nextRun: Date? { nextRunAt.flatMap(RoutineSchedule.date) }
+    var lastRun: Date? { lastRunAt.flatMap(RoutineSchedule.date) }
     var failed: Bool { !(lastStatus ?? "ok").lowercased().hasPrefix("ok") && lastStatus != nil }
 
     enum CodingKeys: String, CodingKey {
         case id, name, enabled, state, prompt, schedule, deliver, `repeat`
         case lastRunAt = "last_run_at"
+        case liveExecution = "live_execution"
         case lastError = "last_error"
         case scheduleDisplay = "schedule_display"
         case nextRunAt = "next_run_at"

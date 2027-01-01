@@ -137,11 +137,16 @@ struct HermesAPI: Sendable {
         return list.data.first
     }
 
+    /// The Bot Chat if there is one. Only looks, where `botChat` makes one that's missing.
+    func existingBotChat() async throws -> SessionInfo? {
+        let list: SessionList = try await get("/api/sessions?title=Bot%20Chat&include_hidden=1&limit=200")
+        return list.data.first { $0.title == "Bot Chat" }
+    }
+
     /// The profile's permanent conversation, shared with Desktop and every other surface.
     /// It's hidden from normal listings, so it has to be looked up by title.
     func botChat() async throws -> SessionInfo {
-        let list: SessionList = try await get("/api/sessions?title=Bot%20Chat&include_hidden=1&limit=200")
-        if let chat = list.data.first(where: { $0.title == "Bot Chat" }) { return chat }
+        if let chat = try await existingBotChat() { return chat }
         let data = try await send(request("/api/sessions", method: "POST",
                                           json: ["title": "Bot Chat", "source": "bot_peer_dm"]))
         return try JSONDecoder().decode(SessionEnvelope.self, from: data).session
@@ -1179,8 +1184,9 @@ struct HermesAPI: Sendable {
         _ = try await send(request("/api/jobs/\(id)", method: "DELETE"))
     }
 
-    func jobs() async throws -> [Job] {
-        let list: JobList = try await get("/api/jobs")
+    /// Hermes leaves out routines that are switched off unless asked for them with `includingOff`.
+    func jobs(includingOff: Bool = false) async throws -> [Job] {
+        let list: JobList = try await get("/api/jobs" + (includingOff ? "?include_disabled=true" : ""))
         return list.jobs
     }
 
