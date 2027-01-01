@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-12-30. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
 
 ## Hermes 1.1.2 (2026-12-31, bridge 0.75.66)
 
@@ -11,8 +11,9 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - **Run against a separate Hermes 1.1.2** with a made-up model: turns, cards, notifications, approvals (among them the
   new one before a bot schedules a job), a one-off check reaching the Bot Chat, new bots, groups, projects, connectors, and a
   spoken sentence written out. The bridge and card tests pass on its Python 3.14. Everything still passes on 0.23.0.
-- **Not tested:** the app itself on a phone against 1.1.2, an existing computer updated to it, calls, live steps, a connector's real sign-in,
-  and Linux.
+- **On a real computer updated to it, with a real iPhone on build 60's code:** chats, live steps, a call, dictation and an email sent
+  from a card. Two bots that ran on their own were moved to the shared gateway, and their old chats still open.
+- **Not tested:** a connector's real sign-in, and Linux.
 
 ## Routines arrive quietly (2026-12-31, bridge 0.75.65, build 60)
 
@@ -79,7 +80,8 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
 - Mail cards and project drafts go out as plain text and HTML, with the Gmail signature of the address they're sent from.
 - **Tested:** the bridge's tests with `gog` faked, dry runs through the real `gog`, and reading real signatures, including
   an alias's and an address with none.
-- **Not tested:** a real email, so how the signature looks when it arrives hasn't been seen.
+- **Real iPhone:** an email sent from a card arrived.
+- **Not tested:** how the signature looks in other mail apps.
 
 ## Sending takes an allowed device (2026-12-31, first in build 60, bridge 0.75.61)
 
@@ -89,7 +91,8 @@ Last updated 2026-12-30. Update this when something is confirmed, breaks, or the
   and one that lost it. The one-time step that keeps sending on for devices already paired ran on a copy of a real device list.
 - **iPhone simulator:** the Devices switches (demo), and a sign-in to a stand-in dashboard whose bot gave a stranger's address,
   which stopped and asked.
-- **Not tested:** a real email or invitation since the change, `--mail` typed at a real computer, a real phone, and a real dashboard.
+- **Real iPhone:** an allowed device sent an email from a card. With a bot's key, a real computer refused the same route.
+- **Not tested:** a real invitation since the change, `--mail` typed at a real computer, and a real dashboard.
 - Group and inbox routes still take any bot's key, until every device is moved to a key of its own.
 
 ## The computer updates itself (2026-12-31, first in build 60, bridge 0.75.60)
