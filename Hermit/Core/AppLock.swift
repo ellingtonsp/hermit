@@ -30,7 +30,9 @@ final class AppLock {
 
     init(check: @escaping @MainActor () async -> Bool = AppLock.passes) { self.check = check }
 
-    var isEnabled: Bool { UserDefaults.standard.bool(forKey: "appLock") }
+    var isEnabled: Bool { Self.isOn }
+    /// Whether the lock is switched on, for what runs with no screen to put a lock over, such as Siri.
+    nonisolated static var isOn: Bool { UserDefaults.standard.bool(forKey: "appLock") }
 
     func lock() {
         guard isEnabled else { return }

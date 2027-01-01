@@ -160,6 +160,36 @@ extension AppStore {
     func publishShortcutNames() { HermitShortcuts.updateAppShortcutParameters() }
 }
 
+/// Says what's waiting on you, without opening the app.
+struct WhatsWaitingIntent: AppIntent {
+    static let title: LocalizedStringResource = "What's Waiting"
+    static let description = IntentDescription("Says how many things are waiting on you, and the first few. Nothing is answered or approved.")
+    /// Names and titles are private, so this phone itself has to be unlocked.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let said = await AppStore.shared.sayWaiting()
+        try Task.checkCancellation()
+        return .result(value: said, dialog: "\(said)")
+    }
+}
+
+/// Reads today's morning brief, without opening the app.
+struct BriefMeIntent: AppIntent {
+    static let title: LocalizedStringResource = "Brief Me"
+    static let description = IntentDescription("Reads today's morning brief, shortened for listening.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let said = await AppStore.shared.sayBrief()
+        try Task.checkCancellation()
+        return .result(value: said, dialog: "\(said)")
+    }
+}
+
+/// An app can have ten of these at most, and every phrase needs the app's name.
 struct HermitShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         // Never "Call": Hermit places calls through CallKit, so Siri takes "Call Family in Hermit" for a
@@ -173,5 +203,16 @@ struct HermitShortcuts: AppShortcutsProvider {
                     shortTitle: "Ask Bot", systemImageName: "bubble.left.and.text.bubble.right")
         AppShortcut(intent: OpenBotIntent(), phrases: ["Open \(\.$bot) in \(.applicationName)"],
                     shortTitle: "Open Bot", systemImageName: "bubble.left")
+        AppShortcut(intent: WhatsWaitingIntent(), phrases: ["What's waiting in \(.applicationName)",
+                                                            "What's waiting on me in \(.applicationName)",
+                                                            "What is waiting in \(.applicationName)",
+                                                            "What needs me in \(.applicationName)",
+                                                            "Is anything waiting in \(.applicationName)"],
+                    shortTitle: "What's Waiting", systemImageName: "hand.raised")
+        AppShortcut(intent: BriefMeIntent(), phrases: ["Brief me in \(.applicationName)", "Brief me with \(.applicationName)",
+                                                       "Read my brief in \(.applicationName)",
+                                                       "Read my morning brief in \(.applicationName)",
+                                                       "What's my morning brief in \(.applicationName)"],
+                    shortTitle: "Brief Me", systemImageName: "sun.horizon")
     }
 }

@@ -720,6 +720,11 @@ send the crash report. Nothing leaves the device until someone taps Send.
   Mac keeps the earlier version of anything you save.
 - **Usage:** tokens and cost for each bot.
 - **Shortcuts and Siri:** **Open Bot** opens a chat, and **Ask Bot** opens it and sends a message. **Call Bot** opens it and starts a phone call, so "Talk to Family in Hermit" works from Siri, and a Call Bot shortcut can sit on the Home Screen. Siri keeps the word "call" for phone calls of its own kind, so that word doesn't reach Hermit. The phone has to be unlocked, since the call starts in the app.
+  **What's Waiting** and **Brief Me** answer without opening the app. Ask "What's waiting in Hermit" for how many things
+  need you and the first three, or "Brief me in Hermit" for today's morning brief, shortened for listening. Nothing
+  can be approved, answered or sent this way. When Hermes can't be reached you hear which bots were waiting at the last
+  check, without titles, or today's brief if its chat was saved, and that it's a saved copy. The phone has to
+  be unlocked, and with Hermit's own Face ID lock on they read nothing. Both hand their words on to the next action in a shortcut.
 - **Computer button:** add a VNC address in Settings and a button opens it in your VNC viewer, such as
   Screens or RealVNC.
 - **Computer screen** (preview): watch and use the Mac's own screen from the app, with no
