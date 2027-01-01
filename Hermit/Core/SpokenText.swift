@@ -8,18 +8,11 @@ enum SpokenText {
         var leftOut = words != text.trimmingCharacters(in: .whitespacesAndNewlines) && text.contains(/MEDIA:|!\[/)
         let lines = words.components(separatedBy: .newlines)
         let tables = tableLines(lines)
-        // An opening fence with no end would take the rest of the message with it, so then only the fence goes.
-        let fences = lines.filter(isFence).count
-        var inCode = false
+        let code = codeLines(lines)
         var kept: [(text: String, starts: Bool, ends: Bool)] = []
         for (index, raw) in lines.enumerated() {
-            if isFence(raw) {
-                if fences.isMultiple(of: 2) { inCode.toggle(); leftOut = true }
-                endLast(&kept)
-                continue
-            }
-            if inCode { continue }
-            if tables.contains(index) { leftOut = true; endLast(&kept); continue }
+            if code.contains(index) || tables.contains(index) { leftOut = true; endLast(&kept); continue }
+            if isFence(raw) { endLast(&kept); continue }
             var line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.wholeMatch(of: /([-*_=]\s*){3,}/) != nil { endLast(&kept); continue }
             line = line.replacing(/^(>\s*)+/, with: "")
@@ -68,6 +61,18 @@ enum SpokenText {
     private static func isFence(_ line: String) -> Bool {
         let line = line.trimmingCharacters(in: .whitespaces)
         return line.hasPrefix("```") || line.hasPrefix("~~~")
+    }
+
+    /// Every block of code with its fences, paired in order. A last fence with no end would take the rest of the
+    /// message with it, so what follows one is read.
+    private static func codeLines(_ lines: [String]) -> Set<Int> {
+        var found = Set<Int>()
+        var opened: Int?
+        for index in lines.indices where isFence(lines[index]) {
+            if let start = opened { found.formUnion(start...index) }
+            opened = opened == nil ? index : nil
+        }
+        return found
     }
 
     /// Rows between pipes, and for a table without outer pipes, those around its line of dashes.

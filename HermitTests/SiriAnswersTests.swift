@@ -32,26 +32,33 @@ import XCTest
 
     // MARK: What's waiting
 
-    private let sales = UUID(), legal = UUID(), family = UUID()
-    private var names: [UUID: String] { [sales: "Sales", legal: "Legal Desk", family: "Family"] }
-    private func list(_ items: [WaitingList.Item], unchecked: [UUID] = [], minutesAgo: Double = 0) -> WaitingList {
-        WaitingList(items: items, unchecked: unchecked, checked: now.addingTimeInterval(-minutesAgo * 60))
+    private static func bot(_ name: String, hidden: Bool? = nil, session: String? = "s") -> Bot {
+        var bot = Bot(profile: name.lowercased(), name: name, shape: .drop, color: .white)
+        bot.sessionId = session
+        bot.hidden = hidden
+        return bot
     }
-    private func say(_ list: WaitingList, fresh: Bool = true) -> String { list.spoken(names: names, fresh: fresh, now: now) }
+    private let sales = bot("Sales"), legal = bot("Legal Desk"), family = bot("Family"), quiet = bot("Quiet", hidden: true)
+    private var bots: [Bot] { [sales, legal, family, quiet] }
+    private func list(_ items: [WaitingList.Item], missing: [Bot] = [], minutesAgo: Double = 0) -> WaitingList {
+        WaitingList(items: items, covered: Dictionary(uniqueKeysWithValues: bots.filter { !missing.contains($0) }.map { ($0.id, "s") }),
+                    checked: now.addingTimeInterval(-minutesAgo * 60))
+    }
+    private func item(_ bot: Bot, _ kind: String, _ title: String = "") -> WaitingList.Item { .init(bot: bot.id, kind: kind, title: title) }
+    private func say(_ list: WaitingList, fresh: Bool = true) -> String { list.spoken(bots: bots, fresh: fresh, now: now) }
 
     @Test func nothingWaiting() {
         #expect(say(list([])) == "Nothing's waiting on you. You're all caught up.")
     }
 
     @Test func oneWaiting() {
-        #expect(say(list([.init(bot: legal, kind: "approval", title: "Send the signed copy")]))
+        #expect(say(list([item(legal, "approval", "Send the signed copy")]))
             == "One thing is waiting on you. Legal Desk needs your OK: Send the signed copy.")
     }
 
     @Test func manyAreCountedAndTheFirstThreeNamed() {
-        let items = [WaitingList.Item(bot: sales, kind: "question", title: "Which price for the Acme deal?"),
-                     .init(bot: legal, kind: "approval", title: ""), .init(bot: family, kind: "draft", title: "Dinner plan"),
-                     .init(bot: sales, kind: "question", title: "Fourth"), .init(bot: sales, kind: "other", title: "Fifth")]
+        let items = [item(sales, "question", "Which price for the Acme deal?"), item(legal, "approval"), item(family, "draft", "Dinner plan"),
+                     item(sales, "question", "Fourth"), item(sales, "other", "Fifth")]
         #expect(say(list(items)) == "5 things are waiting on you. Sales is asking: Which price for the Acme deal? "
             + "Legal Desk needs your OK. Family has a draft ready: Dinner plan. And 2 more in Hermit.")
     }
@@ -61,44 +68,59 @@ import XCTest
         let title = SpokenText.title(long)
         #expect(title == "Approve the Acme deal with the longer payment terms and the…")
         #expect(title.count <= 61)
-        #expect(say(list([.init(bot: sales, kind: "question", title: long)])).hasSuffix("and the…"))
+        #expect(say(list([item(sales, "question", long)])).hasSuffix("and the…"))
     }
 
-    @Test func aSavedCopySaysHowOldItIs() {
-        let said = say(list([.init(bot: sales, kind: "question", title: "Acme deal price")], minutesAgo: 20), fresh: false)
-        #expect(said == "I couldn't reach Hermes, so this is from 20 minutes ago. One thing was waiting on you. Sales is asking: Acme deal price.")
+    @Test func aHiddenBotIsCountedAndNotNamed() {
+        #expect(say(list([item(quiet, "question", "Secret")])) == "One thing is waiting on you, from a bot you've hidden.")
+        #expect(say(list([item(quiet, "question", "Secret"), item(quiet, "draft")])) == "2 things are waiting on you, from bots you've hidden.")
+        #expect(say(list([item(sales, "draft"), item(quiet, "question", "Secret")]))
+            == "2 things are waiting on you. Sales has a draft ready. 1 is from a bot you've hidden.")
+        #expect(say(list([], missing: [quiet])) == "I couldn't check a bot you've hidden. Nothing's waiting from the others.")
+    }
+
+    @Test func aSavedCopySaysHowOldItIsAndKeepsNoTitles() throws {
+        let data = try JSONEncoder().encode(list([item(sales, "question", "Acme deal price")], minutesAgo: 20))
+        #expect(!String(decoding: data, as: UTF8.self).contains("Acme"))
+        let saved = try JSONDecoder().decode(WaitingList.self, from: data)
+        #expect(say(saved, fresh: false)
+            == "I couldn't reach Hermes, so this is from 20 minutes ago. One thing was waiting on you. Sales is waiting on your answer.")
     }
 
     @Test func nothingIsNeverClaimedWithoutChecking() {
         #expect(say(list([], minutesAgo: 120), fresh: false)
             == "I couldn't reach Hermes, so I can't say what's waiting. Nothing was, 2 hours ago.")
-        #expect(say(list([], unchecked: [sales])) == "I couldn't check Sales. Nothing's waiting from the others.")
-        #expect(say(list([], unchecked: [sales, legal, family])) == WaitingList.unknown)
+        #expect(say(list([], missing: [sales])) == "I couldn't check Sales. Nothing's waiting from the others.")
+        #expect(say(list([], missing: bots)) == WaitingList.unknown)
         #expect(!WaitingList.unknown.contains("Nothing"))
     }
 
-    @Test func aRemovedOrHiddenBotInASavedCopyIsNotNamed() {
-        let said = say(list([.init(bot: UUID(), kind: "question", title: "Gone")], minutesAgo: 5), fresh: false)
-        #expect(!said.contains("Gone"))
+    @Test func aSavedCheckThatMissedABotSaysSo() {
+        #expect(say(list([], missing: [sales], minutesAgo: 120), fresh: false)
+            == "I couldn't reach Hermes, so I can't say what's waiting. My last check, 2 hours ago, missed Sales.")
+        #expect(say(list([item(legal, "approval")], missing: [sales], minutesAgo: 120), fresh: false).hasSuffix("Legal Desk needs your OK. That check missed Sales."))
+        // A bot added since, and a bot whose chat changed since.
+        let all = list([], minutesAgo: 5)
+        var moved = sales
+        moved.sessionId = "another"
+        #expect(all.spoken(bots: bots + [Self.bot("New")], fresh: false, now: now).hasSuffix("missed New."))
+        #expect(all.spoken(bots: [moved, legal], fresh: false, now: now).hasSuffix("missed Sales."))
+    }
+
+    @Test func aRemovedBotInASavedCopyIsNotNamed() {
+        #expect(!say(list([item(Self.bot("Gone"), "question")], minutesAgo: 5), fresh: false).contains("Gone"))
     }
 
     @Test func privateAndHiddenStayOut() throws {
-        func bot(_ name: String, hidden: Bool? = nil, session: String? = nil) -> Bot {
-            var bot = Bot(profile: name.lowercased(), name: name, shape: .drop, color: .white)
-            bot.sessionId = session
-            bot.hidden = hidden
-            return bot
-        }
-        let bots = [bot("Legal", session: "a"), bot("Quiet", hidden: true, session: "b"), bot("New"), bot("Sales", session: "c")]
+        let bots = [Self.bot("Legal", session: "a"), Self.bot("Quiet", hidden: true, session: "b"), Self.bot("New", session: nil), Self.bot("Sales", session: "c")]
         let states = try JSONDecoder().decode(InboxStates.self, from: Data(#"""
         {"items": [{"session": "a", "unread": 0, "working": false, "private": true, "needs": [{"kind": "approval", "title": "Secret"}, {"kind": "question", "title": "Secret"}]},
                    {"session": "b", "unread": 0, "working": false, "needs": [{"kind": "question", "title": "Hidden"}]},
                    {"session": "c", "unread": 3, "working": false, "needs": []}]}
         """#.utf8)).items
-        let list = WaitingList(states: states, bots: bots, checked: now)
-        #expect(list.items.count == 2 && list.unchecked == [bots[2].id])
-        let said = list.spoken(names: Dictionary(uniqueKeysWithValues: bots.map { ($0.id, $0.name) }), fresh: true, now: now)
-        #expect(said == "2 things are waiting on you. Legal needs your OK on something private. Legal has something private for you. I couldn't check New.")
+        #expect(WaitingList(states: states, bots: bots, checked: now).spoken(bots: bots, fresh: true, now: now)
+            == "3 things are waiting on you. Legal needs your OK on something private. Legal has something private for you. "
+            + "1 is from a bot you've hidden. I couldn't check New.")
     }
 
     // MARK: The brief
@@ -168,6 +190,8 @@ import XCTest
         #expect(BriefCheck.settle([.signedOut, .signedOut], asked: 2) == .signedOut)
         #expect(BriefCheck.settle([.unreachable, .notYet(next: nil, paused: false)], asked: 3) == .notYet(next: nil, paused: false))
         #expect(BriefCheck.settle([], asked: 0) == .unreachable)
+        #expect(BriefCheck.settle([.signedOut, .unreachable], asked: 2) == .signedOut)
+        #expect(BriefCheck.settle([.notHere, .running], asked: 3) == .running)
     }
 
     // MARK: Words for listening
@@ -202,6 +226,7 @@ import XCTest
         #expect(SpokenText.clean("One line\nwrapped here.\nNext").text == "One line wrapped here. Next.")
         #expect(SpokenText.clean("Name | Time\n--- | ---\nSales | 3 PM\n\nDone.").text == "Done.")
         #expect(SpokenText.clean("```\nNever closed").text == "Never closed")
+        #expect(SpokenText.clean("One.\n```\nrm -rf build\n```\nTwo.\n```\nThree.").text == "One. Two. Three.")
     }
 
     @Test func aLongBriefStopsAtASentence() {
@@ -246,6 +271,7 @@ extension PairedMacTests {
         let saved = await store.sayWaiting(within: .milliseconds(300), now: .now.addingTimeInterval(1200))
         XCTAssertLessThan(Date.now.timeIntervalSince(start), 3)
         XCTAssertTrue(saved.hasPrefix("I couldn't reach Hermes, so this is from 20 minutes ago. One thing was waiting on you."), saved)
+        XCTAssertFalse(saved.contains("Acme"), "A saved title can't say whether it's private now")
         store.disconnect()
         XCTAssertNil(WaitingList.load())
         let after = await store.sayWaiting()
@@ -260,14 +286,149 @@ extension PairedMacTests {
         XCTAssertEqual(said, WaitingList.unknown)
     }
 
-    func testARefusedKeyReadsNoSavedCopy() async throws {
+    private func saveBrief(session: String = "chat-family") throws {
+        let page = ["data": [["id": 1, "role": "user", "content": "[Cronjob \"Morning brief\" output]\n\nTwo meetings today.",
+                              "timestamp": Date.now.timeIntervalSince1970]]]
+        ChatCache.save(try JSONSerialization.data(withJSONObject: page), session: session)
+    }
+
+    func testARefusedKeyReadsNoSavedCopyThenOrOfflineLater() async throws {
         let (store, mac) = try await pairedForSiri()
         waiting([["kind": "question", "title": "Acme deal price"]], on: mac)
         _ = await store.sayWaiting()
+        try saveBrief()
         mac.drop(key: "hd_one")
         let said = await store.sayWaiting(), brief = await store.sayBrief()
         XCTAssertEqual(said, SiriAnswers.signedOut)
         XCTAssertEqual(brief, SiriAnswers.signedOut)
+        XCTAssertNil(WaitingList.load())
+        mac.goSilent()
+        // The next launch knows too.
+        let later = AppStore()
+        let waitingLater = await later.sayWaiting(within: .milliseconds(300)), briefLater = await later.sayBrief(within: .milliseconds(300))
+        XCTAssertEqual(waitingLater, WaitingList.unknown)
+        XCTAssertTrue(briefLater.contains("can't say whether"), briefLater)
+    }
+
+    func testOneBotsRefusalStopsEverySavedCopyUntilItAnswersAgain() async throws {
+        let (store, mac) = try await pairedForSiri()
+        waiting([], on: mac)
+        _ = await store.sayWaiting()
+        try saveBrief()
+        mac.goSilent(on: "/app/hermes/family")
+        mac.refusePath("/app/hermes/default/api/jobs", true)
+        let mixed = await store.sayBrief(within: .milliseconds(500))
+        XCTAssertEqual(mixed, SiriAnswers.signedOut)
+        XCTAssertFalse(store.readsSaved)
+        XCTAssertNil(WaitingList.load())
+        mac.refusePath("/app/hermes/default/api/jobs", false)
+        let again = await store.sayBrief(within: .milliseconds(500))
+        XCTAssertTrue(store.readsSaved)
+        XCTAssertTrue(again.hasSuffix("Two meetings today."), again)
+    }
+
+    func testTheLockGoingOnWhileAskingStopsTheAnswer() async throws {
+        let (store, mac) = try await pairedForSiri()
+        waiting([["kind": "question", "title": "Acme deal price"]], on: mac)
+        _ = await store.sayWaiting()
+        try saveBrief()
+        mac.goSilent()
+        defer { UserDefaults.standard.removeObject(forKey: "appLock") }
+        async let waiting = store.sayWaiting(within: .milliseconds(600))
+        async let brief = store.sayBrief(within: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(200))
+        UserDefaults.standard.set(true, forKey: "appLock")
+        let said = await (waiting, brief)
+        XCTAssertTrue(said.0.contains("locked"), said.0)
+        XCTAssertTrue(said.1.contains("locked"), said.1)
+    }
+
+    func testAnOlderAnswerDoesNotReplaceANewerOne() async throws {
+        let (store, _) = try await pairedForSiri()
+        let bot = try XCTUnwrap(store.bots.first).id, now = Date.now
+        WaitingList.forget()
+        store.keepWaiting(WaitingList(items: [], covered: [bot: "s"], checked: now))
+        store.keepWaiting(WaitingList(items: [.init(bot: bot, kind: "question")], covered: [bot: "s"], checked: now.addingTimeInterval(-5)))
+        XCTAssertEqual(WaitingList.load()?.items.count, 0)
+    }
+
+    func testMovingToAnotherServerLeavesItsChatsBehind() async throws {
+        let (store, mac) = try await pairedForSiri()
+        waiting([], on: mac)
+        _ = await store.sayWaiting()
+        try saveBrief(session: "chat-default")
+        var bot = try XCTUnwrap(store.bots.first { $0.profile == "default" })
+        bot.name = "My Hermes"
+        bot.color = .green
+        store.upsert(bot)
+        let pills = "sessionPills.\(bot.id)"
+        UserDefaults.standard.set(true, forKey: pills)
+        defer { UserDefaults.standard.removeObject(forKey: pills) }
+        let second = try await self.mac(keys: ["hd_two"], profiles: ["default"])
+        try await store.pair(PairingCode(url: second.address, bots: [.init(profile: "default")], token: "hd_two", device: "d2"),
+                             approvedHTTPOrigin: second.origin)
+        let kept = try XCTUnwrap(store.bots.first)
+        XCTAssertEqual(store.bots.count, 1)
+        XCTAssertEqual(kept.id, bot.id)
+        XCTAssertEqual(kept.color, .green)
+        XCTAssertNil(kept.sessionId)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: pills))
+        XCTAssertNil(WaitingList.load())
+        let cached = await ChatCache.snapshot(session: "chat-default")
+        XCTAssertNil(cached)
+        second.goSilent()
+        let said = await store.sayBrief(within: .milliseconds(300))
+        XCTAssertTrue(said.contains("can't say whether"), said)
+    }
+
+    func testTheLastRunSaysWhoseDayTheBriefIs() async throws {
+        let (store, mac) = try await pairedForSiri()
+        let root = "/app/hermes/family"
+        let stamp = ISO8601DateFormatter()
+        // As Hermes writes them, with microseconds.
+        func iso(_ date: Date) -> String { stamp.string(from: date).replacingOccurrences(of: "Z", with: ".123456+00:00") }
+        func job(_ fields: [String: Any]) {
+            mac.give(root + "/api/jobs", ["jobs": [["id": "1", "name": "Morning brief", "enabled": true].merging(fields) { $1 }]])
+        }
+        func brief(_ on: Bool) {
+            mac.give(root + "/api/sessions/chat-family/messages", ["data": on ? [["id": 1, "role": "user", "timestamp": Date.now.timeIntervalSince1970,
+                "content": "[Cronjob \"Morning brief\" output]\n\nTwo meetings."]] : [[String: Any]]()])
+        }
+        let yesterday = iso(.now.addingTimeInterval(-86_400 * 1.5))
+        brief(true)
+        job(["last_run_at": yesterday, "last_status": "ok"])
+        let late = await store.sayBrief()
+        XCTAssertEqual(late, "There's no morning brief from today.")
+        job(["last_run_at": iso(.now), "last_status": "ok"])
+        let fine = await store.sayBrief()
+        XCTAssertTrue(fine.hasSuffix("Two meetings."), fine)
+        job(["last_run_at": yesterday, "live_execution": ["claimed_at": iso(.now.addingTimeInterval(-60))]])
+        let justIn = await store.sayBrief()
+        XCTAssertTrue(justIn.hasSuffix("Two meetings."), justIn)
+        brief(false)
+        let running = await store.sayBrief()
+        XCTAssertTrue(running.contains("being written now"), running)
+        job(["last_run_at": iso(.now), "last_status": "error"])
+        let failed = await store.sayBrief()
+        XCTAssertTrue(failed.contains("didn't finish"), failed)
+        job(["last_run_at": iso(.now), "last_status": "delivery_failed"])
+        let held = await store.sayBrief()
+        XCTAssertTrue(held.contains("hasn't reached your chat"), held)
+    }
+
+    func testTheSavedChatScanStops() async throws {
+        try saveBrief()
+        let all = await ChatCache.rows(in: ["chat-family"], mentioning: "Morning brief")
+        XCTAssertEqual(all.count, 1)
+        let late = await ChatCache.rows(in: ["chat-family"], mentioning: "Morning brief", within: .zero)
+        XCTAssertTrue(late.isEmpty)
+        let scan = Task {
+            while !Task.isCancelled { await Task.yield() }
+            return await ChatCache.rows(in: ["chat-family"], mentioning: "Morning brief")
+        }
+        scan.cancel()
+        let stopped = await scan.value
+        XCTAssertTrue(stopped.isEmpty)
     }
 
     func testTheLockAsksNothingAndReadsNothing() async throws {
@@ -305,9 +466,7 @@ extension PairedMacTests {
         mac.goSilent()
         let none = await store.sayBrief(within: .milliseconds(300))
         XCTAssertTrue(none.contains("can't say whether"), none)
-        let page = ["data": [["id": 1, "role": "user", "content": "[Cronjob \"Morning brief\" output]\n\nTwo meetings today.",
-                              "timestamp": Date.now.timeIntervalSince1970]]]
-        ChatCache.save(try JSONSerialization.data(withJSONObject: page), session: "chat-family")
+        try saveBrief()
         let saved = await store.sayBrief(within: .milliseconds(300))
         XCTAssertTrue(saved.contains("the copy saved here") && saved.hasSuffix("Two meetings today."), saved)
     }

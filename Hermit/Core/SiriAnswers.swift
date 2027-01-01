@@ -1,6 +1,7 @@
 import Foundation
 
-/// What Siri and Shortcuts say about Hermit without opening it. Everything here only reads.
+/// What Siri and Shortcuts say about Hermit without opening it. It answers, approves and sends nothing. Asking
+/// what's waiting is the request Home makes, with the same effects on the Mac as opening Hermit.
 enum SiriAnswers {
     /// How long the Mac gets to answer. Someone is standing there waiting, and there's a saved copy.
     static let patience: Duration = .seconds(5)
@@ -17,6 +18,7 @@ enum SiriAnswers {
     }
 
     static let signedOut = "Hermit needs you to sign in again. Open it to reconnect."
+    static let changed = "Hermit's connection just changed. Ask me again."
     static let unreachable = "I couldn't reach Hermes"
 
     /// True when the Mac answered and refused. A saved copy isn't read then: this device may have been removed.
@@ -53,30 +55,30 @@ struct WaitingList: Codable, Equatable, Sendable {
     struct Item: Codable, Equatable, Sendable {
         var bot: UUID
         var kind: String
-        /// Empty when there's none, or when it's about something private.
-        var title: String
+        /// Empty when there's none. Never saved: a project can be made private later, and a saved title couldn't tell.
+        var title = ""
         var isPrivate = false
+
+        private enum CodingKeys: String, CodingKey { case bot, kind }
     }
 
     var items: [Item]
-    /// Bots the answer said nothing about.
-    var unchecked: [UUID]
+    /// The chat each bot was asked about, for those the answer covered.
+    var covered: [UUID: String]
+    /// When the Mac was asked.
     var checked: Date
 }
 
 extension WaitingList {
-    /// In the order of `bots`. Hidden bots are left out, as they are on the widgets, and so are the words of
-    /// anything about a private project.
+    /// In the order of `bots`. What's about a private project keeps no words, as on the widgets.
     init(states: [InboxState], bots: [Bot], checked: Date) {
         let latest = Dictionary(states.map { ($0.session, $0) }) { first, _ in first }
         items = []
-        unchecked = []
+        covered = [:]
         self.checked = checked
-        for bot in bots where bot.hidden != true {
-            guard let state = bot.sessionId.flatMap({ latest[$0] }) else {
-                unchecked.append(bot.id)
-                continue
-            }
+        for bot in bots {
+            guard let state = bot.sessionId.flatMap({ latest[$0] }) else { continue }
+            covered[bot.id] = state.session
             let isPrivate = state.private == true
             items += state.needs.map { Item(bot: bot.id, kind: $0.kind, title: isPrivate ? "" : $0.title, isPrivate: isPrivate) }
         }
@@ -92,24 +94,38 @@ extension WaitingList {
     /// How many are read out before the rest are only counted.
     static let read = 3
 
-    /// What Siri says. `names` holds the bots still here and not hidden, so a saved copy never names another.
+    /// What Siri says about the bots here now. A hidden bot counts, as it does on Waiting on You, and isn't named.
     /// `fresh` is false for a saved copy, when the Mac couldn't be asked.
-    func spoken(names: [UUID: String], fresh: Bool, now: Date) -> String {
-        let here = items.filter { names[$0.bot] != nil }
-        let missed = unchecked.compactMap { names[$0] }.map(Self.name)
+    func spoken(bots: [Bot], fresh: Bool, now: Date) -> String {
+        let known = Dictionary(uniqueKeysWithValues: bots.map { ($0.id, $0) })
+        let here = items.filter { known[$0.bot] != nil }
+        let shown = here.filter { known[$0.bot]?.hidden != true }
+        let hidden = here.count - shown.count
+        // A bot or a chat that's new since isn't covered by what was found then.
+        let missed = bots.filter { covered[$0.id] == nil || covered[$0.id] != $0.sessionId }
+            .map { $0.hidden == true ? "a bot you've hidden" : Self.name($0.name) }
+        if missed.count == bots.count { return Self.unknown }
         let age = SiriAnswers.age(checked, now: now)
         guard !here.isEmpty else {
-            if !fresh { return "\(SiriAnswers.unreachable), so I can't say what's waiting. Nothing was, \(age)." }
-            if missed.isEmpty { return "Nothing's waiting on you. You're all caught up." }
-            if missed.count == names.count { return Self.unknown }
-            return "I couldn't check \(Self.list(missed)). Nothing's waiting from the others."
+            if fresh {
+                return missed.isEmpty ? "Nothing's waiting on you. You're all caught up."
+                    : "I couldn't check \(Self.list(missed)). Nothing's waiting from the others."
+            }
+            return "\(SiriAnswers.unreachable), so I can't say what's waiting. "
+                + (missed.isEmpty ? "Nothing was, \(age)." : "My last check, \(age), missed \(Self.list(missed)).")
         }
-        let count = here.count == 1 ? "one thing" : "\(here.count) things"
-        var said = [fresh ? "\(count.prefix(1).uppercased() + count.dropFirst()) \(here.count == 1 ? "is" : "are") waiting on you."
-            : "\(SiriAnswers.unreachable), so this is from \(age). \(count.prefix(1).uppercased() + count.dropFirst()) \(here.count == 1 ? "was" : "were") waiting on you."]
-        said += here.prefix(Self.read).map { Self.line($0, name: Self.name(names[$0.bot] ?? "")) }
-        if here.count > Self.read { said.append("And \(here.count - Self.read) more in Hermit.") }
-        if fresh, !missed.isEmpty { said.append("I couldn't check \(Self.list(missed)).") }
+        let count = here.count == 1 ? "One thing" : "\(here.count) things"
+        let verb = fresh ? (here.count == 1 ? "is" : "are") : (here.count == 1 ? "was" : "were")
+        var said = fresh ? [] : ["\(SiriAnswers.unreachable), so this is from \(age)."]
+        if shown.isEmpty {
+            said.append("\(count) \(verb) waiting on you, from \(hidden == 1 ? "a bot" : "bots") you've hidden.")
+        } else {
+            said.append("\(count) \(verb) waiting on you.")
+            said += shown.prefix(Self.read).map { Self.line($0, name: Self.name(known[$0.bot]?.name ?? "")) }
+            if shown.count > Self.read { said.append("And \(shown.count - Self.read) more in Hermit.") }
+            if hidden > 0 { said.append("\(hidden) \(hidden == 1 ? "is from a bot" : "are from bots") you've hidden.") }
+        }
+        if !missed.isEmpty { said.append(fresh ? "I couldn't check \(Self.list(missed))." : "That check missed \(Self.list(missed)).") }
         return said.joined(separator: " ")
     }
 
@@ -140,27 +156,31 @@ extension WaitingList {
 }
 
 extension AppStore {
-    /// The bots Siri may name.
-    private var spokenNames: [UUID: String] {
-        Dictionary(uniqueKeysWithValues: bots.filter { $0.hidden != true }.map { ($0.id, $0.name) })
+    /// Why nothing private may be said, asked before the Mac is and again right before saying it: the lock can go on,
+    /// and the pairing can change, while an answer is on its way.
+    private func refusalToSpeak(pairedTo server: String) -> String? {
+        SiriAnswers.refusal(demo: isDemo, paired: isPaired, locked: AppLock.isOn) ?? (server == serverURL ? nil : SiriAnswers.changed)
     }
 
     /// What's waiting, from the Mac when it answers in time and from the last check when it doesn't.
     func sayWaiting(within limit: Duration = SiriAnswers.patience, now: Date = .now) async -> String {
-        if let refusal = SiriAnswers.refusal(demo: isDemo, paired: isPaired, locked: AppLock.isOn) { return refusal }
-        guard let api = bridgeAPI else { return SiriAnswers.signedOut }
         let server = serverURL, sessions = inboxSessions
-        do {
-            let states = try await SiriAnswers.within(limit) { try await api.inbox(sessions) }
-            // Disconnected, or paired elsewhere, while the answer was on its way.
-            guard server == serverURL, isPaired else { return WaitingList.unknown }
+        if let refusal = refusalToSpeak(pairedTo: server) { return refusal }
+        guard let api = bridgeAPI else { return SiriAnswers.signedOut }
+        let answer: Result<[InboxState], any Error>
+        do { answer = .success(try await SiriAnswers.within(limit) { try await api.inbox(sessions) }) } catch { answer = .failure(error) }
+        if server == serverURL, case .failure(let error) = answer, SiriAnswers.isRefusal(error) { noteRefused(api.profile) }
+        if let refusal = refusalToSpeak(pairedTo: server) { return refusal }
+        switch answer {
+        case .success(let states):
+            noteAnswered(api.profile)
             let list = WaitingList(states: states, bots: sortedBots, checked: now)
             keepWaiting(list)
-            return list.spoken(names: spokenNames, fresh: true, now: now)
-        } catch {
+            return list.spoken(bots: bots, fresh: true, now: now)
+        case .failure(let error):
             if SiriAnswers.isRefusal(error) { return SiriAnswers.signedOut }
-            guard server == serverURL, isPaired, let saved = WaitingList.load() else { return WaitingList.unknown }
-            return saved.spoken(names: spokenNames, fresh: false, now: now)
+            guard readsSaved, let saved = WaitingList.load() else { return WaitingList.unknown }
+            return saved.spoken(bots: bots, fresh: false, now: now)
         }
     }
 }
@@ -170,8 +190,12 @@ extension AppStore {
 /// Today's brief, or why there isn't one to read.
 enum BriefCheck: Equatable, Sendable {
     case ready(SpokenBrief)
-    /// The routine ran and Hermes posted that it failed.
+    /// It's being written now.
+    case running
+    /// Today's run didn't finish.
     case failed
+    /// Today's run finished, and its result hasn't reached the chat.
+    case undelivered
     case notYet(next: Date?, paused: Bool)
     /// This bot doesn't write the brief.
     case notHere
@@ -183,12 +207,10 @@ enum BriefCheck: Equatable, Sendable {
     static func settle(_ checks: [BriefCheck], asked: Int) -> BriefCheck {
         let ready = checks.compactMap { if case .ready(let brief) = $0 { brief } else { nil } }
         if let latest = ready.max(by: { $0.at < $1.at }) { return .ready(latest) }
-        if checks.contains(.failed) { return .failed }
+        for state in [BriefCheck.running, .failed, .undelivered] where checks.contains(state) { return state }
         if let waiting = checks.first(where: { if case .notYet = $0 { true } else { false } }) { return waiting }
-        if !checks.isEmpty, checks.count == asked {
-            if checks.allSatisfy({ $0 == .notHere }) { return .notHere }
-            if checks.allSatisfy({ $0 == .signedOut }) { return .signedOut }
-        }
+        if checks.contains(.signedOut) { return .signedOut }
+        if asked > 0, checks.count == asked, checks.allSatisfy({ $0 == .notHere }) { return .notHere }
         return .unreachable
     }
 
@@ -197,8 +219,12 @@ enum BriefCheck: Equatable, Sendable {
         switch self {
         case .ready(let brief):
             return "Here's your brief from \(Self.clock(brief.at, calendar)). \(brief.words)"
+        case .running:
+            return "Your morning brief is being written now. Ask me again in a few minutes."
         case .failed:
-            return "Today's morning brief couldn't be written. Open Hermit to see why."
+            return "Today's morning brief didn't finish. Open Hermit to see why."
+        case .undelivered:
+            return "Today's morning brief was written, but it hasn't reached your chat."
         case .notYet(_, paused: true):
             return "There's no morning brief from today. It's paused in Hermit."
         case .notYet(let next, _):
@@ -262,21 +288,36 @@ struct SpokenBrief: Equatable, Sendable {
         return latest.map(BriefCheck.ready) ?? (failed ? .failed : nil)
     }
 
+    /// Today's from a bot's chat, going back until a row from before today. On a busy day it's a long way up.
+    private static func today(in api: HermesAPI, now: Date, calendar: Calendar) async throws -> BriefCheck? {
+        guard let chat = try await api.existingBotChat() else { return nil }
+        let midnight = calendar.startOfDay(for: now).timeIntervalSince1970
+        var offset = 0
+        while true {
+            let rows = try await api.olderMessages(session: chat.id, offset: offset, limit: offset == 0 ? 60 : 200)
+            if let found = today(in: rows, now: now, calendar: calendar) { return found }
+            if rows.isEmpty || rows.contains(where: { ($0.timestamp ?? .infinity) < midnight }) { return nil }
+            offset += rows.count
+        }
+    }
+
     /// Whether one bot writes the brief, and today's if it has come.
     static func check(_ api: HermesAPI, now: Date, calendar: Calendar = .current) async -> BriefCheck {
         do {
             guard let job = try await api.jobs(includingOff: true).first(where: { $0.name == SpokenBrief.routine }) else { return .notHere }
-            if let chat = try await api.existingBotChat() {
-                // Back through the chat until a row from before today. On a busy day the brief is a long way up.
-                let midnight = calendar.startOfDay(for: now).timeIntervalSince1970
-                var offset = 0
-                while true {
-                    let rows = try await api.olderMessages(session: chat.id, offset: offset, limit: offset == 0 ? 60 : 200)
-                    if let found = today(in: rows, now: now, calendar: calendar) { return found }
-                    if rows.isEmpty || rows.contains(where: { ($0.timestamp ?? .infinity) < midnight }) { break }
-                    offset += rows.count
-                }
+            let found = try await today(in: api, now: now, calendar: calendar)
+            let ranToday = job.lastRun.map { calendar.isDate($0, inSameDayAs: now) }
+            if case .ready(let brief) = found {
+                // One held up overnight is delivered today and was written yesterday. The last run is only noted once
+                // its brief is delivered, so for a moment today's own belongs to the run still going.
+                if ranToday != false { return .ready(brief) }
+                if let began = job.liveExecution?.began, brief.at >= began { return .ready(brief) }
             }
+            if job.liveExecution != nil { return .running }
+            if ranToday == true, let status = job.lastStatus, status != "ok" {
+                return status.hasPrefix("delivery_") ? .undelivered : .failed
+            }
+            if found == .failed, ranToday != false { return .failed }
             return .notYet(next: job.nextRun, paused: job.isPaused)
         } catch {
             return SiriAnswers.isRefusal(error) ? .signedOut : .unreachable
@@ -287,34 +328,38 @@ struct SpokenBrief: Equatable, Sendable {
 extension AppStore {
     /// Today's brief from whichever bot writes it, or from a chat saved here when the Mac can't be reached.
     func sayBrief(within limit: Duration = SiriAnswers.patience, now: Date = .now) async -> String {
-        if let refusal = SiriAnswers.refusal(demo: isDemo, paired: isPaired, locked: AppLock.isOn) { return refusal }
         let server = serverURL
+        if let refusal = refusalToSpeak(pairedTo: server) { return refusal }
         let main = bots.filter(\.usesBotChat)
         let apis = main.compactMap { api(for: $0.profile) }
         guard !apis.isEmpty else { return SiriAnswers.signedOut }
         // Every bot at once, and no longer than it takes: one that's stopped mustn't hold up the one that has it.
-        let checks = await withTaskGroup(of: BriefCheck?.self) { group in
-            for api in apis { group.addTask { await SpokenBrief.check(api, now: now) } }
+        let answers = await withTaskGroup(of: (profile: String, check: BriefCheck)?.self) { group in
+            for api in apis { group.addTask { (api.profile, await SpokenBrief.check(api, now: now)) } }
             group.addTask {
                 try? await Task.sleep(for: limit)
                 return nil
             }
-            var found: [BriefCheck] = []
-            while found.count < apis.count, let next = await group.next(), let check = next {
-                found.append(check)
-                if case .ready = check { break }
+            var found: [(profile: String, check: BriefCheck)] = []
+            while found.count < apis.count, let next = await group.next(), let answer = next {
+                found.append(answer)
+                if case .ready = answer.check { break }
             }
             group.cancelAll()
             return found
         }
-        let check = BriefCheck.settle(checks, asked: main.count)
-        var saved: SpokenBrief?
-        if check == .unreachable {
-            let rows = await ChatCache.rows(in: main.compactMap(\.sessionId), mentioning: SpokenBrief.routine)
-            if case .ready(let brief) = SpokenBrief.today(in: rows, now: now) { saved = brief }
+        if server == serverURL {
+            for (profile, check) in answers where check != .unreachable {
+                if check == .signedOut { noteRefused(profile) } else { noteAnswered(profile) }
+            }
         }
-        // Disconnected, or paired elsewhere, while the answers were on their way.
-        guard server == serverURL, isPaired else { return BriefCheck.unreachable.spoken(saved: nil, now: now) }
-        return check.spoken(saved: saved, now: now)
+        let check = BriefCheck.settle(answers.map(\.check), asked: main.count)
+        var saved: SpokenBrief?
+        if check == .unreachable, readsSaved, !Task.isCancelled {
+            let rows = await ChatCache.rows(in: main.compactMap(\.sessionId), mentioning: SpokenBrief.routine)
+            // Another ask could have been refused meanwhile.
+            if readsSaved, case .ready(let brief) = SpokenBrief.today(in: rows, now: now) { saved = brief }
+        }
+        return refusalToSpeak(pairedTo: server) ?? check.spoken(saved: saved, now: now)
     }
 }

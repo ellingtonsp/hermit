@@ -163,13 +163,14 @@ extension AppStore {
 /// Says what's waiting on you, without opening the app.
 struct WhatsWaitingIntent: AppIntent {
     static let title: LocalizedStringResource = "What's Waiting"
-    static let description = IntentDescription("Says how many things are waiting on you, and the first few. It only reads, and answers nothing.")
+    static let description = IntentDescription("Says how many things are waiting on you, and the first few. Nothing is answered or approved.")
     /// Names and titles are private, so this phone itself has to be unlocked.
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let said = await AppStore.shared.sayWaiting()
+        try Task.checkCancellation()
         return .result(value: said, dialog: "\(said)")
     }
 }
@@ -183,6 +184,7 @@ struct BriefMeIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let said = await AppStore.shared.sayBrief()
+        try Task.checkCancellation()
         return .result(value: said, dialog: "\(said)")
     }
 }
