@@ -176,7 +176,7 @@ struct RichCard: Codable, Equatable, Sendable {
     }
 
     /// `message` is sent to the agent as the next turn. `url` opens directly. `call` runs one of the bot's
-    /// connector tools on the Mac, with `with` as its arguments, after the user confirms.
+    /// connector tools on the Mac, with `with` as its arguments, always after the user confirms, whatever the card says.
     struct Action: Codable, Equatable, Hashable, Sendable {
         let label: String
         var style: String?
@@ -186,7 +186,6 @@ struct RichCard: Codable, Equatable, Sendable {
         var copy: String?
         var call: String?
         var with: [String: CardValue]?
-        var confirm: Bool?
         var done: String?
         var show: Bool?
         /// Runs on its own on the Mac when tapped, apart from the chat. See `SoloJob`.
@@ -342,6 +341,10 @@ struct RichCard: Codable, Equatable, Sendable {
     /// Still there once the card is answered, since you often answer first and paste after.
     var copyButtons: [Action] { buttons.filter { $0.copy != nil } }
 
+    /// What the card can be answered with away from the card itself, in the tray and the lists. A button that runs a
+    /// connector isn't one: it shows what it will do and asks, which the card does.
+    var answers: [Action] { (actions ?? []).filter { $0.message != nil && $0.call == nil } }
+
     var primaryAction: Action? { buttons.last { $0.style == "primary" } ?? buttons.last }
 
     /// A Mail card that only informs, such as what a bot did in your inbox, is no draft: nothing on it is
@@ -482,6 +485,8 @@ struct MiniAppServer: Decodable, Equatable, Sendable {
     var log: String? = nil
     /// Stands for the command and secrets shown. Sent back with the OK, so the OK is only for what was on screen.
     var mark: String? = nil
+    /// Whether macOS fences it in, so it can't read your home folder. Nil from a bridge that doesn't say.
+    var sandboxed: Bool? = nil
 
     var needsOK: Bool { state == "needs_ok" }
     var isRunning: Bool { state == "running" }

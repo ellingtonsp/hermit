@@ -37,7 +37,7 @@ struct MiniAppServerPanel: View {
                     }
                 } footer: {
                     Text(detail.needsOK
-                         ? "\(bot.name) wrote a small program for \(app.title). Your \(Host.name) will run it and keep it running, so the page can show live data and do things. It can use the internet and the secrets listed here, but not your files or other bots' keys. You're asked again if its command, secrets or code change."
+                         ? "\(bot.name) wrote a small program for \(app.title). Your \(Host.name) will run it and keep it running, so the page can show live data and do things. \(Self.reach(detail.sandboxed)) You're asked again if its command, secrets or code change."
                          : "Your \(Host.name) runs this for \(app.title) and restarts it if it stops.")
                 }
                 if let secrets = detail.secrets, !secrets.isEmpty {
@@ -93,6 +93,15 @@ struct MiniAppServerPanel: View {
             Button("Cancel", role: .cancel) { value = "" }
         } message: {
             Text("Saved on your \(Host.name) for \(bot.name). If you keep Hermes's secrets in a manager such as 1Password, add it there instead.")
+        }
+    }
+
+    /// What the program can get at, as the computer there will really run it. One that doesn't say may not fence it in.
+    nonisolated static func reach(_ sandboxed: Bool?, host: String = Host.name) -> String {
+        switch sandboxed {
+        case true?: "It can use the internet and the secrets listed here. macOS keeps it out of your home folder, where your files and other bots' keys are, but not out of everything: it can read external drives, for one."
+        case false?: "It can use the internet and the secrets listed here, and nothing on your \(host) keeps it from your files or other bots' keys. Allow it only if you trust this bot with all of that."
+        case nil: "It can use the internet and the secrets listed here, and it may be able to read your files and other bots' keys. Update Hermit on your \(host) to see whether it can."
         }
     }
 

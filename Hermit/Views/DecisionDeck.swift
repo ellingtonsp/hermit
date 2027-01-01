@@ -166,7 +166,7 @@ struct DecisionDeck: View {
                 // A notice that someone wrote: the email itself, and the reply ready to send.
                 let chat = store.chat(for: bot)
                 MailNoticeView(notice: shown, tint: tint, chat: chat, cardID: card.message, session: card.session,
-                               onSent: { tray.add(card, label: "Send", note: "Sent") }) { action in
+                               onSent: { tray.add(card, label: "Send", note: "Sent") }, asksHere: fullCard(card, in: chat) != nil) { action in
                     if fullCard(card, in: chat) != nil {
                         inChat(action, final: nil, on: card, chat: chat)
                     } else {
@@ -185,7 +185,7 @@ struct DecisionDeck: View {
                 // for that chat, and the bot hears how it went there.
                 RichCardView(card: full, answered: tray.items.first { $0.id == card.id }?.job?.isFailed == true ? nil : handled[card.id],
                              perform: { action, final in act(action, final: final, on: card, bot: bot) },
-                             mail: store.chat(for: bot), mailCard: card.message, mailSession: card.session)
+                             mail: store.chat(for: bot), mailCard: card.message, mailSession: card.session, asksHere: false)
             } else {
                 // Its chat isn't the one loaded here, so the card is a tap away.
                 Button { open(card) } label: {

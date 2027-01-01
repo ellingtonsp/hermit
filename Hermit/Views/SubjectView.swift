@@ -32,6 +32,9 @@ struct SubjectView: View {
     @State private var showsAll = false
     /// Why something asked for here didn't happen, beside the page rather than instead of it.
     @State private var note: String?
+    @State private var showsWatching = false
+    /// Put away with its ×, on every project: someone who leaves Mail off on purpose needn't be told on each page.
+    @AppStorage("mailOffNoteHidden") private var hidesMailOff = false
     /// An answer took the drafts away, to be written again with it.
     @State private var redrafting = false
     @Environment(\.openURL) private var openURL
@@ -105,6 +108,7 @@ struct SubjectView: View {
                     }
                     .padding(.top, -8)
                 }
+                if !building { mailLine }
                 if let note {
                     Label(note, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                         .font(.system(size: scaled(14))).fixedSize(horizontal: false, vertical: true)
@@ -191,6 +195,9 @@ struct SubjectView: View {
                 await load()
             }
         }
+        .sheet(isPresented: $showsWatching, onDismiss: { Task { await load() } }) {
+            NavigationStack { WatchingView() }.environment(store)
+        }
         .sheet(isPresented: $dating) {
             DueEditor(due: page?.due) { change(.due($0)) }
         }
@@ -233,6 +240,29 @@ struct SubjectView: View {
     }
 
     private var accent: Color { tint ?? Theme.secondary }
+
+    /// Why the page may not know about an email: Mail is off in Watching, with the way there, or couldn't be read.
+    @ViewBuilder private var mailLine: some View {
+        if page?.mail == "off", !hidesMailOff {
+            HStack(spacing: 2) {
+                Button { showsWatching = true } label: {
+                    (Text("Written without your email. ") + Text("Turn on Mail").foregroundStyle(accent).fontWeight(.semibold))
+                        .multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityHint("Opens Watching")
+                Spacer(minLength: 0)
+                Button { withAnimation(.snappy) { hidesMailOff = true } } label: {
+                    Image(systemName: "xmark").font(.system(size: scaled(11), weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Don't show this")
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).padding(.vertical, -12)
+        } else if page?.mail == "unread" {
+            Text("Your email couldn't be read, so this may be out of date.")
+                .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+        }
+    }
 
     // MARK: Next step
 

@@ -16,6 +16,8 @@ struct RichCardView: View {
     var soloTaken = false
     /// Got it (false) or Talk about this (true).
     var onSoloTake: ((Bool) -> Void)? = nil
+    /// Off where a button that runs a connector only opens the card's chat, which asks there.
+    var asksHere = true
     @Environment(\.openURL) private var openURL
     @Environment(\.shownProject) private var shownProject
     @Environment(\.cardInset) private var cardInset
@@ -201,14 +203,7 @@ struct RichCardView: View {
         .onTapGesture {
             if card.actions?.isEmpty != false, let url = card.url.flatMap(URL.init(string:)) { openURL(url) }
         }
-        .confirmationDialog(confirming.map { "\($0.label)?" } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-                            titleVisibility: .visible, presenting: confirming) { action in
-            Button(action.label) { perform(filled(action), nil) }
-            Button("Cancel", role: .cancel) {}
-        } message: { action in
-            let args = (action.with ?? [:]).keys.sorted().map { "\($0): \(fillText(action.with![$0]!.summary))" }
-            Text(([Self.describe(call: action.call ?? "")] + args).joined(separator: "\n"))
-        }
+        .asksBeforeCall($confirming, fill: fillText) { perform(filled($0), nil) }
     }
 
     private var header: some View {
@@ -566,8 +561,8 @@ struct RichCardView: View {
                 await sendMail(mail, onCard: mailCard)
                 sending = false
             }
-        } else if action.call != nil, action.confirm != false {
-            // A button that runs a connector shows exactly what it will do before anything happens.
+        } else if action.call != nil, asksHere {
+            // A button that runs a connector always shows exactly what it will do first, whatever the bot wrote.
             confirming = action
         } else {
             // Discarding has no text to preserve. Anything else carries the exact final version.
@@ -628,5 +623,22 @@ struct RichCardView: View {
         }
         let words = { (text: String) in text.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ") }
         return "\(words(connector).capitalized(with: nil).prefix(1))\(words(connector).dropFirst()): \(words(tool))"
+    }
+}
+
+extension View {
+    /// Asks before a card's button runs a connector, showing the tool and what it's given. Every place that shows such
+    /// a button goes through this.
+    func asksBeforeCall(_ action: Binding<RichCard.Action?>, fill: @escaping (String) -> String = { $0 },
+                        run: @escaping (RichCard.Action) -> Void) -> some View {
+        confirmationDialog(action.wrappedValue.map { "\($0.label)?" } ?? "",
+                           isPresented: Binding(get: { action.wrappedValue != nil }, set: { if !$0 { action.wrappedValue = nil } }),
+                           titleVisibility: .visible, presenting: action.wrappedValue) { action in
+            Button(action.label) { run(action) }
+            Button("Cancel", role: .cancel) {}
+        } message: { action in
+            let args = (action.with ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key): \(fill($0.value.summary))" }
+            Text(([RichCardView.describe(call: action.call ?? "")] + args).joined(separator: "\n"))
+        }
     }
 }

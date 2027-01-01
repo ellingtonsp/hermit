@@ -18,7 +18,11 @@ struct WidgetBot: AppEntity {
 }
 
 struct WidgetBotQuery: EntityQuery {
-    func entities(for identifiers: [String]) async throws -> [WidgetBot] { WidgetBot.all.filter { identifiers.contains($0.id) } }
+    func entities(for identifiers: [String]) async throws -> [WidgetBot] {
+        // Still the bot that was picked while Hermit's lock is on, only without its name: "Ask a Bot".
+        if WidgetLock.isOn { return identifiers.map { WidgetBot(id: $0, name: "a Bot") } }
+        return WidgetBot.all.filter { identifiers.contains($0.id) }
+    }
     func suggestedEntities() async throws -> [WidgetBot] { WidgetBot.all }
     func defaultResult() async -> WidgetBot? { WidgetBot.all.first }
 }
@@ -41,12 +45,12 @@ enum BotAction: String, Sendable {
         UserDefaults(suiteName: AppIdentity.group)?.set([action.rawValue, profile, String(now.timeIntervalSince1970)], forKey: key)
     }
 
-    /// The request waiting, taken once.
+    /// The request waiting, taken once. With no bot picked its profile is empty.
     static func take(now: Date = .now) -> (action: BotAction, profile: String)? {
         let defaults = UserDefaults(suiteName: AppIdentity.group)
         guard let parts = defaults?.stringArray(forKey: key) else { return nil }
         defaults?.removeObject(forKey: key)
-        guard parts.count == 3, let action = BotAction(rawValue: parts[0]), !parts[1].isEmpty,
+        guard parts.count == 3, let action = BotAction(rawValue: parts[0]),
               let left = Double(parts[2]), abs(now.timeIntervalSince1970 - left) < fresh else { return nil }
         return (action, parts[1])
     }
@@ -73,7 +77,7 @@ struct BotActionIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        if let action = BotAction(rawValue: verb), !profile.isEmpty { BotAction.leave(action, profile: profile) }
+        if let action = BotAction(rawValue: verb) { BotAction.leave(action, profile: profile) }
         Self.arrived?()
         return .result()
     }

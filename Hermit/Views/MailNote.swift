@@ -89,6 +89,8 @@ struct MailNoticeView: View {
     /// The chat the notice lives in, so sending answers it there.
     var session: String? = nil
     var onSent: () -> Void = {}
+    /// Off where a button that runs a connector only opens the notice's chat, which asks there.
+    var asksHere = true
     let perform: (RichCard.Action) -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
@@ -96,6 +98,7 @@ struct MailNoticeView: View {
     @State private var note: MailNoteData?
     @State private var reading = true
     @State private var whole = false
+    @State private var confirming: RichCard.Action?
 
     private var ref: (account: String, id: String)? { MailNote.about(notice) }
 
@@ -115,6 +118,7 @@ struct MailNoticeView: View {
             buttons
         }
         .task(id: notice.url) { await load() }
+        .asksBeforeCall($confirming) { perform($0) }
     }
 
     private var header: some View {
@@ -191,7 +195,10 @@ struct MailNoticeView: View {
                 ForEach(rest, id: \.label) { action in
                     // With no reply needed, dismissing it is the thing to do.
                     let leads = note?.reply == false && action == rest.first
-                    Button { Haptics.tap(); perform(action) } label: {
+                    Button {
+                        Haptics.tap()
+                        if action.call != nil, asksHere { confirming = action } else { perform(action) }
+                    } label: {
                         Text(action.label).font(.system(size: scaled(14), weight: .semibold))
                             .foregroundStyle(leads ? Theme.background : Theme.primary)
                             .padding(.horizontal, 16).frame(height: 36)

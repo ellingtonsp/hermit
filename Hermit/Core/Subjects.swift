@@ -33,6 +33,9 @@ struct SubjectPage: Decodable, Sendable {
     var own_due: Bool?
     /// Emails written and time found, ready to send or add with a tap. Nil from an older bridge.
     var drafts: [Draft]?
+    /// "off" when Mail is off in Watching, "unread" when it couldn't be read, "read" otherwise. Nil from an older
+    /// bridge, or with no Google account.
+    var mail: String?
     /// What went out from the page in the last day.
     var sent: [Sent]?
     /// The dashboard you chose: a kind, "none", or "auto" for whatever fits. Nil from an older bridge.
