@@ -59,6 +59,18 @@ enum ChatCache {
         try? data.write(to: file(session + ".calls"), options: .atomic)
     }
 
+    /// The saved rows of whichever of these chats mention `words`, without making lines of them. Most chats are
+    /// passed over by their bytes alone, since reading every one would take a while.
+    static func rows(in sessions: [String], mentioning words: String) async -> [TranscriptMessage] {
+        let files = sessions.map(file), wanted = Data(words.utf8)
+        return await Task.detached(priority: .userInitiated) {
+            files.flatMap { url -> [TranscriptMessage] in
+                guard let data = try? Data(contentsOf: url), data.range(of: wanted) != nil else { return [] }
+                return (try? JSONDecoder().decode(TranscriptPage.self, from: data))?.data ?? []
+            }
+        }.value
+    }
+
     /// Off the main thread, because a long chat's transcript can be close to a megabyte.
     static func snapshot(session: String) async -> Snapshot? {
         let url = file(session)

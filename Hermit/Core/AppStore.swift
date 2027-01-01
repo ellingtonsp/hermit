@@ -682,6 +682,8 @@ final class AppStore {
         removedProfiles = []
         inbox = [:]
         inboxChecked = .distantPast
+        keptWaiting = nil
+        WaitingList.forget()
         groups = []
         overview = nil
         tidings = nil
@@ -1000,6 +1002,22 @@ final class AppStore {
         await once("inbox") { await self.checkInbox() }
     }
 
+    /// Every chat, which is what the Mac is always asked about: it counts the badge from the chats last asked for.
+    var inboxSessions: [[String: String]] {
+        bots.compactMap { bot in bot.sessionId.map { ["profile": bot.profile, "session": $0] } }
+    }
+
+    /// What was waiting at the last check that got an answer, for Siri when the Mac can't be reached.
+    @ObservationIgnored private var keptWaiting: WaitingList?
+
+    /// Saved when it changes, and otherwise once a minute, so its time is right without a write at every poll.
+    func keepWaiting(_ list: WaitingList) {
+        if let keptWaiting, keptWaiting.items == list.items, keptWaiting.unchecked == list.unchecked,
+           list.checked.timeIntervalSince(keptWaiting.checked) < 60 { return }
+        keptWaiting = list
+        list.save()
+    }
+
     @ObservationIgnored private var inboxChecked = Date.distantPast
     @ObservationIgnored private var snapshotPublished = false
 
@@ -1009,9 +1027,9 @@ final class AppStore {
             if !snapshotPublished { publishSnapshot(); snapshotPublished = true }
             return
         }
-        let sessions = bots.compactMap { bot in bot.sessionId.map { ["profile": bot.profile, "session": $0] } }
-        guard let items = try? await api.inbox(sessions) else { return }
+        guard let items = try? await api.inbox(inboxSessions) else { return }
         inboxChecked = .now
+        keepWaiting(WaitingList(states: items, bots: bots, checked: .now))
         let latest = Dictionary(items.map { ($0.session, $0) }) { first, _ in first }
         // Most polls bring nothing new. Then nothing is written, so Home isn't redrawn every few seconds and
         // the widgets' copy in the app group isn't read back and compared.
