@@ -6,7 +6,7 @@ import WidgetKit
 struct InboxWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Inbox", provider: InboxProvider()) { entry in
-            InboxWidgetView(snapshot: entry.snapshot)
+            UnlessLocked { InboxWidgetView(snapshot: entry.snapshot) }
                 .containerBackground(for: .widget) { Color(white: 0.07) }
         }
         .configurationDisplayName("Hermit")

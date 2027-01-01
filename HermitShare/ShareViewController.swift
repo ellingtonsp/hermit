@@ -335,8 +335,9 @@ struct ShareView: View {
             }
             parts.append("[Attached: \(file.name) | \(path)]")
         }
-        // The same invisible marker the app uses, so the bot gets the phone guidance.
-        let input = parts.joined(separator: "\n") + "\u{2063}"
+        // The same invisible marker the app uses, so the bot gets the phone guidance. Shared words never carry a card's
+        // connector call, as in `ChatModel.withoutCalls`.
+        let input = parts.joined(separator: "\n").replacingOccurrences(of: "[Card call:", with: "(Card call:") + "\u{2063}"
         // With the device's own key, Hermes is reached through the bridge, which puts the real key in.
         let viaBridge = apiKey(profile: "hermit.device-key") != nil
         let prefix = viaBridge ? "/app/hermes/\(bot.profile)" : bot.profile == "default" ? "" : "/p/\(bot.profile)"

@@ -559,25 +559,28 @@ struct HermesAPI: Sendable {
         try JSONDecoder().decode(LinkRules.self, from: await send(bridgeRequest("/links"))).rules
     }
 
-    /// What one Gmail message says, for a card that's only a notice about it.
-    func mailMessage(account: String, id: String) async throws -> MailPreview {
+    /// What one Gmail message says, for a card that's only a notice about it. `auto` when it's asked for only by being
+    /// on screen, which the Mac refuses with a 409 while Mail is off in Watching.
+    func mailMessage(account: String, id: String, auto: Bool) async throws -> MailPreview {
         var parts = URLComponents()
-        parts.queryItems = [URLQueryItem(name: "account", value: account), URLQueryItem(name: "id", value: id)]
+        parts.queryItems = [URLQueryItem(name: "account", value: account), URLQueryItem(name: "id", value: id),
+                            URLQueryItem(name: "auto", value: auto ? "1" : "0")]
         return try JSONDecoder().decode(MailPreview.self, from: await send(bridgeRequest("/mail/message?" + (parts.percentEncodedQuery ?? ""))))
     }
 
     /// The email made ready: a summary, its whole text, and a drafted reply or why none is needed. Slow the first
     /// time, while the Mac reads it.
-    func mailNote(account: String, id: String) async throws -> MailNoteData {
+    func mailNote(account: String, id: String, auto: Bool) async throws -> MailNoteData {
         var parts = URLComponents()
-        parts.queryItems = [URLQueryItem(name: "account", value: account), URLQueryItem(name: "id", value: id)]
+        parts.queryItems = [URLQueryItem(name: "account", value: account), URLQueryItem(name: "id", value: id),
+                            URLQueryItem(name: "auto", value: auto ? "1" : "0")]
         var request = try bridgeRequest("/mail/note?" + (parts.percentEncodedQuery ?? ""))
         request.timeoutInterval = 120
         return try JSONDecoder().decode(MailNoteData.self, from: await send(request))
     }
 
-    func mailAccounts() async throws -> [MailAccount] {
-        try JSONDecoder().decode(MailAccounts.self, from: await send(bridgeRequest("/mail/accounts"))).accounts
+    func mailAccounts(auto: Bool = false) async throws -> [MailAccount] {
+        try JSONDecoder().decode(MailAccounts.self, from: await send(bridgeRequest("/mail/accounts" + (auto ? "?auto=1" : "")))).accounts
     }
 
     /// Returns Gmail's ID for the sent message.

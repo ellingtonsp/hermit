@@ -33,6 +33,9 @@ struct SubjectPage: Decodable, Sendable {
     var own_due: Bool?
     /// Emails written and time found, ready to send or add with a tap. Nil from an older bridge.
     var drafts: [Draft]?
+    /// "off" when Mail is off in Watching, "unread" when it couldn't be read, "read" otherwise. Nil from an older
+    /// bridge, or with no Google account.
+    var mail: String?
     /// What went out from the page in the last day.
     var sent: [Sent]?
     /// The dashboard you chose: a kind, "none", or "auto" for whatever fits. Nil from an older bridge.
@@ -226,8 +229,10 @@ struct SubjectPage: Decodable, Sendable {
         var questions: [String]?
         /// Choices only you can make, with the answers worth picking from. Nil from an older bridge.
         var decisions: [Decision]?
-        /// When it was written, after checking the mail.
+        /// When it was written.
         let at: Double?
+        /// What it was written from. Nil from an older bridge, which always checked the mail.
+        var seen: Seen?
         /// What fits this project at a glance. Nil when nothing does, or from an older bridge.
         var dashboard: ProjectDashboard?
 
@@ -239,6 +244,16 @@ struct SubjectPage: Decodable, Sendable {
             var suggest: String?
             var why: String?
             var evidence: [Evidence]
+        }
+
+        struct Seen: Decodable, Sendable, Hashable { var checked: Bool? }
+
+        /// The small line under what's true now.
+        var checkedLine: String? {
+            at.map {
+                (seen?.checked == false ? "Written " : "Checked against mail ")
+                    + Date(timeIntervalSince1970: $0).formatted(.relative(presentation: .named))
+            }
         }
 
         /// Everything to put to you, choices first.
