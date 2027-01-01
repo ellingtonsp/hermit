@@ -80,7 +80,7 @@ struct MessageCardBody: View {
 
     private func compose() {
         guard MFMessageComposeViewController.canSendText() else {
-            errorText = "This iPhone can't send text messages."
+            errorText = "This \(Device.name) can't send text messages."
             return
         }
         guard !current.to.isEmpty else {
@@ -177,7 +177,7 @@ struct ThreadCardBody: View {
 
     private func reply() {
         guard MFMessageComposeViewController.canSendText() else {
-            errorText = "This iPhone can't send text messages."
+            errorText = "This \(Device.name) can't send text messages."
             return
         }
         Haptics.tap()

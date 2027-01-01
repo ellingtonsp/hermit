@@ -3,7 +3,6 @@ import SwiftUI
 /// Every bot's status bar and mini apps in one place, so nothing a bot pins or runs is hidden inside a chat.
 struct BarAndAppsSettingsView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var found: [String: Entry] = [:]
     @State private var loaded = false
     @State private var editingBar: Bot?
@@ -30,7 +29,7 @@ struct BarAndAppsSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Status bars and mini apps")
                 Text("A bot can pin a line of live values under its chat and keep small apps there. Choose what shows, who can update it, and which apps may run a server on your \(Host.name). A hidden app is still in the chat's ••• menu.")
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Theme.secondary)

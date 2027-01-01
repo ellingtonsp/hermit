@@ -69,7 +69,6 @@ struct DictationWave: View {
 /// Which engine the Dictate button uses, and the Whisper models on this device.
 struct DictationSettingsView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @AppStorage(DictationEngine.key) private var engine = DictationEngine.apple.rawValue
     @AppStorage(Integrations.macDictation) private var macDictation = true
     @AppStorage(StretchDictation.liveKey) private var live = true
@@ -83,7 +82,7 @@ struct DictationSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Dictation")
                 SettingsCard {
                     option(.apple, note: nil)
                     CardDivider()
@@ -105,7 +104,10 @@ struct DictationSettingsView: View {
                         }
                     }
                 }
-                Text("Your \(Host.name) and Whisper write out what you say each time you pause. With Words as you speak on, they also write out the sentence you're in the middle of, so its last word or two can change. Nothing is read over while you're talking. Once you stop or send, the whole thing is, and Tidy dictation, under Voice in Settings, has the model calls use on your \(Host.name) fix punctuation and the corrections you said out loud. Typing while you dictate still works. Nothing downloads until you tap Download, models aren't included in iCloud backups, and they stay on this \(Device.name) until you delete them.")
+                Text("Nothing downloads until you tap Download. Models stay on this \(Device.name) until you delete them, and aren't in iCloud backups.")
+                    .font(.system(size: scaled(13)))
+                    .foregroundStyle(Theme.secondary)
+                Text("Your \(Host.name) and Whisper read the whole thing over once you stop or send, so a few words may change. With any engine, Tidy dictation, under Voice in Settings, then sends the text to a model Hermes is set up with, which may be online. These choices are for this \(Device.name).")
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Theme.secondary)
             }

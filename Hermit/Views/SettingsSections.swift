@@ -5,8 +5,8 @@ import SwiftUI
 
 /// Who your bots are and what they can reach.
 struct BotsSettingsCard: View {
+    /// The main bot's, which new bots start from. Nil while it isn't known.
     let model: String?
-    let enabledTools: Int?
     let onModel: () -> Void
     let onPair: () -> Void
     @Environment(AppStore.self) private var store
@@ -28,8 +28,7 @@ struct BotsSettingsCard: View {
             }
             CardDivider()
             NavigationLink { ConnectAppsView() } label: {
-                SettingsRow(title: "Tools and skills", subtitle: "What your bots can use and have learned",
-                            value: enabledTools.map(String.init))
+                SettingsRow(title: "Tools and skills", subtitle: "What your bots can use and have learned")
             }
         }
     }
@@ -46,14 +45,14 @@ struct CardsSettingsCard: View {
 
     var body: some View {
         SettingsCard {
-            ToggleRow(title: "Confirm before dismissing", subtitle: "Ask before marking a decision card as not needed. Turn off to dismiss with one tap on this device.",
+            ToggleRow(title: "Confirm before dismissing", subtitle: "Ask before marking a decision card as not needed, on this \(Device.name)",
                       isOn: $confirmDismissal)
             CardDivider()
             NavigationLink { CardDesignsView() } label: {
                 SettingsRow(title: "Card designs", subtitle: "Layouts your bots made for their cards")
             }
             CardDivider()
-            ToggleRow(title: "Card covers and colors", subtitle: "Covers, icons and colors your bots pick for their cards. Turn off for plain cards on this device.",
+            ToggleRow(title: "Card covers and colors", subtitle: "Covers, icons and colors your bots pick. Turn off for plain cards on this \(Device.name).",
                       isOn: $look)
             CardDivider()
             NavigationLink { BarAndAppsSettingsView() } label: {
@@ -63,7 +62,7 @@ struct CardsSettingsCard: View {
             ToggleRow(title: "Information cards", subtitle: "Bots show numbers, lists, finished work and what routines found as cards you can act on, not only drafts and questions",
                       isOn: $infoCards, held: "infoCards")
             CardDivider()
-            ToggleRow(title: "Card helpers", subtitle: "A tap on a busy bot's card runs alongside it and reports back, so you needn't wait",
+            ToggleRow(title: "Card helpers", subtitle: "Work you ask a busy bot for from a card goes to a helper. Your answers still go to the bot.",
                       isOn: $cardHelpers, held: "cardHelpers")
             CardDivider()
             ToggleRow(title: "Card actions", subtitle: "Card buttons can use a bot's connectors, such as marking a Notion page done. You confirm each one.",
@@ -77,10 +76,6 @@ struct CardsSettingsCard: View {
 
 /// What bots do for you beyond the chat.
 struct FeaturesSettingsCard: View {
-    @AppStorage(Integrations.subjects) private var projects = false
-    @AppStorage(Integrations.prepareWork) private var prepareWork = true
-    @AppStorage(Integrations.pageRefresh) private var pageRefresh = true
-    @AppStorage(Integrations.nextStep) private var nextStep = true
     @AppStorage(Integrations.nextMessage) private var nextMessage = true
     @AppStorage(Recap.afterKey) private var recapAfter = 0
     @AppStorage(MessageMedia.key) private var images = true
@@ -88,38 +83,22 @@ struct FeaturesSettingsCard: View {
 
     var body: some View {
         SettingsCard {
-            ToggleRow(title: "Images in chat", subtitle: "Pictures a bot sends show in its message", isOn: $images)
+            ToggleRow(title: "Images in chat", subtitle: "Pictures a bot sends show in its message, on this \(Device.name)", isOn: $images)
                 .onChange(of: images) { AutoLinks.refresh() }
             CardDivider()
-            ToggleRow(title: "Suggested messages", subtitle: "After a reply, the empty box offers what you might send next. Press space to use it, or type over it. Each bot has its own switch too.",
+            ToggleRow(title: "Suggested messages", subtitle: "After a reply, the empty box may offer what to send next. Press space to use it. Uses a model each time.",
                       isOn: $nextMessage, held: "nextMessage")
             if nextMessage { NextMessageModelRow() }
             CardDivider()
-            ToggleRow(title: "Projects", subtitle: "Preview: cards about the same thing, such as a trip or a deal, gather into areas and projects",
-                      isOn: $projects, held: "subjects")
-            if projects {
-                CardDivider()
-                ToggleRow(title: "Next steps", subtitle: "Each project's page suggests what to do next, even if that's to archive it. Nothing happens until you tap.",
-                          isOn: $nextStep, held: "nextStep")
-                CardDivider()
-                ToggleRow(title: "Prepared work", subtitle: "Replies, calendar time and record changes, ready to approve in your projects. Nothing is sent until you tap.",
-                          isOn: $prepareWork, held: "prepareWork")
-                CardDivider()
-                ToggleRow(title: "Refresh project pages", subtitle: "Each morning, and during the day after something new comes in. Covers projects in Focus and Active.",
-                          isOn: $pageRefresh, held: "pageRefresh")
-                CardDivider()
-                NavigationLink { FinderSettingsView() } label: {
-                    SettingsRow(title: "Find projects", subtitle: "Suggests projects from the chats you choose", value: nil)
-                }
-            }
+            ProjectsSettingsRows()
             CardDivider()
             NavigationLink { TidingsSettingsView() } label: {
-                SettingsRow(title: "Tidings", subtitle: "Suggestions drawn from the chats you allow",
+                SettingsRow(title: "Tidings", subtitle: "Cards about what needs you, from the chats and sources you allow",
                             value: store.tidingsOn ? "On" : "Off")
             }
             CardDivider()
             NavigationLink { MorningBriefView() } label: {
-                SettingsRow(title: "Morning brief", subtitle: "Your day, written each morning, with a call to talk it through")
+                SettingsRow(title: "Morning brief", subtitle: "Your day, written each morning, with a call if you want one")
             }
             CardDivider()
             NavigationLink { RoutinesView() } label: {
@@ -132,14 +111,45 @@ struct FeaturesSettingsCard: View {
             }
             CardDivider()
             NavigationLink { WatchingView() } label: {
-                SettingsRow(title: "Watching", subtitle: "What Hermit may keep an eye on without being asked")
+                SettingsRow(title: "Watching", subtitle: "What Hermit may look at by itself, such as mail and calendars, to warn you first")
             }
         }
-        .onChange(of: projects) { store.syncIntegrations(changed: ["subjects"]) }
-        .onChange(of: prepareWork) { store.syncIntegrations(changed: ["prepareWork"]) }
-        .onChange(of: pageRefresh) { store.syncIntegrations(changed: ["pageRefresh"]) }
         .onChange(of: nextMessage) { store.syncIntegrations(changed: ["nextMessage"]) }
-        .onChange(of: nextStep) { store.syncIntegrations(changed: ["nextStep"]) }
+    }
+}
+
+/// The Projects switch and what it brings, inside a card. Each switch tells the computer itself, so these work
+/// wherever they're shown.
+struct ProjectsSettingsRows: View {
+    @AppStorage(Integrations.subjects) private var projects = false
+    @AppStorage(Integrations.prepareWork) private var prepareWork = true
+    @AppStorage(Integrations.pageRefresh) private var pageRefresh = true
+    @AppStorage(Integrations.nextStep) private var nextStep = true
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        ToggleRow(title: "Projects", subtitle: "Preview: cards about the same thing, such as a trip or a deal, gather on a page of their own, under Projects",
+                  isOn: $projects, held: "subjects")
+            .onChange(of: projects) { store.syncIntegrations(changed: ["subjects"]) }
+        if projects {
+            CardDivider()
+            ToggleRow(title: "Next steps", subtitle: "Each project's page suggests what to do next, even if that's to archive it. Nothing happens until you tap.",
+                      isOn: $nextStep, held: "nextStep")
+                .onChange(of: nextStep) { store.syncIntegrations(changed: ["nextStep"]) }
+            CardDivider()
+            ToggleRow(title: "Prepared work", subtitle: "Replies, calendar time and record changes, ready to approve. Reads the mail and calendar that are on in Watching. Nothing is sent until you tap.",
+                      isOn: $prepareWork, held: "prepareWork")
+                .onChange(of: prepareWork) { store.syncIntegrations(changed: ["prepareWork"]) }
+            CardDivider()
+            ToggleRow(title: "Refresh project pages", subtitle: "Each morning, and during the day after something new comes in. Covers projects in Focus and Active.",
+                      isOn: $pageRefresh, held: "pageRefresh")
+                .onChange(of: pageRefresh) { store.syncIntegrations(changed: ["pageRefresh"]) }
+            CardDivider()
+            NavigationLink { FinderSettingsView() } label: {
+                SettingsRow(title: "Find projects", subtitle: "Files cards and suggests projects, from the bots you choose", value: nil)
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
@@ -163,13 +173,13 @@ struct VoiceSettingsCard: View {
                 SettingsRow(title: "Dictation", subtitle: engine.detail, value: engine.shortTitle)
             }
             CardDivider()
-            ToggleRow(title: "Calls on the \(Host.name)", subtitle: "Hermes's own voice and a model on your \(Host.name) can carry calls",
+            ToggleRow(title: "Calls on the \(Host.name)", subtitle: "Lets you pick Hermes on your \(Host.name) as the voice service. Off, no device can.",
                       isOn: $macCalls, held: "macCalls")
             CardDivider()
-            ToggleRow(title: "Dictation on the \(Host.name)", subtitle: "Hermes's own speech-to-text on your \(Host.name) can write out what you dictate",
+            ToggleRow(title: "Dictation on the \(Host.name)", subtitle: "Lets you pick your \(Host.name) under Dictation. Off, no device can.",
                       isOn: $macDictation, held: "macDictation")
             CardDivider()
-            ToggleRow(title: "Tidy dictation", subtitle: "When you stop, a model on your \(Host.name) fixes punctuation and the corrections you said out loud",
+            ToggleRow(title: "Tidy dictation", subtitle: "A model Hermes is set up with, which may be online, fixes punctuation and spoken corrections",
                       isOn: $dictationTidy, held: "dictationTidy")
         }
         .onChange(of: macCalls) { store.syncIntegrations(changed: ["macCalls"]) }

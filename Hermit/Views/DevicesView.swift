@@ -22,7 +22,7 @@ struct DevicesView: View {
                     SettingsCard {
                         Button(action: adopt) {
                             SettingsRow(title: "Give this \(Device.name) its own key",
-                                        subtitle: working ? "Working" : "It stops holding the keys every device shares", showsChevron: false)
+                                        subtitle: working ? "Working" : "So it can be removed by itself. The key opens every bot.", showsChevron: false)
                         }
                         .buttonStyle(.plain)
                         .disabled(working)
@@ -50,18 +50,17 @@ struct DevicesView: View {
                                     }
                                     if keys.mailApproving != nil {
                                         allowance("Send mail and invites", device, isOn: device.mail == true,
-                                                  enabled: keys.mailApproving == true && device.computer != true && device.terminal != true) { api, on in
+                                                  enabled: keys.mailApproving == true, includedIn: device.mailIncludedIn) { api, on in
                                             try await api.allowMail(device: device.id, on)
                                         }
                                     }
                                     if keys.computerApproving != nil {
-                                        // The terminal reaches all of this anyway, so it can't be taken away alone.
                                         allowance("Computer", device, isOn: device.computer == true,
-                                                  enabled: keys.computerApproving == true && device.terminal != true) { api, on in
+                                                  enabled: keys.computerApproving == true, includedIn: device.computerIncludedIn) { api, on in
                                             try await api.allowComputer(device: device.id, on)
                                         }
                                     }
-                                    if terminalOn {
+                                    if device.showsTerminal(switchedOn: terminalOn) {
                                         allowance("Terminal", device, isOn: device.terminal == true, enabled: keys.terminalApproving == true) { api, on in
                                             try await api.allowTerminal(device: device.id, on)
                                         }
@@ -72,9 +71,13 @@ struct DevicesView: View {
                             }
                         }
                         SettingsCard {
-                            ToggleRow(title: "Only these devices", subtitle: "Your \(Host.name) stops accepting the keys every device shares",
+                            ToggleRow(title: "Only these devices", subtitle: "Turns off the old keys every device shares. A device that isn't listed here has to pair again.",
                                       isOn: Binding(get: { keys.only }, set: { only($0) }))
                                 .disabled(!store.hasDeviceKey)
+                        }
+                        if keys.computerApproving == false {
+                            Text("Once this is on, only a device with Computer on can turn it off again.")
+                                .font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
                         }
                         if !keys.only, let used = keys.sharedUse() {
                             Text(used).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
@@ -84,38 +87,21 @@ struct DevicesView: View {
                 if let note {
                     Text(note).font(.system(size: scaled(14))).foregroundStyle(Theme.danger).padding(.horizontal, 4)
                 }
-                if let keys, keys.mailApproving != nil {
-                    Text("Send mail and invites lets Send work on a card, from your Google accounts. Bots' own keys can't. " + (
-                        keys.mailApproving == true
-                            ? "A newly paired device can't send until it's allowed here. One allowed the computer or the terminal can already."
-                            : keys.mailNeedsSetup
-                            ? "No device is allowed yet. The first is chosen on your \(Host.name): run \(DeviceKeys.mailSetupCommand) there. After that, it can allow the others here."
-                            : "Allow this one on a device that already has it, or run \(DeviceKeys.mailSetupCommand) on your \(Host.name)."))
-                        .font(.system(size: scaled(13)))
-                        .foregroundStyle(Theme.secondary)
-                        .textSelection(.enabled)
+                if let keys {
+                    if keys.mailApproving != nil {
+                        permission("Send mail and invites", "Send on a card emails real people from your Google accounts.",
+                                   approving: keys.mailApproving == true, needsSetup: keys.mailNeedsSetup, command: DeviceKeys.mailSetupCommand)
+                    }
+                    if keys.computerApproving != nil {
+                        permission("Computer", "Your \(Host.name)'s \(Host.isMac ? "screen, the Android phone, " : "")bot browser and saved logins, and what Hermit watches. Includes sending. A device with Computer on can also change a bot's safety settings, such as turning approvals off or choosing Always Allow.",
+                                   approving: keys.computerApproving == true, needsSetup: keys.computerNeedsSetup, command: DeviceKeys.computerSetupCommand)
+                    }
+                    if terminalOn || keys.devices.contains(where: { $0.terminal == true }) {
+                        permission("Terminal", "A shell that can reach everything on your \(Host.name). Includes the other two. \(terminalOn ? "You're notified when a session opens, unless \(store.displayName(handle: "default")) is muted." : "Terminal is off in Integrations, so nobody can open it now.")",
+                                   approving: keys.terminalApproving == true, needsSetup: keys.terminalNeedsSetup, command: DeviceKeys.terminalSetupCommand)
+                    }
                 }
-                if let keys, keys.computerApproving != nil {
-                    Text("Computer is your \(Host.name)'s screen, the bot browser, your saved logins, and turning on what Hermit watches. " + (
-                        keys.computerApproving == true
-                            ? "A newly paired device has none of it until it's allowed here."
-                            : keys.computerNeedsSetup
-                            ? "No device is allowed yet. The first is chosen on your \(Host.name): run \(DeviceKeys.computerSetupCommand) there. After that, it can allow the others here."
-                            : "Allow this one on a device that already has it, or run \(DeviceKeys.computerSetupCommand) on your \(Host.name)."))
-                        .font(.system(size: scaled(13)))
-                        .foregroundStyle(Theme.secondary)
-                        .textSelection(.enabled)
-                }
-                if terminalOn {
-                    Text(keys?.terminalApproving == true
-                         ? "The switch beside each device allows the terminal on it. A newly paired device has no terminal until it's allowed here, and you'll get a notification whenever a session opens."
-                         : keys?.terminalNeedsSetup == true
-                         ? "No device may use the terminal yet. The first is chosen on your \(Host.name): run \(DeviceKeys.terminalSetupCommand) there. After that, it can allow the others here."
-                         : "Only a device the terminal is allowed on can allow it on others. Use one of those.")
-                        .font(.system(size: scaled(13)))
-                        .foregroundStyle(Theme.secondary)
-                }
-                Text("A device with its own key can be removed here without touching the others, which is what to do if one is lost. That ends its notifications too. One paired before these keys existed gets its own the next time it opens an up-to-date Hermit.")
+                Text("If a device is lost, remove it here. That ends its notifications too and leaves the others alone. Every device here can chat with all your bots. A newly paired one has none of the switches above until you allow it.")
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Theme.secondary)
             }
@@ -144,7 +130,7 @@ struct DevicesView: View {
             keys = try await store.bridgeAPI?.devices()
             note = nil
         } catch let error as APIError where error.status == 404 {
-            note = "Your \(Host.name)'s Hermit setup is too old for device keys. Update it in Settings, then try again."
+            note = "Update the Hermit plugin on your \(Host.name) first."
         } catch {
             note = AppStore.friendly(error)
         }
@@ -157,7 +143,7 @@ struct DevicesView: View {
                 try await store.adoptDeviceKey()
                 Haptics.success()
             } catch let error as APIError where error.status == 404 {
-                note = "Your \(Host.name)'s Hermit setup is too old for device keys. Update it in Settings, then try again."
+                note = "Update the Hermit plugin on your \(Host.name) first."
             } catch {
                 note = AppStore.friendly(error)
             }
@@ -166,13 +152,29 @@ struct DevicesView: View {
         }
     }
 
-    private func allowance(_ title: String, _ device: DeviceKeys.Device, isOn: Bool, enabled: Bool,
+    private func allowance(_ title: String, _ device: DeviceKeys.Device, isOn: Bool, enabled: Bool, includedIn stronger: String? = nil,
                            save: @escaping (HermesAPI, Bool) async throws -> DeviceKeys) -> some View {
         Toggle(isOn: Binding(get: { isOn }, set: { on in allow { try await save($0, on) } })) {
-            Text(title).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary)
+                if let stronger {
+                    Text("Included in \(stronger)").font(.system(size: scaled(13))).foregroundStyle(Theme.tertiary)
+                }
+            }
         }
-        .disabled(!enabled)
+        .disabled(!enabled || stronger != nil)
         .accessibilityLabel("\(title) on \(device.name ?? "this device")")
+    }
+
+    /// What one of the switches gives, and how a device gets it from here.
+    private func permission(_ name: String, _ gives: String, approving: Bool, needsSetup: Bool, command: String) -> some View {
+        let next = approving ? "" : needsSetup
+            ? " No device has it yet. Choose the first on your \(Host.name): run \(command) there."
+            : " Turn it on from a device that has it, or run \(command) on your \(Host.name)."
+        return Text("\(Text(name).fontWeight(.semibold)): \(gives)\(next)")
+            .font(.system(size: scaled(13)))
+            .foregroundStyle(Theme.secondary)
+            .textSelection(.enabled)
     }
 
     private func allow(_ save: @escaping (HermesAPI) async throws -> DeviceKeys) {

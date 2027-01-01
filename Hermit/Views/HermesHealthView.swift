@@ -6,7 +6,6 @@ struct HermesHealthView: View {
     static let subtitle = "Check your bots and sign-ins"
 
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var health: HermesHealth?
     @State private var hermes: BridgeStatus.Hermes?
     @State private var reached = true
@@ -23,10 +22,7 @@ struct HermesHealthView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 14) {
-                    GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
-                    Text(Self.title).font(.system(size: scaled(19)))
-                }
+                SettingsPageTitle(Self.title)
                 if let note { quiet(note) }
                 if let health {
                     quiet(health.summary(steps: steps.count, compatible: hermes?.compatible))

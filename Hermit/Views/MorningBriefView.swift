@@ -204,11 +204,21 @@ enum MorningBrief {
     Always write the brief, even on a quiet day, when one sentence saying so is enough. Never answer [SILENT].
     """
 
+    /// What older builds asked, word for word. Anything else is somebody's own, and stays. When `prompt` changes, the one
+    /// it replaces joins these.
+    static let shippedBefore: Set<String> = ["""
+    Write my morning brief for today, to be read on my phone and talked through on a call. Use your own tools \
+    to look: today's calendar, anything waiting on me (open questions, drafts, approvals), what you and my other \
+    bots did since yesterday evening, and anything my watch guide asks you to look out for (read it with \
+    hermit_watch). Lead with what matters most today. Plain sentences, under 150 words, no headings or \
+    greetings. If there's nothing worth saying about one of those, leave it out. Contact no one while writing it.
+    """]
+
     /// Puts right a brief an older build made, and says whether it had to. Builds 29 and 30 gave it no delivery, so it
     /// never reached the chat or notified, and before build 32 a quiet day could answer [SILENT] and send nothing.
-    /// Its schedule, and a delivery someone chose, such as Telegram, stay as they are.
+    /// Its schedule, instructions someone wrote, and a delivery someone chose, such as Telegram, stay as they are.
     static func mend(_ job: Job, api: HermesAPI) async throws -> Bool {
-        let old = job.prompt?.trimmingCharacters(in: .whitespacesAndNewlines) != prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let old = job.prompt.map { shippedBefore.contains($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? false
         let kept = RoutineDelivery(job.deliver).isKept
         guard old || kept else { return false }
         try await api.updateJob(job.id, prompt: old ? prompt : nil, deliver: kept ? deliver : nil)

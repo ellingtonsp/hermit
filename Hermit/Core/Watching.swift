@@ -15,6 +15,24 @@ struct Watching: Codable, Equatable {
         var on: Bool
         /// The bots allowed to read it for themselves. Nil for a source only Hermit's own features read.
         var readers: [String]?
+
+        /// What's read, in full. The computer's own line leaves some of it out for these, or says Mac on a server.
+        var about: String {
+            switch id {
+            case "mail": "Gmail on your \(Host.name): who it's from, the subject and first lines, or the whole message for Projects"
+            case "google-calendar": "Meetings on your \(Host.name)'s Google accounts: when, where, the title, the description and who's invited"
+            case "location": "Arrivals and departures at places you've saved, kept on your \(Host.name) for up to a week. A Tidings run keeps what it was given for as long as you keep run data"
+            default: detail
+            }
+        }
+
+        /// False while nothing reads it, so a switch for it would do nothing.
+        var isRead: Bool { !uses.isEmpty }
+
+        /// Project pages read these two as well. A computer from before they followed this switch doesn't list them.
+        var readBy: [String] {
+            ["mail", "google-calendar"].contains(id) && !uses.contains { $0.localizedCaseInsensitiveContains("project") } ? uses + ["Projects"] : uses
+        }
     }
 
     struct Connector: Codable, Equatable, Identifiable {

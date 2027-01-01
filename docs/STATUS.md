@@ -2,7 +2,7 @@
 
 Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
 
-## The Hermes page (2026-12-31, bridge 0.75.70)
+## The Hermes page (2026-12-31, bridge 0.75.71)
 
 - A page that says whether Hermes is running, whether each bot answers or is paused, and which sign-ins are over, with the
   command to run for each. It only looks. An older bridge gets "update it in Settings".
@@ -16,9 +16,26 @@ Last updated 2026-12-31. Update this when something is confirmed, breaks, or the
   our lists with the installed Hermes's source. App tests for decoding, an older bridge and the words.
 - **Seen on a simulator with demo data,** and with a stand-in bridge: Hermes not running, and the bridge going away after a
   good check. The largest text size and dark were looked at before the commands got their Copy buttons, not since.
-- **The page has no row in Settings yet.** Only a debug build opens it, with `HERMES_SCREEN=hermes`.
 - **Not tested:** a real Hermes, a real pause or ended sign-in, the commands themselves, a bot with its own gateway for real,
   Linux, the oldest Hermes running, a real phone, and the page on a Mac or iPad.
+
+## Settings in a new order, with truer words (2026-12-31, bridge 0.75.70)
+
+- Who can do what comes first. Each routine appears once under Notifications, and a call asks before it moves where a
+  routine posts. Tips and Get more open the setting they name. Watching offers only what something reads.
+- Wording now says when text may go to an online model, what a call shares, that usage is partial, and which device a
+  switch is for.
+- A call's question names every routine it would move, and says when one is muted here. If only some move, it says which.
+- Two quick switches both hold, and one that doesn't save goes back and says so. Each bot is listed once, and one that
+  isn't on this device can still be switched off in Watching, Tidings, Find projects and the Android phone.
+- The inbox summary reads only the bots shown as chosen. With none chosen it reads none, where it used to read every bot,
+  so someone who never chose, with no chats in Tidings, has to pick some after the bridge update. Home says so.
+- Opening Morning brief no longer replaces instructions someone wrote.
+- **Tested:** the bridge and app tests, with a stand-in computer. **Simulator, in the demo:** the changed pages on iPhone and
+  iPad, default and largest text.
+- **Not tested:** a real phone, a real bridge, a real call or a routine really moved, a Linux server, and the Mac app
+  beyond building it. The question for one routine was seen and answered in the demo. The one
+  for several, a muted one, failed saves and bots from elsewhere were only tested in code.
 
 ## Hermit does what it says (2026-12-31, bridge 0.75.69)
 
@@ -54,7 +71,7 @@ Last updated 2026-12-31. Update this when something is confirmed, breaks, or the
   and the new bridge: with one of them older, the jobs can only be denied, and it says what to update.
 - An approval or a question someone already answered elsewhere says so. Before, the second answer looked as if it had worked.
 - Opening Morning brief leaves one that goes elsewhere, such as Telegram, alone. It saves only to fix a brief kept inside Hermes or
-  one with an older build's instructions.
+  one with an older build's exact instructions.
 - **Open:** setting up a computer through Hermes's dashboard doesn't understand the way current Hermes sends approvals there, so one
   that comes up during setup isn't answered and waits until it times out.
 - **Open:** in a side chat Hermes schedules ordinary jobs without asking, which Hermit can't change.

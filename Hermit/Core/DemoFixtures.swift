@@ -22,6 +22,8 @@ enum DemoFixtures {
         let cron: String
         let prompt: String
         var paused = false
+        /// Where its results go, as Hermes names it.
+        var deliver = "bot-chat"
     }
 
     struct Past: Sendable {
@@ -206,7 +208,7 @@ enum DemoFixtures {
                      Skill(name: "incident-notes", about: "Write up an incident as a short timeline",
                            steps: "Times in Pacific. What we saw, what we did, what fixed it. End with one change that would have caught it sooner.", uses: 4)],
             routines: [Routine(name: "Deploy health check", cron: "0 */2 * * *", prompt: "Check the last deploy's error rate and response time. Tell me only if something looks wrong."),
-                       Routine(name: "Cost report", cron: "0 8 1 * *", prompt: "Explain last month's cloud bill and what changed from the month before.")],
+                       Routine(name: "Cost report", cron: "0 8 1 * *", prompt: "Explain last month's cloud bill and what changed from the month before.", deliver: "telegram")],
             past: [Past(title: "Checkout latency", source: "slack", daysAgo: 2,
                         turns: ["Checkout felt slow this morning. Anything in the numbers?",
                                 "Yes. Response time rose from 180 ms to 420 ms between 9:10 and 9:35 AM. It lines up with the 9:08 deploy, which added a second call to the pricing service.",
@@ -594,5 +596,25 @@ enum DemoFixtures {
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+}
+
+extension DemoFixtures {
+    /// What a computer answers for Watching, in its own words. Changes aren't kept: a demo watches nothing.
+    static func watching(_ changed: [String: Bool]) -> [String: Any] {
+        let sources: [(id: String, title: String, place: String, uses: [String], detail: String)] = [
+            ("calendar", "Calendar", "phone", ["Tidings"], "Your events for the next two weeks"),
+            ("reminders", "Reminders", "phone", ["Tidings"], "Reminders you haven't ticked off"),
+            ("health", "Health", "phone", ["Tidings", "the bots you choose"], "A daily summary from Apple Health: sleep, steps, exercise, workouts, resting heart rate, HRV, mindful minutes and weight"),
+            ("location", "Places", "phone", ["Tidings", "the bots you choose"], "When you arrive at or leave a place you've saved, never a trail of where you go"),
+            ("focus", "Focus", "phone", [], "Which Focus is on"),
+            ("google-calendar", "Google Calendar", "mac", ["Meeting prep", "Notice as it happens"], "Meetings on the Google accounts signed in on your Mac: when, the title and who's invited"),
+            ("mail", "Mail", "mac", ["Meeting prep", "Notice as it happens"], "Gmail on your Mac: who mail is from, the subject and the first lines"),
+            ("messages", "Messages", "mac", [], "New texts: who they're from and the first lines"),
+        ]
+        return ["sources": sources.map { ["id": $0.id, "title": $0.title, "where": $0.place, "uses": $0.uses, "detail": $0.detail,
+                                          "on": changed[$0.id] ?? ($0.id == "calendar")] as [String: Any] },
+                "bots": [["bot": "research", "title": "Research Lead", "available": true,
+                          "connectors": [["name": "notion", "ready": true, "on": false]]] as [String: Any]]]
     }
 }

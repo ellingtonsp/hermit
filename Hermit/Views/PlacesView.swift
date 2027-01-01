@@ -18,7 +18,7 @@ struct PlacesView: View {
                     Text("Saved places").font(.system(size: scaled(19)))
                     if adding { ProgressView() }
                 }
-                note("Hermit notices when you arrive at or leave these, and nothing else about where you go. Turn Places on in Watching for Tidings to use them, and choose there which bots may read them.")
+                note("Hermit records when you arrive at or leave these, and doesn't track where you go in between. Turn Places on in Watching for Tidings to use them, and choose there which bots may read them.")
                 if !places.canMonitor {
                     note("This \(Device.name) can't watch places, so nothing will be noticed here.")
                 } else if !places.canWatch {

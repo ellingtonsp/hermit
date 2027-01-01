@@ -207,7 +207,7 @@ Two more services carry a call the same way GPT-Live does, chosen beside it in S
 | Hearing | Hermes's own speech-to-text (`transcribe_audio`), here Parakeet on oMLX | `SpeechAnalyzer` with `SpeechTranscriber`, on the device |
 | Talking | A model from Hermes's own providers, picked in Settings. Default `omlx/Qwen3.5-4B-4bit` | Apple's on-device model (`FoundationModels`) |
 | Speaking | Hermes's own voice (`text_to_speech_tool`), here Kokoro on oMLX, sent back as AAC | `AVSpeechSynthesizer`, the best installed voice |
-| Needs | Bridge 0.34, Calls on the Mac on in Settings, under Voice | iOS 26 and Apple Intelligence turned on |
+| Needs | Bridge 0.34, Calls on the Mac on in Settings → Voice | iOS 26 and Apple Intelligence turned on |
 
 **Not dictation.** The owner's rule was "no straight dictation, no straight readback". Between hearing and
 speaking sits a small model with one tool, `delegate(request)`. It answers greetings, small talk, "can you

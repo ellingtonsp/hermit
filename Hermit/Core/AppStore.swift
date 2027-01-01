@@ -284,7 +284,21 @@ final class AppStore {
     /// A bot's friendly name from a handle like `marketing` or `@hermes`.
     func displayName(handle: String) -> String {
         let profile = Self.profile(handle: handle)
-        return botNames[profile] ?? bots.first { $0.profile == profile }?.name ?? Bot.displayName(for: profile)
+        let here = bots.filter { $0.profile == profile }
+        // Its main chat's name, since a side chat is named for its topic.
+        return botNames[profile] ?? (here.first(where: \.usesBotChat) ?? here.first)?.name ?? Bot.displayName(for: profile)
+    }
+
+    /// Each bot once, however many chats it has. `also` are bots the computer names that may not be on this device, so
+    /// what they were allowed can still be taken away here.
+    func profiles(also named: [String]) -> [String] {
+        var seen = Set<String>()
+        return (bots.map(\.profile) + named.sorted()).filter { seen.insert($0).inserted }
+    }
+
+    /// Under a bot in such a list, when its chats aren't on this device.
+    func absence(of profile: String) -> String? {
+        bots.contains { $0.profile == profile } ? nil : "Not on this \(Device.name)"
     }
 
     nonisolated static func profile(handle: String) -> String {
@@ -980,14 +994,14 @@ final class AppStore {
 
     /// Shown right away, and put back if the Mac didn't save it.
     func setSuggestsNext(_ on: Bool, profile: String) {
-        let previous = nextMessageOff
         if on { nextMessageOff.remove(profile) } else { nextMessageOff.insert(profile) }
         guard let api = api(for: profile) else { return }
         Task {
             do {
                 try await api.setSuggestsNext(on)
             } catch {
-                nextMessageOff = previous
+                // Only this bot's, so another one switched meanwhile stays.
+                if on { nextMessageOff.insert(profile) } else { nextMessageOff.remove(profile) }
                 loadError = Self.friendly(error)
             }
         }
@@ -1268,6 +1282,19 @@ final class AppStore {
         return (defaults.stringArray(forKey: "ringingRoutines") ?? []).contains("\(profile)/\(routine)")
     }
 
+    /// Notifications were turned off for this routine by hand. It doesn't ring either, whatever its call switch says.
+    func isRoutineMuted(_ profile: String, _ routine: String) -> Bool {
+        (defaults.stringArray(forKey: "mutedRoutines") ?? []).contains("\(profile)/\(routine)")
+    }
+
+    /// How many of these routines still ring this device when they finish. "Bots can call you" doesn't stop them.
+    func routinesThatRing(_ jobs: [String: [Job]]) -> Int {
+        jobs.reduce(0) { count, entry in
+            guard !isMuted(entry.key) else { return count }
+            return count + Set(entry.value.compactMap(\.name)).filter { isRoutineRinging(entry.key, $0) && !isRoutineMuted(entry.key, $0) }.count
+        }
+    }
+
     func setRoutineRinging(_ rings: Bool, profile: String, routine: String) {
         var list = Set(defaults.stringArray(forKey: "ringingRoutines") ?? [])
         if rings { list.insert("\(profile)/\(routine)") } else { list.remove("\(profile)/\(routine)") }
@@ -1490,19 +1517,19 @@ final class AppStore {
         if let urlError = error as? URLError {
             switch urlError.code {
             case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .timedOut, .networkConnectionLost, .dnsLookupFailed:
-                return "Can't reach Hermes. Check that Tailscale is connected."
+                return "Can't reach Hermes. Check that your \(Host.name) is on and, if you use Tailscale, that it's connected."
             default: break
             }
         }
         if error is DecodingError {
-            return "Hermes sent something Hermit didn't understand. Updating Hermit's setup on your \(Host.name) may fix it."
+            return "Hermes sent something Hermit didn't understand. Updating the Hermit plugin on your \(Host.name) may fix it."
         }
         // Only the bare status needs words. Messages written for people pass through as they are.
         // The Mac's own bare "not found" is no more use to a person than a status.
         if let api = error as? APIError, api.message.hasPrefix("Request failed") || api.message == "not found" {
             switch api.status {
             case 401, 403: return "This bot's key no longer works. Pair it again in Settings."
-            case 404: return "Hermes doesn't have that. Updating Hermit's setup on your \(Host.name) may fix it."
+            case 404: return "Hermes doesn't have that. Updating the Hermit plugin on your \(Host.name) may fix it."
             case 500...: return "Hermes is restarting or not responding. Try again in a minute."
             default: return "Hermes couldn't do that. Try again."
             }

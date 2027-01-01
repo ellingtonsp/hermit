@@ -55,7 +55,7 @@ enum WhatsNew {
             Item(symbol: "wand.and.stars", tint: .purple, title: "Design your own cards",
                  text: "Ask a bot for a card, or tap New Design in Settings, and it keeps using it. See them all under Card designs."),
             Item(symbol: "bolt.circle.fill", tint: .orange, title: "Buttons that act",
-                 text: "A card's button can update Notion and more directly, once you've seen exactly what it will do. Turn it on under Integrations."),
+                 text: "A card's button can update Notion and more directly, once you've seen exactly what it will do. Turn on Card actions in Settings, under Cards."),
             Item(symbol: "slider.horizontal.3", tint: .teal, title: "Fill in a card",
                  text: "Pick a stage, type a note or set a date right on the card before you send it."),
             Item(symbol: "arrow.triangle.2.circlepath", tint: .blue, title: "Cards that keep up",
@@ -71,7 +71,7 @@ enum WhatsNew {
         ]),
         Release(build: 27, items: [
             Item(symbol: "eye.fill", tint: .teal, title: "Watching",
-                 text: "Choose what Hermit may keep an eye on for you, source by source and connector by connector. Everything starts off. Settings, under Integrations."),
+                 text: "Choose what Hermit may keep an eye on for you, source by source and connector by connector. Everything starts off. Settings, under Features."),
             Item(symbol: "text.badge.star", tint: .orange, title: "A watch guide",
                  text: "Tell Hermit what to look out for in your own words. Your bots can suggest lines, and nothing is added until you accept it."),
         ]),
@@ -81,7 +81,7 @@ enum WhatsNew {
         ]),
         Release(build: 29, items: [
             Item(symbol: "sun.horizon.fill", tint: .orange, title: "Morning brief",
-                 text: "A bot writes your day at the time you choose. Tap Call on its notification to talk it through. Settings, under Tidings."),
+                 text: "A bot writes your day at the time you choose. Tap Call on its notification to talk it through. Settings, under Features."),
         ]),
         Release(build: 30, items: [
             Item(symbol: "bolt.badge.clock.fill", tint: .yellow, title: "Notice as it happens",
@@ -127,7 +127,7 @@ enum WhatsNew {
             Item(symbol: "text.magnifyingglass", tint: .blue, title: "Read over as a whole",
                  text: "After a pause and when you stop, what you said is written out again together, so sentences come out the way you meant them."),
             Item(symbol: "sparkles", tint: .purple, title: "Tidied when you stop",
-                 text: "Punctuation, numbers and the corrections you say out loud are fixed for you, with Undo. Turn it off under Integrations."),
+                 text: "Punctuation, numbers and the corrections you say out loud are fixed for you, with Undo. Turn it off in Settings, under Voice."),
             Item(symbol: "arrow.up.circle.fill", tint: .green, title: "Send while dictating",
                  text: "Tap Send without stopping first. The words are finished, then sent."),
         ]),

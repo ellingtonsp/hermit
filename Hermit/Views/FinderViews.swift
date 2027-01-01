@@ -34,34 +34,44 @@ struct FinderOffer: View {
 /// Whether Hermit looks for projects in your chats, and in whose. Nothing changes on the Mac until a switch does.
 struct FinderSettingsView: View {
     @Environment(AppStore.self) private var store
-    @State var finder: ProjectList.Finder?
+    /// What was already known on opening, shown until the computer answers.
+    var known: ProjectList.Finder?
     var changed: (ProjectList) -> Void = { _ in }
-    /// The bots chosen here, kept apart so turning it on sends the ones you see.
+    @State private var choices = SavedChoices<ProjectList.Finder?>()
+    /// The bots chosen here while it's off, kept apart so turning it on sends the ones you see.
     @State private var bots: Set<String>?
     @State private var problem: String?
     @State private var loaded = false
 
-    /// Only bots listed here, so one this device doesn't show is never switched on unseen.
-    private var chosen: Set<String> { (bots ?? Set(finder?.bots ?? [])).intersection(store.bots.map(\.profile)) }
+    private var finder: ProjectList.Finder? { choices.shown ?? known }
     private var isOn: Bool { finder?.on == true }
+    /// Each bot once. One it already reads that isn't on this device is listed too, so it can be taken off.
+    private var listed: [String] { store.profiles(also: isOn ? finder?.bots ?? [] : []) }
+    /// Only bots listed here, so none is switched on unseen.
+    private var chosen: Set<String> { ((isOn ? nil : bots) ?? Set(finder?.bots ?? [])).intersection(listed) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let finder {
                     SettingsCard {
-                        ToggleRow(title: "Find projects in your chats", subtitle: "Once a day, suggests projects from what keeps coming up",
-                                  isOn: Binding(get: { isOn }, set: { on in send(on: on, bots: on ? chosen.sorted() : nil, look: on) }))
-                            .disabled(!isOn && chosen.isEmpty)
+                        ToggleRow(title: "Find projects in your chats", subtitle: "Once a day, files new cards and suggests projects from what keeps coming up",
+                                  isOn: Binding(get: { isOn }, set: { on in
+                                      let picked = chosen.sorted()
+                                      if !on { bots = nil }
+                                      send(look: on) { $0.on = on; if on { $0.bots = picked } }
+                                  }))
+                            .disabled(!loaded || (!isOn && chosen.isEmpty))
                     }
-                    note("Sonnet, through Hermes, reads the last 45 days of the chats and cards you choose and compares them with every project you have. Without Sonnet, it uses another model from Hermes. It only suggests: you add, merge or turn down each one.")
-                    Text("Chats").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+                    note("Each day a model reads the last 45 days of every chat and card from the bots you choose. It's Claude Sonnet, or another Hermes has if you don't have that, at that account's cost. Cards that fit a project you have are filed there by themselves. New projects and merges wait for your yes.")
+                    Text("Bots").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
                     SettingsCard {
-                        ForEach(store.bots) { bot in
-                            ToggleRow(title: bot.name, subtitle: nil, isOn: reads(bot.profile))
-                            if bot.id != store.bots.last?.id { CardDivider() }
+                        ForEach(listed, id: \.self) { profile in
+                            ToggleRow(title: store.displayName(handle: profile), subtitle: store.absence(of: profile), isOn: reads(profile))
+                            if profile != listed.last { CardDivider() }
                         }
                     }
+                    .disabled(!loaded)
                     if isOn {
                         SettingsCard {
                             Button {
@@ -88,7 +98,7 @@ struct FinderSettingsView: View {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                     }
                 }
-                if let problem { note(problem) }
+                if let problem = choices.problem ?? problem { note(problem) }
             }
             .padding(16)
             .frame(maxWidth: 640)
@@ -98,7 +108,7 @@ struct FinderSettingsView: View {
         .background(Theme.surface)
         .navigationTitle("Find projects")
         .navigationBarTitleDisplayMode(.inline)
-        .task { if finder == nil { await load() } }
+        .task { await load() }
         .task(id: finder?.running == true) {
             while !Task.isCancelled, finder?.running == true {
                 try? await Task.sleep(for: .seconds(5))
@@ -123,22 +133,20 @@ struct FinderSettingsView: View {
             if value { next.insert(profile) } else { next.remove(profile) }
             // While it's off, a choice waits here: only turning it on lets anything be read.
             if isOn, next.isEmpty { problem = "Choose at least one bot, or turn this off."; return }
-            bots = next
-            if isOn { send(bots: next.sorted()) }
+            guard isOn else { return bots = next }
+            send {
+                $0.bots.removeAll { $0 == profile }
+                if value { $0.bots.append(profile) }
+            }
         })
     }
 
-    private func send(on: Bool? = nil, bots: [String]? = nil, look: Bool = false) {
+    /// With `look`, it also reads them now.
+    private func send(look: Bool = false, _ apply: @escaping (inout ProjectList.Finder) -> Void = { _ in }) {
         guard let api = store.bridgeAPI else { return }
         problem = nil
-        if let on { finder?.on = on }
-        Task {
-            do {
-                take(try await api.changeFinder(on: on, bots: bots, look: look))
-            } catch {
-                problem = AppStore.friendly(error)
-                await load()
-            }
+        choices.change { if $0 != nil { apply(&$0!) } } save: { next in
+            keep(try await api.changeFinder(on: next?.on, bots: next?.on == true ? next?.bots : nil, look: look))
         }
     }
 
@@ -147,15 +155,15 @@ struct FinderSettingsView: View {
             problem = "Connect to your \(Host.name) to change this."
             return
         }
-        do { take(try await api.projects()) } catch {
+        do { try await choices.read { keep(try await api.projects()) } } catch {
             guard !Task.isCancelled else { return }
             problem = AppStore.friendly(error)
         }
     }
 
-    private func take(_ list: ProjectList) {
-        finder = list.finder
+    private func keep(_ list: ProjectList) -> ProjectList.Finder? {
         loaded = true
         changed(list)
+        return list.finder
     }
 }
