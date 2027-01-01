@@ -155,6 +155,11 @@ final class DashboardSetup {
         status = nil
     }
 
+    nonisolated static func listsJobs(_ payload: [String: Any]?) -> Bool {
+        guard let jobs = payload?["jobs"], !(jobs is NSNull) else { return false }
+        return (jobs as? [Any])?.isEmpty != true
+    }
+
     func answer(allow: Bool) {
         guard let approval, let sessionID else { return }
         self.approval = nil
@@ -235,7 +240,14 @@ final class DashboardSetup {
             }
             guard let params = message["params"] as? [String: Any], let type = params["type"] as? String else { continue }
             let payload = params["payload"] as? [String: Any]
-            if type == "approval.request" {
+            if type == "approval.request", Self.listsJobs(payload) {
+                // Several jobs to schedule, which this screen can't show. Setup needs none of them, and an Allow here
+                // would save them all.
+                var params: [String: Any] = ["choice": "deny"]
+                params["session_id"] = sessionID
+                params["request_id"] = payload?["request_id"]
+                try await send("approval.respond", params)
+            } else if type == "approval.request" {
                 approval = Approval(command: payload?["command"] as? String ?? payload?["description"] as? String ?? "A setup step",
                                     requestID: payload?["request_id"] as? String)
             } else if type == "clarify.request" {

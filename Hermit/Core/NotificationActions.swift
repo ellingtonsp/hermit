@@ -143,6 +143,7 @@ enum NotificationActions {
         case .choice(let label, .unsure): "Your answer may not have gone through. Check the chat before answering again: \(label)"
         case .choice(let label, _): "Your answer didn't go through: \(label)"
         case .approval(_, .expired): "That approval is no longer waiting."
+        case .approval(_, .choose): "Nothing was scheduled yet. Open the chat to choose which jobs to keep."
         case .approval(let allow, .failed(.unsure)): "No answer from your \(host), so \(allow ? "Allow" : "Deny") may not have gone through. \(words)"
         case .approval(let allow, _): "\(allow ? "Allow" : "Deny") didn't go through. \(words)"
         }

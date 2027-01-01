@@ -135,6 +135,8 @@ enum LiveActivities {
             await settle(session: session, prompt: prompt, saying: problem ?? "", working: running)
         case .failed:
             await note(problem, session: session, prompt: prompt)
+        case .choose:
+            await note(problem, session: session, prompt: prompt, answerable: false)
         }
         // The Mac's own word first, since a fresh copy of the inbox would write over the note.
         await AppStore.shared.refreshInbox()
@@ -158,12 +160,14 @@ enum LiveActivities {
         }
     }
 
-    /// Says why the answer didn't go through, with the approval and its buttons as they were.
-    private nonisolated static func note(_ problem: String?, session: String, prompt: String) async {
+    /// Says why the answer didn't go through, with the approval and its buttons as they were, or without the
+    /// buttons when only the chat can answer it.
+    private nonisolated static func note(_ problem: String?, session: String, prompt: String, answerable: Bool = true) async {
         for activity in Activity<BotActivityAttributes>.activities
         where activity.attributes.session == session && activity.content.state.prompt == prompt {
             var state = activity.content.state
             state.problem = problem
+            if !answerable { state.prompt = nil }
             await activity.update(.init(state: state, staleDate: nil))
         }
     }

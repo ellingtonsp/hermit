@@ -24,6 +24,10 @@ struct APIError: LocalizedError, Sendable {
     /// The bridge's own name for what's wrong, where the app does something about it.
     var code: String?
     var errorDescription: String? { message }
+
+    /// Another answer to an approval or a question came first, so this one did nothing.
+    static let alreadyAnswered = "already_answered"
+    var isAlreadyAnswered: Bool { code == Self.alreadyAnswered }
 }
 
 /// Talks to one profile. Named profiles live under `/p/<profile>/` with their own key.
@@ -212,19 +216,27 @@ struct HermesAPI: Sendable {
     }
 
     func approve(run id: String, control: PendingControl, choice: String) async throws {
-        _ = try await send(request("/v1/runs/\(id)/approval", method: "POST", json: [
+        try Self.checkTaken(await send(request("/v1/runs/\(id)/approval", method: "POST", json: [
             "request_id": control.promptId,
             "execution_generation": control.executionGeneration,
             "choice": choice,
-        ]))
+        ])))
+    }
+
+    /// Hermes answers an approval or a question someone else already answered with a 200 that says so. The bridge
+    /// makes that a refusal since 0.75.68, but an older one and Hermes's own API don't.
+    private static func checkTaken(_ data: Data) throws {
+        if (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["status"] as? String == "already_resolved" {
+            throw APIError(status: 409, message: "That was already answered.", code: APIError.alreadyAnswered)
+        }
     }
 
     func clarify(run id: String, control: PendingControl, answer: String) async throws {
-        _ = try await send(request("/v1/runs/\(id)/clarify", method: "POST", json: [
+        try Self.checkTaken(await send(request("/v1/runs/\(id)/clarify", method: "POST", json: [
             "request_id": control.promptId,
             "execution_generation": control.executionGeneration,
             "answer": answer,
-        ]))
+        ])))
     }
 
     func events(run id: String) -> AsyncThrowingStream<RunEvent, Error> {
@@ -407,12 +419,13 @@ struct HermesAPI: Sendable {
         return try JSONDecoder().decode(CardDesignList.self, from: await send(request)).kinds
     }
 
-    private func bridgePost(_ path: String, body: Data, type: String = "application/json") async throws {
+    @discardableResult
+    private func bridgePost(_ path: String, body: Data, type: String = "application/json") async throws -> Data {
         var request = try bridgeRequest(path)
         request.httpMethod = "POST"
         request.setValue(type, forHTTPHeaderField: "Content-Type")
         request.httpBody = body
-        _ = try await send(request)
+        return try await send(request)
     }
 
     func inbox(_ sessions: [[String: String]]) async throws -> [InboxState] {
@@ -815,19 +828,21 @@ struct HermesAPI: Sendable {
         try JSONDecoder().decode(ChatControls.self, from: await send(bridgeRequest("/controls?profile=\(profile)&session=\(session)")))
     }
 
-    func respond(session: String, control: PendingControl, choice: String?, answer: String?) async throws {
+    /// `include` is the jobs an Allow keeps, for an approval that lists several.
+    func respond(session: String, control: PendingControl, choice: String?, answer: String?, include: [Int]? = nil) async throws {
         var fields: [String: Any] = ["profile": profile, "session": session, "kind": control.kind,
                                      "prompt": control.promptId, "generation": control.executionGeneration]
         fields["choice"] = choice
         fields["answer"] = answer
-        try await bridgePost("/controls/respond", body: JSONSerialization.data(withJSONObject: fields))
+        fields["include"] = include
+        try Self.checkTaken(await bridgePost("/controls/respond", body: JSONSerialization.data(withJSONObject: fields)))
     }
 
     /// Allow or Deny from a notification, with what the push carried.
     func respondToApproval(session: String, prompt: String, generation: Int, choice: String) async throws {
         let fields: [String: Any] = ["profile": profile, "session": session, "kind": "approval", "prompt": prompt,
                                      "generation": generation, "choice": choice]
-        try await bridgePost("/controls/respond", body: JSONSerialization.data(withJSONObject: fields))
+        try Self.checkTaken(await bridgePost("/controls/respond", body: JSONSerialization.data(withJSONObject: fields)))
     }
 
     /// Hands a message to the running turn. Returns Hermes's verdict, such as "queued" or "rejected".
@@ -1175,9 +1190,9 @@ struct HermesAPI: Sendable {
         _ = try await send(request("/api/jobs", method: "POST", json: fields))
     }
 
-    func updateJob(_ id: String, name: String, schedule: String, prompt: String, deliver: String? = nil) async throws {
-        var fields = ["name": name, "schedule": schedule, "prompt": prompt]
-        if let deliver { fields["deliver"] = deliver }
+    /// Changes only what's given.
+    func updateJob(_ id: String, name: String? = nil, schedule: String? = nil, prompt: String? = nil, deliver: String? = nil) async throws {
+        let fields = ["name": name, "schedule": schedule, "prompt": prompt, "deliver": deliver].compactMapValues { $0 }
         _ = try await send(request("/api/jobs/\(id)", method: "PATCH", json: fields))
     }
 

@@ -282,10 +282,16 @@ private struct LockScreenView: View {
 }
 
 struct BotActivityWidget: Widget {
+    /// The conversation it's about, which may not be the one the bot's chat is showing.
+    private static func chat(_ bot: BotActivityAttributes) -> URL? {
+        URL(string: "hermit://chat/\(bot.profile)?session=\(bot.session)")
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: BotActivityAttributes.self) { context in
             LockScreenView(context: context)
                 .activityBackgroundTint(nil)
+                .widgetURL(Self.chat(context.attributes))
         } dynamicIsland: { context in
             let color = context.attributes.shownColor, state = context.state.shown
             return DynamicIsland {
@@ -327,7 +333,7 @@ struct BotActivityWidget: Widget {
             } minimal: {
                 ActivityFace(bot: context.attributes, size: 22)
             }
-            .widgetURL(URL(string: "hermit://chat/\(context.attributes.profile)"))
+            .widgetURL(Self.chat(context.attributes))
             .keylineTint(color)
         }
     }

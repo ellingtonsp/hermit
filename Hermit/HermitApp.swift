@@ -29,9 +29,12 @@ struct HermitApp: App {
                 if let server = ProxyAuth.shared.pending { ProxySignInView(server: server).environment(store) }
             }
             .onOpenURL { url in
-                // From a Live Activity: hermit://chat/<profile>
+                // From a Live Activity, with the session it's for, or a widget: hermit://chat/<profile>?session=<id>
                 // From a widget: hermit://dictate/<profile> or hermit://call/<profile>
-                if url.host() == "chat", let profile = url.pathComponents.last { store.pendingProfile = profile }
+                if url.host() == "chat", let profile = url.pathComponents.last {
+                    let session = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "session" }?.value
+                    store.pendingOpen = ChatOpening(profile: profile, session: session)
+                }
                 if let action = BotAction(rawValue: url.host() ?? ""), let profile = url.pathComponents.last {
                     store.act(action, profile: profile)
                 }

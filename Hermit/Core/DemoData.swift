@@ -218,11 +218,31 @@ enum DemoData {
     /// Only DevOps is waiting on an approval, so the other chats end on their own content.
     static func control(for bot: Bot) -> PendingControl? {
         guard bot.profile == "devops" else { return nil }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["HERMES_APPROVAL"] == "jobs" { return jobsControl }
+        #endif
         return PendingControl(kind: "approval", promptId: "a", executionGeneration: 1,
                               command: "deploy rollback checkout --to 9:02",
                               description: "Roll checkout back to the 9:02 AM version",
                               choices: ["once", "deny", "session", "always"])
     }
+
+    /// Three jobs in one approval, as Hermes words them.
+    static let jobsControl: PendingControl = {
+        let tail = "runs on the bot's own model; results go to this chat"
+        let jobs = [
+            ProposedJob(index: 1, name: "Morning error check",
+                        summary: "\"Morning error check\" (every weekday at 8:00 AM, first run Mon 8:00 AM): Look through checkout's errors since yesterday and say what changed; \(tail)"),
+            ProposedJob(index: 2, name: "Certificate reminder",
+                        summary: "\"Certificate reminder\" (once, Mar 3 at 9:00 AM): Remind me that the store's certificate runs out in a week; \(tail)"),
+            ProposedJob(index: 3, name: "Friday cost report",
+                        summary: "\"Friday cost report\" (Fridays at 4:00 PM, first run Fri 4:00 PM): Add up this week's hosting costs, compare them with last week's, and list anything that grew by more than a tenth, with the service, the amount and the likely reason for it; \(tail)"),
+        ]
+        return PendingControl(kind: "approval", promptId: "jobs", executionGeneration: 1, command: "<cronjob_manage> (schedule \"Morning error check\")",
+                              description: (["Schedule these 3 jobs:"] + jobs.map { "\($0.index). \($0.summary)" }
+                                            + ["Why: you said \"keep an eye on checkout for me\""]).joined(separator: "\n"),
+                              choices: ["once", "deny", "session", "always"], jobs: jobs)
+    }()
 
     // MARK: Replies
 

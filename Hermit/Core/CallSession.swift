@@ -519,7 +519,7 @@ final class CallSession: NSObject {
 
         if let control = chat.pendingControl, promptSpoken != control.promptId {
             promptSpoken = control.promptId
-            speak("Tell the caller you need their OK on the phone screen for this: \(control.description ?? control.question ?? "the next step").")
+            speak("Tell the caller you need their OK on the phone screen for this: \(control.choosesJobs ? "the jobs it wants to schedule" : control.description ?? control.question ?? "the next step").")
             return
         }
 

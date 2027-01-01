@@ -480,6 +480,29 @@ Why things are built the way they are, and the traps already hit. Check here bef
   `answer` closure at launch and the extension only builds the buttons. It requires an unlocked phone, like the
   notification's Allow. The bridge sends `prompt` and `generation` only for an approval whose words can be
   shown, so a question or something private has no buttons anywhere. Other decisions stay in notifications.
+- **Several jobs on one approval** (Hermes 1.1.0 and later). When a bot proposes more than one job in a turn, Hermes sends one
+  approval with `jobs`, and refuses an Allow without `include`, the numbers to keep. Only the chat's card can show
+  and choose them, so `one_tap` keeps the buttons off the notification, the activity and the widget, and all three open the chat.
+  `kept_jobs` checks `include` against the jobs listed, and refuses an older app's bare Allow in words. `/controls` says
+  `choosesJobs`, because an older bridge drops `include`: without it the card offers only Deny. That older bridge also still
+  puts Allow outside the chat, where Hermes refuses it and the app says to open the chat (`ApprovalAnswer.choose`).
+  - The card leaves out "Allow for This Chat" and "Always Allow", and `kept_jobs` refuses both for a list, since with either
+    Hermes saves later jobs with no card at all. **One job on its own is a plain approval**, and still offers them: there,
+    "Allow for This Chat" covers every job the bot schedules later in that chat, not only the one shown, as Hermes defines it.
+  - Every job's details show in full, and the button counts them ("Allow all 3"). Cut short, a job hid where its results
+    go, which Hermes puts last, and a long list can run off the top of the screen.
+  - **Side chats:** Hermes counts the API server as unattended, so a bot asked in a side chat saves ordinary jobs with no approval at
+    all. That's Hermes's rule, and Hermit can't ask first. If a list ever does arrive there it can only be denied, since
+    `POST /v1/runs/<id>/approval` refuses `include`.
+  - No buttons doesn't mean no data: the push still carries its session, so a tap opens that chat and `push` can tell whether
+    the chat is about a private project. Questions do the same. The Live Activity's link names its session too; the widgets'
+    links name only the bot, since their saved items have no session.
+  - What's left out is kept in `ChatModel`, not the card: a failed answer puts the card back, and a fresh one would have had
+    every job ticked again. An answer and a tick name the approval they were for, in case another took its place, and a
+    failed answer puts its card back only if nothing newer waits and the chat hasn't moved to another session.
+  - **Answered twice:** Hermes answers the second with a 200 and `already_resolved`, which read as success. The bridge turns it into a
+    409 with the code `already_answered`, and `HermesAPI.checkTaken` does for an older bridge and for runs.
+  - On the dashboard's own socket, which setup uses, an Allow without `include` saves every job. Setup denies such a list.
 - The app can start an activity only while it's open. For a turn begun elsewhere the bridge sends a `start`
   push to each device's `live_token` (the push-to-start token, sent with the device registration and left out
   while Live Activities are off). It waits three seconds first and starts nothing if the app registered one
@@ -758,7 +781,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
   bot saying so. `record_reader` falls back to the bot that last read a row in the area: one with no bots of its own had
   gone unread for two weeks. A failed mail search raises `MailUnread` and leaves the old brief, since "no mail found"
   made finished work look open, and an area that prepares would have drafted it again.
-- **Projects follow Watching (bridge 0.75.68).** Everything a project reads from Google goes through `project_gog`, which
+- **Projects follow Watching (bridge 0.75.69).** Everything a project reads from Google goes through `project_gog`, which
   raises `SourceOff` while `mail` or `google-calendar` is off. Both start off, and `calendar` is the phone's own calendar,
   a different switch. A brief keeps what it `seen`, and its basis says when mail wasn't, so turning the switch either way
   writes it again. Without mail the prompt gets `MAIL_UNSEEN`, drafts resting on mail stay as they were, and an item
@@ -1679,7 +1702,15 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
 
 - A job made over the API server delivers `local` unless told otherwise, which keeps the result inside Hermes:
   no chat message, so no notification. The brief passes `deliver: "bot-chat"`, and the screen mends one
-  made by builds 29 and 30 when it opens. Routines made in the Routines editor still deliver `local`.
+  made by builds 29 and 30 when it opens (`MorningBrief.mend`). It sends only what's wrong, and leaves any other delivery, such as
+  Telegram, alone, as does changing the time. Moving the brief to another bot makes a new one there, in that bot's chat.
+- The page saves from its controls' bindings, not `onChange`, which also fired when the page filled itself in.
+- The Routines editor sends `bot-chat` for a new routine only (`RoutineDraft.deliver`). An existing one is saved without
+  `deliver`, which leaves it alone, unless it's `local` and the person turns on the switch to send it to the chat. Routines
+  made in Hermit before this stay `local` until someone does. `RoutineDelivery` puts the rest in words and never
+  shows an address. Hermes can store a list there, which `CommaSeparated` reads.
+- A bot with no Bot Chat yet is fine: Hermes makes the chat on the first delivery, in 2026.9.24 (`--create-if-missing`)
+  and in 1.0 and later (`find_canonical_live_owner`). Read in its source, not run.
 - `bot-chat` doesn't post the output. It hands it to the bot as `[Cronjob "Morning brief" output … Review it,
   act on anything … and summarize]`, and the bot's answer is what reaches the chat and the notification. In
   the first live run a bot took it for another bot's work brief and replied "Nothing new in this
