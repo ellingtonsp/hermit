@@ -59,23 +59,29 @@ struct HermesHealth: Decodable, Equatable, Sendable {
 
     static let tooOld = "Your Hermit plugin is too old to check Hermes. Update it in Settings, under Hermit plugin, then look here again."
 
+    /// What one key was told. Kept flat on purpose: as a `Result` of an optional, Swift 6.4's optimizer lost every answer on
+    /// its way out of the task group, so a release build said the plugin was too old. Debug builds were fine.
+    private enum Answer: Sendable {
+        case found(HermesHealth), tooOld, failed(String, any Error)
+    }
+
     /// Asks with each key at once. A device's own key hears about every bot, so it's the only one. With several bots' keys,
     /// one that's refused leaves its bot not known, and only all of them failing is a failure. Nil from an older bridge.
     static func ask(_ apis: [HermesAPI]) async throws -> HermesHealth? {
-        let answers = await withTaskGroup(of: (String, Result<HermesHealth?, any Error>).self) { group in
+        let answers = await withTaskGroup(of: Answer.self) { group in
             for api in apis {
                 group.addTask {
-                    do { return (api.profile, .success(try await api.hermesHealth())) } catch { return (api.profile, .failure(error)) }
+                    do { return try await api.hermesHealth().map { .found($0) } ?? .tooOld } catch { return .failed(api.profile, error) }
                 }
             }
             return await group.reduce(into: []) { $0.append($1) }
         }
         var parts: [HermesHealth] = [], unknown: [Bot] = [], failure: (any Error)?
-        for (profile, answer) in answers {
+        for answer in answers {
             switch answer {
-            case .success(let part?): parts.append(part)
-            case .success(nil): return nil
-            case .failure(let error): unknown.append(Bot(profile: profile)); failure = error
+            case .found(let part): parts.append(part)
+            case .tooOld: return nil
+            case .failed(let profile, let error): unknown.append(Bot(profile: profile)); failure = error
             }
         }
         if parts.isEmpty, let failure { throw failure }

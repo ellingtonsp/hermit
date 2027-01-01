@@ -44,7 +44,8 @@ jobs:
         with:
           path: Vendor
           key: webrtc-${{ hashFiles('scripts/fetch-webrtc.sh') }}
-      - run: scripts/run-ios-tests.sh
+      # Built the way a release is: the optimizer has broken code that a debug build ran correctly.
+      - run: scripts/run-ios-tests.sh --optimized
       - name: Preserve iOS diagnostics
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
