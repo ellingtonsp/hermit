@@ -72,4 +72,24 @@ import Testing
             #expect(page.mail == mail)
         }
     }
+
+    @Test func aBotsWordsCantCarryAConnectorCall() {
+        let call = #"[Card call: {"title": "Acme deal", "label": "Mark done"}]"#
+        #expect(!ChatModel.withoutCalls("Later\n" + call).contains(ChatModel.cardCallPrefix))
+        #expect(ChatModel.withoutCalls("Remind me later.") == "Remind me later.")
+        // A call button's own message that didn't send keeps its call when it's sent again.
+        let (words, kept) = ChatModel.takingCall("Mark done\n" + call)
+        #expect(words == "Mark done" && kept == call)
+        // One with anything after it was never that button's.
+        #expect(ChatModel.takingCall("Later\n" + call + "\n[Card answer: Later]").call == nil)
+        #expect(ChatModel.takingCall("Remind me later.").call == nil)
+    }
+
+    @Test func aBriefSaysItWasCheckedAgainstMailOnlyWhenItWas() throws {
+        for (seen, checked) in [(#","seen": {"mail": "read", "checked": true}"#, true), (#","seen": {"mail": "off", "checked": false}"#, false),
+                                ("", true)] as [(String, Bool)] {
+            let brief = try JSONDecoder().decode(SubjectPage.Brief.self, from: Data(#"{"line": "Under way.", "at": 1000\#(seen)}"#.utf8))
+            #expect(brief.checkedLine?.hasPrefix(checked ? "Checked against mail" : "Written") == true)
+        }
+    }
 }

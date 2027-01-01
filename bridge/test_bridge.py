@@ -1862,6 +1862,8 @@ class AreaConnectorTests(RecordTests):
         self.assertEqual(bridge.all_connectors(), [{"kind": "mcp:wispr-flow", "name": "Wispr Flow", "bots": ["sales-lead"]}])
         bridge.change_area({"name": "Sales", "apps": ["gmail", "mcp:wispr-flow", "mcp:Bad Name!", "nonsense"]})
         self.assertEqual(bridge.load_projects()["areas"]["sales"]["apps"], ["gmail", "mcp:wispr-flow"])
+        self.assertNotIn("Gmail", bridge.area_apps_note(bridge.load_projects()["areas"]["sales"], "sales-lead"))  # off in Watching
+        self.enterContext(mock.patch.object(bridge, "watching_on", return_value=True))
         note = bridge.area_apps_note(bridge.load_projects()["areas"]["sales"], "sales-lead")
         self.assertIn("Its work lives in Gmail.", note)
         self.assertIn("Search your Wispr Flow connector too", note)
@@ -1910,6 +1912,46 @@ class AreaConnectorTests(RecordTests):
         brief = {"actions": [{"text": "Reply to Pam", "who": "you", "evidence": [{"kind": "mail", "url": "m1", "title": "Hi", "at": self.noon}]}]}
         bridge.prepare_actions("birch", brief, [], post=lambda *a: posts.append(a) or 200, now=self.noon)
         self.assertIn("Search your Wispr Flow connector too", posts[0][3]["input"])
+
+    def test_a_bot_isnt_sent_to_look_in_mail_or_a_calendar_thats_off(self):
+        store = bridge.load_projects()
+        store["areas"]["sales"]["apps"] = ["gmail", "calendar", "mcp:gmail", "mcp:google-calendar", "mcp:wispr-flow"]
+        bridge.write_json(self.path, store)
+        area, project = store["areas"]["sales"], store["projects"]["birch"]
+        brief = {"actions": [{"text": "Meet Pam", "who": "you", "evidence": [{"kind": "note", "title": "Hi", "at": self.noon}]}]}
+        connectors = lambda *_a, **_k: {"gmail", "google-calendar", "wispr-flow"}
+
+        def asks():
+            posts, runs = [], []
+            with bridge.projects_lock:
+                fresh = bridge.load_projects()
+                fresh["projects"]["birch"].pop("prepared", None)
+                fresh["projects"]["birch"].pop("asked", None)
+                bridge.write_json(self.path, fresh)
+            bridge.prepare_actions("birch", brief, [], post=lambda *a: posts.append(a) or 200, now=self.noon)
+            return [bridge.look_ask(project, area, "sales-lead"), bridge.area_apps_note(area, "sales-lead"), posts[0][3]["input"]]
+
+        with mock.patch.object(bridge, "bot_connectors", side_effect=connectors):
+            with mock.patch.object(bridge, "watching_on", return_value=True):
+                look, where, prepare = asks()
+                self.assertIn("my mail, my calendar, my files and your connectors", look)
+                self.assertIn("Gmail", where)
+                self.assertIn("a time my calendar has free", prepare)
+                self.assertNotIn("Don't search", look + prepare)
+            with mock.patch.object(bridge, "watching_on", return_value=False):
+                look, where, prepare = asks()
+                self.assertIn("my files and your connectors", look)
+                self.assertNotIn("my mail", look)
+                for ask in (look, prepare):
+                    self.assertIn("Don't search or read my email or my calendar, with any tool", ask)
+                    self.assertNotIn("Gmail", ask)
+                    self.assertNotIn("Google Calendar", ask)
+                self.assertNotIn("Gmail", where)
+                self.assertIn("Wispr Flow", where)
+                self.assertNotIn("my calendar has free", prepare)
+            with mock.patch.object(bridge, "watching_on", side_effect=lambda source: source == "mail"):
+                self.assertEqual([k for k in area["apps"] if bridge.may_look_in(k)], ["gmail", "mcp:gmail", "mcp:wispr-flow"])
+                self.assertIn("Don't search or read my calendar, with any tool", bridge.leave_out())
 
     def test_a_nudge_goes_to_the_bots_chat_with_the_page_it_came_from(self):
         posts = []
@@ -2807,6 +2849,99 @@ class DecisionTests(BuildTests):
         self.assertEqual(bridge.thread_read(self.ME, "t1", {}, opened=True)["newest"]["id"], "a1")
         with mock.patch.object(bridge, "load_projects", side_effect=AssertionError("looked for mail to read")):
             self.assertEqual(bridge.note_waiting_mail(), 0)
+
+    def test_preparing_ahead_stops_when_mail_is_turned_off_partway(self):
+        card = lambda n: {"card": {"title": f"Email {n}", "url": f"https://mail.google.com/mail/?authuser={self.ME}#all/{n}a238f5e75912a89"}}
+        read = []
+
+        def note(_account, message):
+            read.append(message)
+            self.watched = set()
+        noon = datetime.datetime.now().replace(hour=12)
+        clock = mock.Mock(wraps=datetime.datetime)
+        clock.now.return_value = noon
+        with mock.patch.object(bridge, "mail_note", side_effect=note), mock.patch.object(bridge, "area_waiting", return_value=[card(1), card(2)]), \
+                mock.patch.object(bridge, "load_projects", return_value={"areas": {"sales": {}}}), \
+                mock.patch.object(bridge, "load_mail_notes", return_value={}), mock.patch.object(bridge.datetime, "datetime", clock):
+            self.assertEqual(bridge.note_waiting_mail(), 1)
+        self.assertEqual(read, ["1a238f5e75912a89"])
+
+    def test_a_page_cant_read_mail_by_being_on_screen_while_its_off(self):
+        self.watched = set()
+        with self.assertRaisesRegex(bridge.VoiceError, "Mail is off in Watching"):
+            bridge.opened_by_itself({"auto": ["1"]})
+        for asked in ({}, {"auto": ["0"]}):  # a tap, or build 60
+            self.assertIsNone(bridge.opened_by_itself(asked))
+        self.watched = {"mail"}
+        self.assertIsNone(bridge.opened_by_itself({"auto": ["1"]}))
+
+    def test_a_brief_says_whether_it_was_checked_against_mail(self):
+        name = self.project()
+        self.watched = set()
+        self.assertIs(self.write(name, mail=False)["brief"]["seen"]["checked"], False)
+        # Mail comes back on: the page doesn't claim it until it's written again.
+        self.watched = {"mail", "google-calendar"}
+        with mock.patch.object(bridge, "start_brief", return_value=True):
+            page = bridge.subject_view(name)
+        self.assertEqual((page["brief"]["seen"]["checked"], page["mail"]), (False, None))
+        page = self.write(name)
+        self.assertEqual((page["brief"]["seen"]["checked"], page["mail"]), (True, "read"))
+
+    def test_who_started_a_thread_isnt_called_its_newest_sender(self):
+        name = self.project()
+        self.write(name)
+        self.assertEqual(next(e for e in self.wrote[0][1]["evidence"] if e["id"] == "m1")["newest message from"], "Dana <dana@acme.io>")
+        with mock.patch.object(bridge, "thread_read", return_value={"people": [], "newest": None}):
+            self.write(name)
+        shown = next(e for e in self.wrote[0][1]["evidence"] if e["id"] == "m1")
+        self.assertEqual((shown["started by"], shown["newest message from"]), ("Dana", "not known"))
+
+    def test_a_switch_moved_while_writing_never_empties_drafts(self):
+        name = self.project()
+        [draft] = self.write(name, [self.LETTER], actions=[self.REPLY])["drafts"]
+        kept, slug = self.kept(name), bridge.subject_slug(name)
+        # Turned off after the brief was written with mail, before or during the drafts.
+        self.watched = set()
+        bridge.write_drafts(slug, [], self.mail(), [])
+        self.assertEqual((self.kept(name)["drafts"], self.kept(name)["drafted"]), (kept["drafts"], kept["drafted"]))
+        self.watched = {"mail", "google-calendar"}
+        other = {**self.REPLY, "text": "Send Dana the plan", "evidence": ["m1", "o1"]}
+
+        def turned_off(*_a, **_k):
+            self.watched = set()
+            return {"choices": [{"message": {"content": "{\"drafts\": []}"}}]}
+        store = bridge.load_projects()
+        store["projects"][slug]["brief"]["actions"].append({**store["projects"][slug]["brief"]["actions"][0], **{"text": other["text"], "evidence": [
+            {"kind": "you", "title": "You", "at": 5.0}]}})
+        bridge.write_json(bridge.PROJECTS, store)
+        with mock.patch.object(bridge, "front_request", side_effect=turned_off) as asked:
+            bridge.write_drafts(slug, [], self.mail(), [])
+        asked.assert_called_once()
+        self.assertEqual((self.kept(name)["drafts"], self.kept(name)["drafted"]), (kept["drafts"], kept["drafted"]))
+        # And on again after one written without it: what came from mail stays until there's a brief that read it.
+        self.write(name, mail=False)
+        self.watched = {"mail", "google-calendar"}
+        bridge.write_drafts(slug, [], [], [])
+        self.assertEqual([d["id"] for d in self.kept(name)["drafts"]], [draft["id"]])
+
+    def test_turning_the_calendar_on_considers_what_went_without_it_once(self):
+        name = self.project()
+        slug = bridge.subject_slug(name)
+        item = {"text": "Set aside time for the plan", "who": "you", "evidence": ["o1"]}
+        self.watched = {"mail"}
+        self.write(name, actions=[item])
+        self.assertEqual(len(self.wrote), 2)
+        self.assertFalse(bridge.missed_calendar(self.kept(name)))
+        self.write(name, actions=[item])
+        self.assertEqual(len(self.wrote), 1)  # looked at already
+        self.watched = {"mail", "google-calendar"}
+        self.assertTrue(bridge.missed_calendar(self.kept(name)))  # which has the page written again
+        self.write(name, actions=[item])
+        self.assertEqual(len(self.wrote), 2)
+        self.assertIn("busy", self.wrote[1][1])
+        self.assertFalse(bridge.missed_calendar(self.kept(name)))
+        self.write(name, actions=[item])
+        self.assertEqual(len(self.wrote), 1)
 
     def test_what_was_prepared_from_mail_stays_when_its_turned_off(self):
         name = self.project()

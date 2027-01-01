@@ -336,7 +336,8 @@ asked about a project are told where the area lives.
 **Email and your calendar on a project page:** the page reads your Gmail only while **Mail** is on in Watching, and looks
 for clashes and free times only while **Google Calendar** is. With Mail off, the brief is written from cards and
 connectors, doesn't guess whether anyone replied, and the page says so in one line with a way to turn it on. What was
-already prepared stays. If Mail is on and couldn't be read, the page says that instead.
+already prepared stays, and an email notice on the page waits for you to tap **Read the email**. Bots looking into the
+project are told to leave your email or calendar alone, but a bot's own tools aren't blocked. If Mail is on and couldn't be read, the page says that instead.
 
 **Finished stages and what's worth raising:** in the area editor you can pick the stages that mean a project is over,
 in your own words and any language, and write a few lines on what to bring up, such as "Once a trip is over, only raise

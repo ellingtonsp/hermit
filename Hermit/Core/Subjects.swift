@@ -229,8 +229,10 @@ struct SubjectPage: Decodable, Sendable {
         var questions: [String]?
         /// Choices only you can make, with the answers worth picking from. Nil from an older bridge.
         var decisions: [Decision]?
-        /// When it was written, after checking the mail.
+        /// When it was written.
         let at: Double?
+        /// What it was written from. Nil from an older bridge, which always checked the mail.
+        var seen: Seen?
         /// What fits this project at a glance. Nil when nothing does, or from an older bridge.
         var dashboard: ProjectDashboard?
 
@@ -242,6 +244,16 @@ struct SubjectPage: Decodable, Sendable {
             var suggest: String?
             var why: String?
             var evidence: [Evidence]
+        }
+
+        struct Seen: Decodable, Sendable, Hashable { var checked: Bool? }
+
+        /// The small line under what's true now.
+        var checkedLine: String? {
+            at.map {
+                (seen?.checked == false ? "Written " : "Checked against mail ")
+                    + Date(timeIntervalSince1970: $0).formatted(.relative(presentation: .named))
+            }
         }
 
         /// Everything to put to you, choices first.

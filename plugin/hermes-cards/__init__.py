@@ -649,6 +649,8 @@ def build_card(args):
             raise ValueError("due is more than a year away: check the year")
         if "info" not in card:  # one that only tells waits on no one, so it has no day to wait for
             card["due"] = due
+    if CARD_CALL in json.dumps(card, ensure_ascii=False):
+        raise ValueError(f"a card can't hold {CARD_CALL!r}, which the app writes itself: use call on a button to run a connector tool")
     return card
 
 
@@ -658,7 +660,24 @@ def build_card(args):
 CALL_TOOL = re.compile(r"mcp__[A-Za-z0-9_-]{1,60}")
 MAX_CALL_ARGS = 4000
 MAX_SHOWN = 1500
-CARD_CALL = re.compile(r"^\[Card call: (\{.*\})\]$", re.MULTILINE)
+CARD_CALL = "[Card call:"
+
+
+def tapped_call(user_message: str) -> dict | None:
+    """What a tapped calling button sent, or None for any other message. The whole message has to be what the app writes
+    for one and nothing else: the button's label, then the call, then the app's own mark. An ordinary button, a
+    suggested message or an edited draft carries a bot's words, which could hold a call the owner was never asked about."""
+    text = (user_message or "").rstrip(" \n")
+    if not text.endswith(APP_MARKER):
+        return None
+    label, _, call = text.rstrip(APP_MARKER).strip().partition("\n")
+    if not call.startswith(CARD_CALL + " {") or not call.endswith("}]") or "\n" in call:
+        return None
+    try:
+        asked = json.loads(call[len(CARD_CALL):-1])
+    except ValueError:
+        return None
+    return asked if _text(asked.get("label")) == _text(label) else None
 
 
 def build_call(raw: dict) -> dict | None:
@@ -706,14 +725,9 @@ def find_card_call(history, title: str, label: str) -> tuple[dict, dict] | None:
 
 def run_card_call(user_message: str, history, session_id=None) -> str | None:
     """What a tapped calling button did, as the turn's whole reply, or None when this isn't one."""
-    # The app ends every message with its marker, which would otherwise sit past the call line's closing bracket.
-    found = CARD_CALL.search((user_message or "").replace(APP_MARKER, ""))
-    if not found:
+    asked = tapped_call(user_message)
+    if asked is None:
         return None
-    try:
-        asked = json.loads(found.group(1))
-    except ValueError:
-        return "That button couldn't be read, so nothing ran."
     title, label = _text(asked.get("title")) or "", _text(asked.get("label")) or ""
     if _integrations().get("cardActions") is not True:
         return ("Nothing ran: card actions are off. They can be turned on in the Hermit app, in Settings → "

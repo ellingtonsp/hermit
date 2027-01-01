@@ -439,7 +439,7 @@ struct SubjectView: View {
     private var checkingLine: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("Checking mail and cards").foregroundStyle(Theme.secondary)
+            Text(page?.mail == "off" ? "Checking cards" : "Checking mail and cards").foregroundStyle(Theme.secondary)
         }
         .font(.system(size: scaled(14)))
     }
@@ -451,8 +451,8 @@ struct SubjectView: View {
                 SectionLabel(text: "Where it stands", tint: accent, symbol: "scope", help: Help.standing)
                 ProjectPanel(spacing: 12) {
                     ForEach(facts, id: \.self) { briefItem($0, symbol: "circle.fill", small: true) }
-                    if let at = brief.at {
-                        Text("Checked against mail \(Date(timeIntervalSince1970: at).formatted(.relative(presentation: .named)))")
+                    if let line = brief.checkedLine {
+                        Text(line)
                             .font(.system(size: scaled(12))).foregroundStyle(Theme.tertiary)
                     }
                 }

@@ -97,6 +97,8 @@ struct MailNoticeView: View {
     @State private var preview: MailPreview?
     @State private var note: MailNoteData?
     @State private var reading = true
+    /// Mail is off in Watching, so the email is read only when you ask.
+    @State private var waitsForTap = false
     @State private var whole = false
     @State private var confirming: RichCard.Action?
 
@@ -117,7 +119,7 @@ struct MailNoticeView: View {
             }
             buttons
         }
-        .task(id: notice.url) { await load() }
+        .task(id: notice.url) { await load(auto: true) }
         .asksBeforeCall($confirming) { perform($0) }
     }
 
@@ -147,6 +149,20 @@ struct MailNoticeView: View {
                 Text(summary).font(.system(size: scaled(17))).fixedSize(horizontal: false, vertical: true)
             } else if let says = preview?.says {
                 Text(says).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary).lineLimit(3)
+            }
+            if waitsForTap {
+                if let body = notice.body, !body.isEmpty {
+                    Text(body).font(.system(size: scaled(15))).foregroundStyle(Theme.secondary).lineLimit(4)
+                }
+                Button {
+                    waitsForTap = false
+                    reading = true
+                    Task { await load(auto: false) }
+                } label: {
+                    Text("Read the email").font(.system(size: scaled(13), weight: .semibold)).foregroundStyle(tint)
+                        .frame(minHeight: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             if reading {
                 HStack(spacing: 6) {
@@ -210,11 +226,16 @@ struct MailNoticeView: View {
         }
     }
 
-    private func load() async {
-        guard let api = store.bridgeAPI, let ref else { reading = false; return }
-        if preview == nil { preview = try? await api.mailMessage(account: ref.account, id: ref.id) }
-        if note == nil { note = try? await api.mailNote(account: ref.account, id: ref.id) }
-        reading = false
+    private func load(auto: Bool) async {
+        defer { reading = false }
+        guard let api = store.bridgeAPI, let ref else { return }
+        do {
+            if preview == nil { preview = try await api.mailMessage(account: ref.account, id: ref.id, auto: auto) }
+        } catch where auto && (error as? APIError)?.status == 409 {
+            waitsForTap = true
+            return
+        } catch {}
+        if note == nil { note = try? await api.mailNote(account: ref.account, id: ref.id, auto: auto) }
     }
 }
 

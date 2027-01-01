@@ -649,7 +649,8 @@ final class ChatModel {
         for line in unsaved where line.place == .failed {
             takeAway(line.id)
             mark(line.card)
-            send(line.input, card: line.card)
+            let (words, call) = Self.takingCall(line.input)
+            send(words, card: line.card, call: call)
         }
     }
 
@@ -735,8 +736,9 @@ final class ChatModel {
         loaded = false
     }
 
-    func send(_ text: String, mode: BusySend = .queue, card: UnsavedLine.Card? = nil) {
-        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// `call` is for a button that runs a connector, once you've said yes to it. Nothing else may carry such a call.
+    func send(_ text: String, mode: BusySend = .queue, card: UnsavedLine.Card? = nil, call: String? = nil) {
+        let input = Self.withoutCalls(text.trimmingCharacters(in: .whitespacesAndNewlines)) + (call.map { "\n" + $0 } ?? "")
         guard !input.isEmpty else { return }
         // A dictated message just before this one is still waiting on its tidy, and goes first.
         if isRunning || !tidying.isEmpty {
@@ -1046,19 +1048,35 @@ final class ChatModel {
             saveAnswers()
         }
         struct Tap: Encodable { let title: String; let label: String; let inputs: [String: CardValue]?; let decision: String? }
-        let call = (try? JSONEncoder().encode(Tap(title: title, label: action.label, inputs: action.inputs, decision: card?.decision?.token ?? (card == nil ? nil : id))))
+        let tap = (try? JSONEncoder().encode(Tap(title: title, label: action.label, inputs: action.inputs, decision: card?.decision?.token ?? (card == nil ? nil : id))))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        send(action.label + "\n" + Self.cardCallPrefix + " " + call + "]", card: answer)
+        send(action.label, card: answer, call: Self.cardCallPrefix + " " + tap + "]")
     }
 
     nonisolated static let cardCallPrefix = "[Card call:"
+
+    /// A message with any connector call in it made plain words. A bot writes what its buttons and suggestions send, and
+    /// a call in there would run with nobody asked.
+    nonisolated static func withoutCalls(_ text: String) -> String {
+        text.replacingOccurrences(of: cardCallPrefix, with: "(Card call:")
+    }
+
+    /// A message that's being sent again, with the call you said yes to when it's a calling button's. That's its last
+    /// line, and only such a button's message has one.
+    nonisolated static func takingCall(_ input: String) -> (words: String, call: String?) {
+        guard let start = input.range(of: "\n" + cardCallPrefix, options: .backwards),
+              !input[start.upperBound...].contains("\n") else { return (input, nil) }
+        return (String(input[..<start.lowerBound]), String(input[start.lowerBound...].dropFirst()))
+    }
+
     /// What Hermes keeps in place of a turn a plugin answered itself, such as a card call. Never shown.
     nonisolated static let withheldPrompt = "[Message withheld: a pre_llm_call policy hook blocked it.]"
 
     /// Throws when the Mac can't be asked, so a card can tell that from a Mac with no Gmail account.
-    func mailAccounts() async throws -> [MailAccount] {
+    /// `auto` is for a page that asks only by being on screen, which the Mac refuses while Mail is off in Watching.
+    func mailAccounts(auto: Bool = false) async throws -> [MailAccount] {
         guard let api else { throw APIError(status: 0, message: "Pair Hermes first.") }
-        return try await api.mailAccounts()
+        return try await api.mailAccounts(auto: auto)
     }
 
     /// Sends the email directly from the Mac. The agent only hears about it afterwards, so a turn
@@ -1266,6 +1284,7 @@ final class ChatModel {
     /// `quote` is what the message replies to, only so it can go back in the box if the files don't arrive.
     func send(_ text: String, attachments: [PendingAttachment], mode: BusySend = .queue, tidy: TidyLater? = nil,
               quote: String? = nil) {
+        let text = Self.withoutCalls(text)
         if store?.isDemo != true, api == nil {
             composer.giveBack(Self.split(text).text, attachments: attachments, quote: quote)
             errorText = Self.noKey

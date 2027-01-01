@@ -179,13 +179,13 @@ struct DecisionDeck: View {
                              perform: { action, final in inChat(action, final: final, on: card, chat: chat) },
                              mail: chat, mailCard: card.message,
                              solo: chat.soloJobs[card.message], soloTaken: chat.soloTaken.contains(card.message),
-                             onSoloTake: { talk in chat.takeSolo(onCard: card.message, talk: talk) })
+                             onSoloTake: { talk in chat.takeSolo(onCard: card.message, talk: talk) }, onPage: true)
             } else if let bot = bot(card), let full = card.card {
                 // A card from another of the bot's chats, such as a routine's: its buttons run through the Mac,
                 // for that chat, and the bot hears how it went there.
                 RichCardView(card: full, answered: tray.items.first { $0.id == card.id }?.job?.isFailed == true ? nil : handled[card.id],
                              perform: { action, final in act(action, final: final, on: card, bot: bot) },
-                             mail: store.chat(for: bot), mailCard: card.message, mailSession: card.session, asksHere: false)
+                             mail: store.chat(for: bot), mailCard: card.message, mailSession: card.session, asksHere: false, onPage: true)
             } else {
                 // Its chat isn't the one loaded here, so the card is a tap away.
                 Button { open(card) } label: {

@@ -18,6 +18,9 @@ struct RichCardView: View {
     var onSoloTake: ((Bool) -> Void)? = nil
     /// Off where a button that runs a connector only opens the card's chat, which asks there.
     var asksHere = true
+    /// On for a project's or area's page, which doesn't ask Gmail for your addresses while Mail is off in Watching. Send
+    /// asks for them then, and shows the one it goes from before sending.
+    var onPage = false
     @Environment(\.openURL) private var openURL
     @Environment(\.shownProject) private var shownProject
     @Environment(\.cardInset) private var cardInset
@@ -191,7 +194,7 @@ struct RichCardView: View {
         .onAppear { if inputs.isEmpty { inputs = CardBlocksView.defaults(card.blocks) } }
         .task(id: isDraft) {
             // Asked again on coming back into view while there are none, in case the Mac was out of reach.
-            if isDraft, accounts.isEmpty, let mail { accounts = (try? await mail.mailAccounts()) ?? [] }
+            if isDraft, accounts.isEmpty, let mail { accounts = (try? await mail.mailAccounts(auto: onPage)) ?? [] }
         }
         .foregroundStyle(Theme.primary)
         .environment(\.cardTint, tint)
