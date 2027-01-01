@@ -17,7 +17,8 @@ Last updated 2026-12-31. Update this when something is confirmed, breaks, or the
 - **Tested:** the bridge and app tests, with a stand-in computer. **Simulator, in the demo:** the changed pages on iPhone and
   iPad, default and largest text.
 - **Not tested:** a real phone, a real bridge, a real call or a routine really moved, a Linux server, and the Mac app
-  beyond building it. The questions, failed saves and bots from elsewhere were only tested in code, not seen on a screen.
+  beyond building it. The question for one routine was seen and answered in the demo. The one
+  for several, a muted one, failed saves and bots from elsewhere were only tested in code.
 
 ## Hermit does what it says (2026-12-31, bridge 0.75.69)
 
