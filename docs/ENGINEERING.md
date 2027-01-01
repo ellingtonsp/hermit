@@ -449,10 +449,22 @@ Why things are built the way they are, and the traps already hit. Check here bef
   `kept_jobs` checks `include` against the jobs listed, and refuses an older app's bare Allow in words. `/controls` says
   `choosesJobs`, because an older bridge drops `include`: without it the card offers only Deny. That older bridge also still
   puts Allow outside the chat, where Hermes refuses it and the app says to open the chat (`ApprovalAnswer.choose`).
-  - The card leaves out "Allow for This Chat" and "Always Allow", since both let later jobs be saved with no card at all.
-  - `POST /v1/runs/<id>/approval` refuses `include`, so a side chat could only deny. Hermes shows no such card there anyway.
+  - The card leaves out "Allow for This Chat" and "Always Allow", and `kept_jobs` refuses both for a list, since with either
+    Hermes saves later jobs with no card at all. **One job on its own is a plain approval**, and still offers them: there,
+    "Allow for This Chat" covers every job the bot schedules later in that chat, not only the one shown, as Hermes defines it.
+  - Every job's details show in full, and the button counts them ("Allow all 3"). Cut short, a job hid where its results
+    go, which Hermes puts last, and a long list can run off the top of the screen.
+  - **Side chats:** Hermes counts the API server as unattended, so a bot asked in a side chat saves ordinary jobs with no approval at
+    all. That's Hermes's rule, and Hermit can't ask first. If a list ever does arrive there it can only be denied, since
+    `POST /v1/runs/<id>/approval` refuses `include`.
+  - No buttons doesn't mean no data: the push still carries its session, so a tap opens that chat and `push` can tell whether
+    the chat is about a private project. Questions do the same. The Live Activity's link names its session too; the widgets'
+    links name only the bot, since their saved items have no session.
   - What's left out is kept in `ChatModel`, not the card: a failed answer puts the card back, and a fresh one would have had
-    every job ticked again. An answer also names the approval it was for, in case another took its place.
+    every job ticked again. An answer and a tick name the approval they were for, in case another took its place, and a
+    failed answer puts its card back only if nothing newer waits and the chat hasn't moved to another session.
+  - **Answered twice:** Hermes answers the second with a 200 and `already_resolved`, which read as success. The bridge turns it into a
+    409 with the code `already_answered`, and `HermesAPI.checkTaken` does for an older bridge and for runs.
   - On the dashboard's own socket, which setup uses, an Allow without `include` saves every job. Setup denies such a list.
 - The app can start an activity only while it's open. For a turn begun elsewhere the bridge sends a `start`
   push to each device's `live_token` (the push-to-start token, sent with the device registration and left out
@@ -1627,7 +1639,9 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
 
 - A job made over the API server delivers `local` unless told otherwise, which keeps the result inside Hermes:
   no chat message, so no notification. The brief passes `deliver: "bot-chat"`, and the screen mends one
-  made by builds 29 and 30 when it opens.
+  made by builds 29 and 30 when it opens (`MorningBrief.mend`). It sends only what's wrong, and leaves any other delivery, such as
+  Telegram, alone, as does changing the time. Moving the brief to another bot makes a new one there, in that bot's chat.
+- The page saves from its controls' bindings, not `onChange`, which also fired when the page filled itself in.
 - The Routines editor sends `bot-chat` for a new routine only (`RoutineDraft.deliver`). An existing one is saved without
   `deliver`, which leaves it alone, unless it's `local` and the person turns on the switch to send it to the chat. Routines
   made in Hermit before this stay `local` until someone does. `RoutineDelivery` puts the rest in words and never

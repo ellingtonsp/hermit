@@ -13,9 +13,7 @@ struct ApprovalCard: View {
 
     private var keptCount: Int { control.jobs.count { !leftOut.contains($0.index) } }
     private var canAllow: Bool { !control.choosesJobs || (problem == nil && keptCount > 0) }
-    private var allowTitle: String {
-        control.jobs.isEmpty || keptCount == control.jobs.count || keptCount == 0 ? "Allow" : "Allow \(keptCount) of \(control.jobs.count)"
-    }
+    private var allowTitle: String { control.allowTitle(leavingOut: leftOut) }
 
     private func title(for choice: String) -> String {
         switch choice {
@@ -119,12 +117,9 @@ private struct ProposedJobRow: View {
     let job: ProposedJob
     let isKept: Bool
     let toggle: () -> Void
-    @State private var showsAll = false
 
     var body: some View {
         let parts = job.parts
-        // About four lines on a phone. The rest is a tap away, since it's all part of what's agreed to.
-        let isLong = parts.detail.count > 150 || parts.detail.contains(where: \.isNewline)
         HStack(alignment: .top, spacing: 12) {
             Button(action: toggle) {
                 Image(systemName: isKept ? "checkmark.circle.fill" : "circle")
@@ -141,8 +136,9 @@ private struct ProposedJobRow: View {
                         if let when = parts.when {
                             Text(when).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
                         }
+                        // Never cut short: it's all part of what's agreed to, and where results go comes last.
                         Text(parts.detail).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
-                            .lineLimit(isLong && !showsAll ? 3 : nil)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,11 +146,6 @@ private struct ProposedJobRow: View {
                 }
                 .accessibilityAddTraits(isKept ? .isSelected : [])
                 .accessibilityHint(isKept ? "Leaves this job out" : "Puts this job back")
-                if isLong {
-                    Button(showsAll ? "Show less" : "Show all") { showsAll.toggle() }
-                        .font(.system(size: scaled(14), weight: .medium))
-                        .accessibilityLabel("\(showsAll ? "Show less" : "Show all") of \(job.name)")
-                }
             }
             .opacity(isKept ? 1 : 0.5)
         }

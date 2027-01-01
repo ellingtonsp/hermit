@@ -4884,12 +4884,13 @@ class DecisionPushTests(unittest.TestCase):
         extra = bridge.approval_push("s1", {"prompt_id": "p1", "description": "Run it"}, 7)
         self.assertEqual(extra["category"], "hermit.approval")
         self.assertEqual(extra["data"], {"kind": "approval", "session": "s1", "prompt": "p1", "generation": 7})
-        self.assertEqual(bridge.approval_push("s1", {"prompt_id": "p1", "question": "Which?"}, 7), {})
+        # No buttons, but still the chat it's in.
+        self.assertEqual(bridge.approval_push("s1", {"prompt_id": "p1", "question": "Which?"}, 7), {"data": {"session": "s1"}})
 
     def test_an_approval_listing_jobs_opens_the_chat_everywhere(self):
         """A bare Allow can't say which jobs to keep, so none is offered outside the chat."""
         prompt = {"prompt_id": "p1", "description": "Schedule these 2 jobs:\n1. ...", "jobs": JOBS}
-        self.assertEqual(bridge.approval_push("s1", prompt, 7), {})
+        self.assertEqual(bridge.approval_push("s1", prompt, 7), {"data": {"session": "s1"}})
         self.assertEqual(bridge.prompt_words(prompt), "Schedule 2 jobs: Sweep, Acme deal")
         self.assertFalse(bridge.one_tap(prompt | {"jobs": "unreadable"}))
         self.assertEqual(bridge.prompt_words({"jobs": "unreadable"}), "Schedule some jobs")
@@ -4906,6 +4907,34 @@ class DecisionPushTests(unittest.TestCase):
             needs = bridge.inbox_item("p", "s1", {"read": {}, "marked": []})["needs"]
         self.assertEqual(needs, [{"kind": "approval", "title": "Schedule 2 jobs: Sweep, Acme deal"},
                                  {"kind": "approval", "title": "Run it", "prompt": "p2", "generation": 7}])
+
+    def sent(self, private):
+        """What a phone gets for an approval that lists jobs, in a chat that is or isn't about something private."""
+        prompt = {"prompt_id": "p1", "description": "x", "jobs": JOBS}
+        with mock.patch.object(bridge, "use_relay", return_value=True), \
+                mock.patch.object(bridge, "homes", return_value={"family": pathlib.Path("/nowhere")}), \
+                mock.patch.object(bridge, "bot_info", return_value={"title": "Family"}), \
+                mock.patch.object(bridge, "small_avatar", return_value=None), mock.patch.object(bridge, "badge_count", return_value=1), \
+                mock.patch.object(bridge, "load_devices", return_value=[{"token": "t"}]), mock.patch.object(bridge, "settle_devices"), \
+                mock.patch.object(bridge, "is_muted", return_value=False), mock.patch.object(bridge, "arrives_quietly", return_value=False), \
+                mock.patch.object(bridge, "integration_on", return_value=True), mock.patch.object(bridge, "load_projects"), \
+                mock.patch.object(bridge, "private_names", return_value={"taxes"}), \
+                mock.patch.object(bridge, "private_rows", return_value=({"s1": private}, set())), \
+                mock.patch.object(bridge, "sealed_alert", side_effect=lambda device, payload: payload) as sealed, \
+                mock.patch.object(bridge, "relay_send", return_value="200"):
+            bridge.push("family", f"Needs your OK: {bridge.prompt_words(prompt)}", **bridge.approval_push("s1", prompt, 7))
+        return sealed.call_args.args[1]
+
+    def test_a_list_of_jobs_opens_its_own_chat_and_says_nothing_private(self):
+        shown = self.sent(private=False)
+        self.assertEqual(shown["session"], "s1")
+        self.assertEqual(shown["aps"]["alert"]["body"], "Needs your OK: Schedule 2 jobs: Sweep, Acme deal")
+        hidden = self.sent(private=True)
+        self.assertEqual(hidden["session"], "s1")
+        self.assertNotIn("Acme", json.dumps(hidden))
+        for payload in (shown, hidden):
+            self.assertNotIn("category", payload["aps"])
+            self.assertNotIn("prompt", payload)
 
     def reply(self, needs):
         with mock.patch.object(bridge, "LIVE_CARD_SECONDS", 0), \
@@ -10063,7 +10092,7 @@ class ApprovalAnswerTests(unittest.TestCase):
         self.watch.call.assert_called_once_with("approval.respond", choice="once", execution_generation=7, prompt_id="p2")
 
     def test_a_malformed_choice_never_reaches_hermes(self):
-        for include in (None, [], "1", 1, {"1": 1}, [True], [1.0], ["1"], [0], [-1], [1, 1], [3], [1, 3], list(range(1, 60))):
+        for include in (None, [], "1", 1, {"1": 1}, [True], [1.0], ["1"], [0], [-1], [1, 1], [3], [1, 3], [1, 2, 3], list(range(1, 2000))):
             status, body = self.answer(include=include)
             self.assertEqual((status, body["error"]["message"][:21]), (409, "Nothing was scheduled"), include)
             self.watch.call.assert_not_called()
@@ -10074,7 +10103,33 @@ class ApprovalAnswerTests(unittest.TestCase):
     def test_a_prompt_the_bridge_doesnt_hold_is_left_to_hermes(self):
         self.assertEqual(self.answer(prompt="p9", include=[1, 2])[0], 200)
         self.assertEqual(self.watch.call.call_args.kwargs["include"], [1, 2])
-        self.assertEqual(self.answer(prompt="p9", include=list(range(1, 60)))[0], 409)
+        self.assertEqual(self.answer(prompt="p9", include=list(range(1, 201)))[0], 200)
+        self.assertEqual(self.answer(prompt="p9", include=list(range(1, 2000)))[0], 409)
+
+    def test_a_long_list_can_be_kept_whole(self):
+        self.watch.pending["p3"] = {"prompt_id": "p3", "description": "x",
+                                    "jobs": [{"index": n, "name": f"Job {n}", "summary": "x"} for n in range(1, 1202)]}
+        self.assertEqual(self.answer(prompt="p3", include=list(range(1, 1202)))[0], 200)
+        self.assertEqual(len(self.watch.call.call_args.kwargs["include"]), 1201)
+        self.assertEqual(self.answer(prompt="p3", include=list(range(1, 1203)))[0], 409)
+
+    def test_a_list_of_jobs_never_allows_later_ones(self):
+        """Hermes takes both, and then saves later jobs with no approval. One plain approval still can."""
+        for choice in ("session", "always"):
+            for prompt in ("p1", "p9"):
+                status, body = self.answer(choice=choice, prompt=prompt, include=[1])
+                self.assertEqual((status, body["error"]["message"][:21]), (409, "Nothing was scheduled"))
+                self.watch.call.assert_not_called()
+            self.assertEqual(self.answer(choice=choice, prompt="p2")[0], 200)
+            self.assertEqual(self.watch.call.call_args.kwargs["choice"], choice)
+
+    def test_an_answer_that_came_second_is_refused_in_words(self):
+        self.watch.call.return_value = {"status": "already_resolved", "prompt_id": "p1"}
+        for fields in ({"include": [1]}, {"prompt": "p2", "choice": "deny"}, {"kind": "clarify", "prompt": "p4", "answer": "A"}):
+            status, body = self.answer(**fields)
+            self.assertEqual((status, body), (409, {"error": {"message": "That was already answered.", "code": "already_answered"}}))
+        # An app that asks what's waiting next, as an older one does after a refusal, is told it's gone.
+        self.assertEqual(self.watch.pending, {})
 
     def test_the_app_is_told_its_choice_is_passed_on(self):
         watch = bridge.Watcher.__new__(bridge.Watcher)

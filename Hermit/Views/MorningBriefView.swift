@@ -41,6 +41,7 @@ struct MorningBriefView: View {
                     SettingsCard {
                         ForEach(bots) { bot in
                             Button {
+                                guard profile != bot.profile else { return }
                                 profile = bot.profile
                                 if found != nil { Task { await save() } }
                             } label: {
@@ -61,12 +62,12 @@ struct MorningBriefView: View {
                     }
                     title("When")
                     SettingsCard {
-                        DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
+                        DatePicker("Time", selection: changing($time), displayedComponents: .hourAndMinute)
                             .font(.system(size: scaled(18)))
                             .padding(.horizontal, 18).padding(.vertical, 8)
                         CardDivider()
                         SegmentRow(title: "Days") {
-                            Picker("Days", selection: $weekdaysOnly) {
+                            Picker("Days", selection: changing($weekdaysOnly)) {
                                 Text("Weekdays").tag(true)
                                 Text("Every day").tag(false)
                             }
@@ -78,7 +79,10 @@ struct MorningBriefView: View {
                                       isOn: Binding(get: { store.isRoutineRinging(profile, Self.name) },
                                                     set: { store.setRoutineRinging($0, profile: profile, routine: Self.name) }))
                         }
-                        .disabled(found == nil)
+                        .disabled(found == nil || elsewhere != nil)
+                    }
+                    if let elsewhere {
+                        note("This brief goes to: \(elsewhere). It can't notify you here or call you from there. To bring it to the bot's chat, turn it off and on again.")
                     }
                     note("Times are in your \(Host.name)'s time zone. The bot uses its own connectors, such as your calendar and mail, to write it.")
                 }
@@ -91,8 +95,22 @@ struct MorningBriefView: View {
         .background(Theme.surface)
         .toolbar(.hidden, for: .navigationBar)
         .task { await load() }
-        .onChange(of: time) { if found != nil { Task { await save() } } }
-        .onChange(of: weekdaysOnly) { if found != nil { Task { await save() } } }
+    }
+
+    /// Where the brief goes, when that isn't its bot's chat.
+    private var elsewhere: String? {
+        guard let found else { return nil }
+        let delivery = RoutineDelivery(found.job.deliver)
+        return delivery.reachesChat(of: found.profile) ? nil : delivery.words(profile: found.profile, name: store.displayName(handle:))
+    }
+
+    /// Saves what someone picks. Watching the value instead also saved when the page filled itself in.
+    private func changing<Value: Equatable>(_ value: Binding<Value>) -> Binding<Value> {
+        Binding(get: { value.wrappedValue }, set: { new in
+            guard new != value.wrappedValue else { return }
+            value.wrappedValue = new
+            if found != nil { Task { await save() } }
+        })
     }
 
     /// Finds the routine on whichever bot has it.
@@ -107,10 +125,12 @@ struct MorningBriefView: View {
                 time = parsed.time
                 weekdaysOnly = parsed.weekdaysOnly
             }
-            // Builds 29 and 30 made it without a delivery, so it never reached the chat or notified, and before
-            // build 32 a quiet day could answer [SILENT] and send nothing. Mend both.
-            if job.deliver != MorningBrief.deliver || job.prompt?.trimmingCharacters(in: .whitespacesAndNewlines)
-                != MorningBrief.prompt.trimmingCharacters(in: .whitespacesAndNewlines) { await save() }
+            do {
+                if try await MorningBrief.mend(job, api: api),
+                   let mended = try await api.jobs().first(where: { $0.id == job.id }) { found = (bot.profile, mended) }
+            } catch {
+                errorText = AppStore.friendly(error)
+            }
             return
         }
         profile = bots.first(where: { $0.profile == "chief-of-staff" })?.profile ?? bots.first?.profile ?? ""
@@ -136,11 +156,10 @@ struct MorningBriefView: View {
                     store.setRoutineRinging(true, profile: profile, routine: Self.name)
                 }
             }
-            // Into the bot's chat, so it notifies with Call. A routine made over the API otherwise stays in Hermes.
             if let found {
-                try await api.updateJob(found.job.id, name: Self.name, schedule: schedule, prompt: MorningBrief.prompt,
-                                        deliver: MorningBrief.deliver)
+                try await api.updateJob(found.job.id, schedule: schedule)
             } else {
+                // Into the bot's chat, so it notifies with Call. A routine made over the API otherwise stays in Hermes.
                 try await api.createJob(name: Self.name, schedule: schedule, prompt: MorningBrief.prompt,
                                         deliver: MorningBrief.deliver)
             }
@@ -184,6 +203,17 @@ enum MorningBrief {
     greetings. If there's nothing worth saying about one of those, leave it out. Contact no one while writing it. \
     Always write the brief, even on a quiet day, when one sentence saying so is enough. Never answer [SILENT].
     """
+
+    /// Puts right a brief an older build made, and says whether it had to. Builds 29 and 30 gave it no delivery, so it
+    /// never reached the chat or notified, and before build 32 a quiet day could answer [SILENT] and send nothing.
+    /// Its schedule, and a delivery someone chose, such as Telegram, stay as they are.
+    static func mend(_ job: Job, api: HermesAPI) async throws -> Bool {
+        let old = job.prompt?.trimmingCharacters(in: .whitespacesAndNewlines) != prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let kept = RoutineDelivery(job.deliver).isKept
+        guard old || kept else { return false }
+        try await api.updateJob(job.id, prompt: old ? prompt : nil, deliver: kept ? deliver : nil)
+        return true
+    }
 
     /// The brief already set up, on whichever paired bot has it.
     @MainActor static func existing(in store: AppStore) async -> (profile: String, job: Job)? {

@@ -32,6 +32,13 @@ extension PendingControl {
         return words[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The Allow button's words, which say how many jobs it schedules: a long list runs off the screen.
+    func allowTitle(leavingOut: Set<Int>) -> String {
+        let kept = jobs.count { !leavingOut.contains($0.index) }
+        if kept == 0 { return "Allow" }
+        return kept < jobs.count ? "Allow \(kept) of \(jobs.count)" : kept == 1 ? "Allow" : "Allow all \(kept)"
+    }
+
     /// The jobs to send with an Allow, once those left out are taken away. Nil for anything but an Allow of an
     /// approval that lists jobs.
     func kept(choice: String?, leavingOut: Set<Int>) -> [Int]? {

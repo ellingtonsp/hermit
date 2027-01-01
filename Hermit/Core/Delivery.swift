@@ -70,6 +70,10 @@ enum ApprovalAnswer: Equatable, Sendable {
             try await Delivery.within(Delivery.backgroundLimit, respond)
             return .answered
         } catch {
+            // Someone else's answer came first. The bot most likely went on with that one.
+            if (error as? APIError)?.isAlreadyAnswered == true {
+                return .expired(running: (try? await Delivery.within(6, standing))?.running ?? true)
+            }
             let delivery = Delivery(error)
             // Only a Mac that can be reached knows whether it still waits.
             if delivery == .notSent { return .failed(.notSent) }

@@ -518,7 +518,8 @@ Tidings**, but it reads nothing, and runs no model, until you choose which bots 
   guide flags. It uses that bot's own connectors. It's an ordinary Hermes routine named "Morning brief", so
   it also shows in Routines, and its notification has **Call**, which opens the bot's chat and calls it,
   with the brief as the latest message for the call to talk through, and **Reply**. With **Call me with it**
-  on, the bot rings you instead when the brief is ready.
+  on, the bot rings you instead when the brief is ready. Both need it to go to the bot's chat, so a brief you've set in Hermes to
+  go elsewhere, such as Telegram, stays there and has neither.
 - **Bot calls:** a bot can ring your iPhone or iPad like a phone call. **Settings → Notifications → Calls**
   has **Bots can call you**, off until you turn it on, for a bot that decides something needs a talk (it
   calls `hermit_call` with a reason, shown on the call screen), and **Routines that call you**, which ring

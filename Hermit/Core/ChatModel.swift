@@ -1657,9 +1657,9 @@ final class ChatModel {
     /// The jobs left out of the approval on screen. Kept here so a failed answer brings the card back as it was.
     var jobsLeftOut: Set<Int> { pendingControl.flatMap { leftOut[$0.promptId] } ?? [] }
 
-    func toggleJob(_ index: Int) {
-        guard let prompt = pendingControl?.promptId else { return }
-        leftOut[prompt, default: []].formSymmetricDifference([index])
+    /// On the approval the row was drawn for, never one that took its place as it was tapped.
+    func toggleJob(_ index: Int, of control: PendingControl) {
+        leftOut[control.promptId, default: []].formSymmetricDifference([index])
     }
 
     /// Why an approval that lists jobs can't be allowed here. Nil when it can, or when it lists none.
@@ -1667,7 +1667,7 @@ final class ChatModel {
         guard let control = pendingControl, control.choosesJobs else { return nil }
         if control.jobsUnreadable { return "Hermit can't read this list of jobs. Update Hermit to choose from it." }
         // Hermes takes a choice of jobs only from someone attached to the chat, which the Mac does for Bot Chats.
-        if !bot.usesBotChat { return "Jobs can't be scheduled from a side chat. Ask in \(bot.name)'s main chat." }
+        if !bot.usesBotChat { return "You can't choose between jobs in a side chat. Deny these, then ask in \(bot.name)'s main chat." }
         if !macChoosesJobs { return "Update Hermit's setup on your \(Host.name) to choose which jobs to schedule." }
         return nil
     }
@@ -1678,7 +1678,7 @@ final class ChatModel {
         if include != nil, jobsProblem != nil || include?.isEmpty == true { return }
         pendingControl = nil
         let session = bot.usesBotChat ? bot.sessionId : nil
-        let run = runId
+        let run = runId, chat = bot.sessionId
         Task {
             do {
                 if let session {
@@ -1689,8 +1689,14 @@ final class ChatModel {
                     try await api.clarify(run: run, control: control, answer: answer)
                 }
             } catch {
+                // This chat moved to another session meanwhile. The one it was for shows it again when it's opened.
+                guard bot.sessionId == chat else { return }
                 errorText = AppStore.friendly(error)
-                pendingControl = control
+                if (error as? APIError)?.isAlreadyAnswered == true {
+                    if pendingControl?.promptId == control.promptId { pendingControl = nil }
+                } else if pendingControl == nil, session != nil || runId == run {
+                    pendingControl = control
+                }
             }
         }
     }

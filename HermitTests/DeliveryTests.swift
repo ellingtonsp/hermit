@@ -61,6 +61,14 @@ import Testing
         #expect(await answer(URLError(.timedOut), waiting: false) == .expired(running: false))
     }
 
+    @Test func anAnswerThatCameSecondIsNoLongerWaiting() async {
+        let second = APIError(status: 409, message: "That was already answered.", code: APIError.alreadyAnswered)
+        #expect(await answer(second, waiting: true, running: true) == .expired(running: true))
+        #expect(await answer(second, waiting: false) == .expired(running: false))
+        // Known even when the Mac can't be asked anything more.
+        #expect(await answer(second) == .expired(running: true))
+    }
+
     #if !targetEnvironment(macCatalyst)
     /// The Mac's pushes and activities already running know nothing of `problem`.
     @Test func anActivityWithoutAProblemStillReads() throws {

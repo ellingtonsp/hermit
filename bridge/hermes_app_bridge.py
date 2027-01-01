@@ -1464,20 +1464,19 @@ def one_tap(prompt: dict) -> bool:
     return "description" in prompt and not prompt.get("jobs")
 
 
-MAX_KEPT_JOBS = 50
-
-
 def kept_jobs(fields: dict, prompt: dict | None) -> dict:
     """The jobs an Allow keeps, by their numbers in the approval, ready to pass to Hermes. Empty when the approval has
     none to choose. Hermes refuses an Allow that doesn't name them, in words nobody would understand, so that and
-    anything malformed is refused here first."""
-    jobs, allowing = (prompt or {}).get("jobs"), fields.get("choice") != "deny"
+    anything malformed is refused here first. So are "session" and "always", with which Hermes would go on to save
+    later jobs without asking."""
+    jobs, choice = (prompt or {}).get("jobs"), fields.get("choice")
     if "include" not in fields:
-        if jobs and allowing:
+        if jobs and choice != "deny":
             raise VoiceError("Nothing was scheduled. Update Hermit, then open this chat to choose which jobs to keep.")
         return {}
     include = fields["include"]
-    valid = (allowing and isinstance(include, list) and 0 < len(include) <= MAX_KEPT_JOBS
+    # A list the bridge holds sets its own limit below. 1,000 is for one it doesn't, and far past any real list.
+    valid = (choice == "once" and isinstance(include, list) and include and (prompt is not None or len(include) <= 1000)
              and all(type(number) is int and number > 0 for number in include) and len(set(include)) == len(include))
     if valid and prompt is not None:
         listed = {job.get("index") for job in jobs if isinstance(job, dict)} if isinstance(jobs, list) else set()
@@ -1574,9 +1573,10 @@ def live_begin(session_id: str) -> None:
 
 
 def approval_push(session_id: str, payload: dict, generation: int | None) -> dict:
-    """Allow and Deny on the notification. What one tap can't answer (`one_tap`) opens the chat instead."""
+    """Allow and Deny on the notification. What one tap can't answer (`one_tap`) has no buttons, and opens its chat.
+    Its session goes along either way: a tap opens that one, and `push` checks it for a private project."""
     if not one_tap(payload) or generation is None:
-        return {}
+        return {"data": {"session": session_id}}
     return {"data": {"kind": "approval", "session": session_id, "prompt": payload.get("prompt_id"),
                      "generation": generation}, "category": "hermit.approval"}
 
@@ -10390,7 +10390,11 @@ def codex_credentials() -> tuple[str, str]:
 
 
 class VoiceError(Exception):
-    """A voice problem worded for the person using the app."""
+    """A voice problem worded for the person using the app. `code` is for one the app does something about."""
+
+    def __init__(self, message: str = "", code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 def voice_status() -> dict:
@@ -16380,7 +16384,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             value = work()
         except VoiceError as error:  # written for people, so it's shown as it is
-            return self.json(409, {"error": {"message": str(error)}})
+            return self.json(409, {"error": {"message": str(error), **({"code": error.code} if error.code else {})}})
         except Exception as error:  # the app shows this message, so keep it free of internals
             print(f"gateway error: {getattr(self, 'command', '')} {urllib.parse.urlsplit(getattr(self, 'path', '')).path}: "
                   f"{type(error).__name__}: {error}", flush=True)
@@ -17221,10 +17225,17 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/controls/stop":
                 return watch.call("session.interrupt", execution_generation=watch.generation)
             identity = {"execution_generation": fields.get("generation"), "prompt_id": fields.get("prompt")}
+            prompt = str(fields.get("prompt") or "")
             if fields.get("kind") == "clarify":
-                return watch.call("clarify.respond", answer=str(fields.get("answer") or ""), **identity)
-            kept = kept_jobs(fields, watch.pending.get(str(fields.get("prompt") or "")))
-            return watch.call("approval.respond", choice=str(fields.get("choice") or ""), **identity, **kept)
+                result = watch.call("clarify.respond", answer=str(fields.get("answer") or ""), **identity)
+            else:
+                kept = kept_jobs(fields, watch.pending.get(prompt))
+                result = watch.call("approval.respond", choice=str(fields.get("choice") or ""), **identity, **kept)
+            if isinstance(result, dict) and result.get("status") == "already_resolved":
+                # Another answer came first, so this one did nothing. It isn't waiting here any more either.
+                watch.pending.pop(prompt, None)
+                raise VoiceError("That was already answered.", code="already_answered")
+            return result
         self.guarded(act)
 
     def save_voice_key(self, header: str | None) -> None:

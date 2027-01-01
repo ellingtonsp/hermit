@@ -39,6 +39,14 @@ struct ProposedJobsTests {
         }
     }
 
+    @Test func allowSaysHowManyItSchedules() throws {
+        let listed = DemoData.jobsControl
+        #expect(listed.allowTitle(leavingOut: []) == "Allow all 3")
+        #expect(listed.allowTitle(leavingOut: [2]) == "Allow 2 of 3")
+        #expect(listed.allowTitle(leavingOut: [1, 2, 3]) == "Allow")
+        #expect(try control("").allowTitle(leavingOut: []) == "Allow")
+    }
+
     @Test(arguments: [#""soon""#, #"[{"index": "1", "name": "a", "summary": "b"}]"#, #"[{"index": 1, "name": "a"}]"#,
                       #"[{"index": 1, "name": "a", "summary": "b"}, {"index": 1, "name": "c", "summary": "d"}]"#])
     func aListThatCantBeReadIsNeverAllowed(jobs: String) throws {
