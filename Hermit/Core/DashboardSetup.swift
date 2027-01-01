@@ -6,9 +6,20 @@ import Observation
 @MainActor
 @Observable
 final class DashboardSetup {
-    struct Approval: Equatable {
+    /// One step the bot waits on. Hermes has asked in three ways, and the answer goes back the way it came:
+    /// - Hermes's gateway: an `approval.request` event with a `prompt_id` and the turn it belongs to.
+    /// - The dashboard's own chats, since 0.21.3: a JSON-RPC request named `approval`, answered as one.
+    /// - Before that: an `approval.request` event with a `request_id`, or none at all before 0.20.2.
+    struct Approval: Hashable {
+        enum Source: Hashable {
+            case prompt(String, generation: Int?)
+            case serverRequest(String)
+            case event(String?)
+        }
         let command: String
-        let requestID: String?
+        let reason: String?
+        let session: String?
+        let source: Source
     }
 
     struct PairingResult: Equatable {
@@ -19,7 +30,10 @@ final class DashboardSetup {
     private(set) var pendingPairing: PairingResult?
     private(set) var completed = false
     private(set) var status: String?
-    private(set) var approval: Approval?
+    private(set) var approvals: [Approval] = []
+    /// The answer on its way. Its card stays, without working buttons, until Hermes has it.
+    private(set) var answering: Approval?
+    private(set) var answerFailed = false
     private(set) var isWorking = false
     var errorText: String?
 
@@ -28,6 +42,12 @@ final class DashboardSetup {
     @ObservationIgnored private var sessionID: String?
     @ObservationIgnored private var seen = ""
     @ObservationIgnored private var nextID = 2
+    @ObservationIgnored private var answerID: Int?
+    @ObservationIgnored private var submitID: Int?
+    @ObservationIgnored private var throughGateway = false
+
+    /// The one on screen. Any others wait behind it, oldest first.
+    var approval: Approval? { approvals.first }
 
     static func result(in text: String) -> (address: String, code: String)? {
         guard let address = text.firstMatch(of: /Address:\s*(https?:\/\/[^\s\\"]+)/),
@@ -111,10 +131,12 @@ final class DashboardSetup {
     /// The dashboard session ends before pairing. No password or dashboard cookies persist across attempts.
     func prepare(address: String, username: String, password: String,
                  approvedHTTPOrigin: String?) async throws -> PairingResult {
-        approval = nil
+        clearApprovals()
         sessionID = nil
         seen = ""
         nextID = 2
+        submitID = nil
+        throughGateway = false
         let base = try Self.validatedAddress(address, approvedHTTPOrigin: approvedHTTPOrigin)
         urlSession.invalidateAndCancel()
         let configuration = URLSessionConfiguration.ephemeral
@@ -124,7 +146,7 @@ final class DashboardSetup {
         defer {
             socket?.cancel(with: .goingAway, reason: nil)
             socket = nil
-            approval = nil
+            clearApprovals()
             urlSession.invalidateAndCancel()
         }
         status = "Signing in"
@@ -160,12 +182,92 @@ final class DashboardSetup {
         return (jobs as? [Any])?.isEmpty != true
     }
 
-    func answer(allow: Bool) {
-        guard let approval, let sessionID else { return }
-        self.approval = nil
-        var params: [String: Any] = ["session_id": sessionID, "choice": allow ? "once" : "deny"]
-        params["request_id"] = approval.requestID
-        Task { try? await send("approval.respond", params) }
+    /// What this screen can't put fairly, so it's denied. Setup needs none of it.
+    /// - Several jobs to schedule, since an Allow here could save them all.
+    /// - A folder or a site for a sandbox, since even "once" lasts there.
+    /// - An approval the dashboard translated for an older app, since it leaves the jobs out. Hermit only sends what
+    ///   current Hermes takes as it is, so the dashboard shouldn't translate for it.
+    nonisolated static func mustDeny(_ payload: [String: Any]?, serverRequest: String? = nil) -> Bool {
+        listsJobs(payload)
+            || ["access", "network"].contains((payload?["approval_kind"] ?? payload?["kind"]) as? String)
+            || serverRequest?.hasPrefix("relay-prompt-") == true
+    }
+
+    private func clearApprovals() {
+        approvals = []
+        answering = nil
+        answerID = nil
+        answerFailed = false
+    }
+
+    private func remove(_ source: Approval.Source) {
+        if approval?.source == source { answerFailed = false }
+        approvals.removeAll { $0.source == source }
+        if answering?.source == source { answering = nil; answerID = nil }
+    }
+
+    /// Answers the approval that was on screen when it was tapped, for this once.
+    func answer(_ approval: Approval, allow: Bool) {
+        guard approval == self.approval, answering == nil else { return }
+        answering = approval
+        answerFailed = false
+        Task {
+            do {
+                try await reply(to: approval, allow: allow)
+                // A response frame gets no reply of its own. The others stay until Hermes says it has the answer.
+                if case .serverRequest = approval.source { remove(approval.source) }
+            } catch {
+                guard answering == approval else { return }
+                answering = nil
+                answerID = nil
+                answerFailed = true
+            }
+        }
+    }
+
+    private func reply(to approval: Approval, allow: Bool) async throws {
+        let choice = allow ? "once" : "deny"
+        var params: [String: Any] = ["choice": choice]
+        params["session_id"] = approval.session ?? sessionID
+        switch approval.source {
+        case .serverRequest(let id):
+            return try await sendFrame(["jsonrpc": "2.0", "id": id, "result": ["choice": choice]])
+        case .prompt(let id, let generation):
+            params["prompt_id"] = id
+            params["execution_generation"] = generation
+        case .event(let id):
+            params["request_id"] = id
+        }
+        let id = nextID
+        nextID += 1
+        if answering == approval { answerID = id }
+        try await send("approval.respond", params, id: id)
+    }
+
+    private func receive(_ source: Approval.Source, _ payload: [String: Any]?, session: String?) async throws {
+        func text(_ key: String) -> String? {
+            (payload?[key] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        }
+        let command = text("command"), description = text("description")
+        let approval = Approval(command: command ?? description ?? "A setup step",
+                                reason: command == description || command == nil ? nil : description,
+                                session: session, source: source)
+        var serverRequest: String?
+        if case .serverRequest(let id) = source { serverRequest = id }
+        if Self.mustDeny(payload, serverRequest: serverRequest) {
+            try await reply(to: approval, allow: false)
+        } else if source == .event(nil), approvals.contains(where: { $0.source == source }) {
+            // Hermes before 0.20.2 gives no ID and applies an answer to whichever it holds first, which may not be the
+            // one on screen. Both are denied, and the bot can ask again.
+            remove(source)
+            var params: [String: Any] = ["choice": "deny", "all": true]
+            params["session_id"] = session ?? sessionID
+            try await send("approval.respond", params)
+        } else if let index = approvals.firstIndex(where: { $0.source == source }) {
+            if answering?.source != source { approvals[index] = approval }
+        } else {
+            approvals.append(approval)
+        }
     }
 
     private func signIn(_ base: URL, username: String, password: String) async throws {
@@ -208,15 +310,22 @@ final class DashboardSetup {
         task.maximumMessageSize = 16 * 1024 * 1024
         task.resume()
         socket = task
-        try await send("session.create", ["cols": 80], id: 1)
+        // Without this, Hermes from 0.21.5 withdraws an approval at once. Older ones refuse it, which changes nothing.
+        try await send("client.capabilities", ["server_requests": true])
+        try await send("session.create", [:], id: 1)
     }
 
     private func send(_ method: String, _ params: [String: Any], id: Int? = nil) async throws {
         let requestID = id ?? nextID
         if id == nil { nextID += 1 }
         let body: [String: Any] = ["jsonrpc": "2.0", "id": requestID, "method": method, "params": params]
+        try await sendFrame(body)
+    }
+
+    private func sendFrame(_ body: [String: Any]) async throws {
+        guard let socket else { throw URLError(.networkConnectionLost) }
         let data = try JSONSerialization.data(withJSONObject: body)
-        try await socket?.send(.string(String(decoding: data, as: UTF8.self)))
+        try await socket.send(.string(String(decoding: data, as: UTF8.self)))
     }
 
     private func waitForResult() async throws -> (address: String, code: String) {
@@ -232,31 +341,80 @@ final class DashboardSetup {
             seen += String(decoding: raw, as: UTF8.self)
             if let found = Self.result(in: seen) { return found }
             guard let message = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else { continue }
-            if message["id"] as? Int == 1, let result = message["result"] as? [String: Any], let session = result["session_id"] as? String {
-                sessionID = session
-                try await send("prompt.submit", ["session_id": session, "text": SetupPrompt.text])
-            } else if message["id"] as? Int == 1, message["error"] != nil {
-                throw APIError(status: 0, message: "Your bot couldn't start here. Use the setup prompt instead.")
+            if let method = message["method"] as? String, method != "event" {
+                try await serverRequest(method, message)
+                continue
+            }
+            if let id = message["id"] as? Int {
+                if id == 1, let session = (message["result"] as? [String: Any])?["session_id"] as? String {
+                    sessionID = session
+                    var params: [String: Any] = ["session_id": session, "text": SetupPrompt.text]
+                    // The gateway wants an ID for what's sent, and the dashboard takes an app that leaves it out for an
+                    // old one. The dashboard's own chats refuse a field they don't know.
+                    if throughGateway { params["submission_id"] = UUID().uuidString }
+                    submitID = nextID
+                    try await send("prompt.submit", params)
+                } else if id == 1 || id == submitID, message["error"] != nil {
+                    throw APIError(status: 0, message: "Your bot couldn't start here. Use the setup prompt instead.")
+                } else if id == answerID, let answered = answering {
+                    if message["error"] == nil {
+                        remove(answered.source)
+                    } else {
+                        answering = nil
+                        answerID = nil
+                        answerFailed = true
+                    }
+                }
             }
             guard let params = message["params"] as? [String: Any], let type = params["type"] as? String else { continue }
             let payload = params["payload"] as? [String: Any]
-            if type == "approval.request", Self.listsJobs(payload) {
-                // Several jobs to schedule, which this screen can't show. Setup needs none of them, and an Allow here
-                // would save them all.
-                var params: [String: Any] = ["choice": "deny"]
-                params["session_id"] = sessionID
-                params["request_id"] = payload?["request_id"]
-                try await send("approval.respond", params)
-            } else if type == "approval.request" {
-                approval = Approval(command: payload?["command"] as? String ?? payload?["description"] as? String ?? "A setup step",
-                                    requestID: payload?["request_id"] as? String)
-            } else if type == "clarify.request" {
-                throw APIError(status: 0, message: "Your bot has a question. Open your dashboard's chat to finish, or use the setup prompt.")
+            switch type {
+            case "gateway.ready":
+                throughGateway = payload?["session_authority"] as? Bool == true
+            case "approval.request":
+                let source: Approval.Source = if let prompt = payload?["prompt_id"] as? String {
+                    .prompt(prompt, generation: (payload?["execution_generation"] ?? params["execution_generation"]) as? Int)
+                } else {
+                    .event(payload?["request_id"] as? String)
+                }
+                try await receive(source, payload, session: params["session_id"] as? String)
+            case "approval.settled":
+                for case .prompt(let id, let generation) in approvals.map(\.source) where id == payload?["prompt_id"] as? String {
+                    remove(.prompt(id, generation: generation))
+                }
+            case "request.cancel":
+                if let id = payload?["id"] as? String { remove(.serverRequest(id)) }
+            case "message.complete":
+                // Hermes before 0.21.3 doesn't say when an approval ends, but none outlasts the turn.
+                for case .event(let id) in approvals.map(\.source) { remove(.event(id)) }
+            case "clarify.request":
+                throw Self.question
+            default: break
             }
         }
         throw APIError(status: 0, message: "Your bot didn't finish. Check your dashboard's chat, or use the setup prompt.")
     }
 
+    private static let question = APIError(status: 0, message: "Your bot has a question. Open your dashboard's chat to finish, or use the setup prompt.")
+
+    /// Hermes asks the app something and waits for a frame with the same ID.
+    private func serverRequest(_ method: String, _ message: [String: Any]) async throws {
+        guard let id = message["id"], !(id is NSNull) else { return }
+        let params = message["params"] as? [String: Any]
+        let session = params?["session_id"] as? String
+        // Another chat's request is for whoever has that chat open, and one refusal can end it for them.
+        if let session, !session.isEmpty, session != sessionID { return }
+        switch method {
+        case "approval":
+            if let id = id as? String { return try await receive(.serverRequest(id), params, session: session) }
+        case "clarify":
+            throw Self.question
+        default: break
+        }
+        // A password, a secret or a window to read: setup has none of them, and without an answer the bot waits.
+        try await sendFrame(["jsonrpc": "2.0", "id": id,
+                             "error": ["code": -32601, "message": "Hermit can't do this during setup."]])
+    }
 }
 
 /// Dashboard credentials and one-use tickets must never follow a redirect.

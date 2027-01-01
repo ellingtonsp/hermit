@@ -71,6 +71,16 @@ struct DashboardTransportTests {
         #expect(!DashboardSetup.listsJobs(nil))
     }
 
+    @Test func whatTheScreenCantPutFairlyIsDenied() {
+        #expect(DashboardSetup.mustDeny(["jobs": [["index": 1]]]))
+        #expect(DashboardSetup.mustDeny(["kind": "access", "path": "/"]))
+        #expect(DashboardSetup.mustDeny(["kind": "approval", "approval_kind": "network"]))
+        // The dashboard's translation for old apps leaves the jobs out.
+        #expect(DashboardSetup.mustDeny(["command": "true"], serverRequest: "relay-prompt-1"))
+        #expect(!DashboardSetup.mustDeny(["command": "true"], serverRequest: "srq-1"))
+        #expect(!DashboardSetup.mustDeny(["kind": "approval", "command": "true"]))
+    }
+
     @Test func readsHTTPSetupOutput() {
         let found = DashboardSetup.result(in: #"{"output":"Address: http://bot.local:8650\nCode: AB23-CD45\n"}"#)
         #expect(found?.address == "http://bot.local:8650")
@@ -91,7 +101,7 @@ struct DashboardTransportLiveTests {
         }
         let approver = Task {
             while !Task.isCancelled {
-                if setup.approval != nil { setup.answer(allow: true); return }
+                if let approval = setup.approval { setup.answer(approval, allow: true); return }
                 try? await Task.sleep(for: .milliseconds(10))
             }
         }
@@ -130,7 +140,7 @@ struct DashboardTransportLiveTests {
         }
         let approver = Task {
             while !Task.isCancelled {
-                if setup.approval != nil { setup.answer(allow: true); return }
+                if let approval = setup.approval { setup.answer(approval, allow: true); return }
                 try? await Task.sleep(for: .milliseconds(10))
             }
         }
@@ -146,5 +156,90 @@ struct DashboardTransportLiveTests {
         #expect(setup.pendingPairing == nil)
         #expect(setup.errorText?.contains("WebSockets") == true)
         #expect(!setup.isWorking)
+    }
+
+    // MARK: How each Hermes asks
+
+    /// Runs a scenario, allowing each approval as it comes up. Returns the commands shown, in order, and what the
+    /// dashboard was told.
+    private func scenario(_ mode: String, hold: Duration = .zero) async throws -> (shown: [String], answers: String) {
+        let setup = DashboardSetup(), base = try #require(Self.address)
+        var shown: [String] = []
+        let approver = Task {
+            while !Task.isCancelled {
+                if let approval = setup.approval, setup.answering == nil {
+                    if shown.last != approval.command {
+                        shown.append(approval.command)
+                        try? await Task.sleep(for: hold)
+                    }
+                    if setup.approval == approval { setup.answer(approval, allow: true) }
+                }
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        defer { approver.cancel() }
+        _ = try await setup.prepare(address: base + "/" + mode, username: "tester", password: "synthetic", approvedHTTPOrigin: base)
+        let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/answers/" + mode)!)
+        let answers = try JSONSerialization.jsonObject(with: data)
+        return (shown, String(decoding: try JSONSerialization.data(withJSONObject: answers), as: UTF8.self))
+    }
+
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "event", "noid"])
+    func anApprovalIsShownAndAllowedOnce(wire: String) async throws {
+        let run = try await scenario(wire + "-ok")
+        #expect(run.shown == ["synthetic one"])
+        #expect(run.answers == #"[{"one":"once"}]"#)
+    }
+
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "event"])
+    func aSecondApprovalWaitsItsTurn(wire: String) async throws {
+        let run = try await scenario(wire + "-two", hold: .milliseconds(300))
+        #expect(run.shown == ["synthetic one", "synthetic two"])
+        #expect(run.answers == #"[{"one":"once"},{"two":"once"}]"#)
+    }
+
+    /// With no IDs, an Allow could land on the one that isn't shown.
+    @Test(.enabled(if: address != nil)) func twoApprovalsWithoutIDsAreBothDenied() async throws {
+        let run = try await scenario("noid-two", hold: .milliseconds(300))
+        #expect(run.answers == #"[{"one":"deny"},{"two":"deny"}]"#)
+    }
+
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "event"])
+    func aListOfJobsIsDeniedUnseen(wire: String) async throws {
+        let run = try await scenario(wire + "-jobs")
+        #expect(run.shown.isEmpty)
+        #expect(run.answers == #"[{"jobs":"deny"}]"#)
+    }
+
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "event", "noid"])
+    func oneSettledElsewhereLeavesTheScreen(wire: String) async throws {
+        let run = try await scenario(wire + "-settled", hold: .milliseconds(700))
+        #expect(run.shown == ["synthetic one", "synthetic two"])
+        #expect(run.answers == #"[{"two":"once"}]"#)
+    }
+
+    /// The card comes back, and a second tap goes through.
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "event"])
+    func aRefusedAnswerIsNotTakenAsGiven(wire: String) async throws {
+        let run = try await scenario(wire + "-refused")
+        #expect(run.answers == #"["refused",{"one":"once"}]"#)
+    }
+
+    /// Another chat's request and a notice get no reply. The bot hears at once that Hermit can't take a password.
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy"])
+    func aRequestHermitDoesntKnowIsTurnedDown(wire: String) async throws {
+        let run = try await scenario(wire + "-unknown")
+        #expect(run.shown.isEmpty)
+        #expect(run.answers == #"[{"srq-sudo":-32601}]"#)
+    }
+
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "event"])
+    func aQuestionEndsSetup(wire: String) async throws {
+        do {
+            _ = try await scenario(wire + "-question")
+            Issue.record("A question must end setup")
+        } catch let error as APIError {
+            #expect(error.message.hasPrefix("Your bot has a question."))
+        }
     }
 }

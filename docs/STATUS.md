@@ -2,6 +2,21 @@
 
 Last updated 2027-01-01. Update this when something is confirmed, breaks, or the plan changes.
 
+## Approvals while setting up through the dashboard (2027-01-01, app only)
+
+- Setting up through Hermes's dashboard shows an approval and sends the answer the way each Hermes expects. Before, current
+  Hermes's approvals never showed, and setup waited ten minutes and failed.
+- Two at once take turns, and one that ends elsewhere leaves the screen. A list of jobs is denied without being shown.
+- **Tested with real Hermes**, each shut in a scratch folder with no network and a made-up model that asks for a command: 1.1.2 with its
+  gateway, 1.1.2 with `dashboard.sessions: legacy`, 0.21.5 and 0.21.0. Each signed in, showed the command, took the Allow and
+  read the pairing details from its output. Two commands, a denial and a question worked on each, and on 1.1.2 a list of two jobs
+  was denied and nothing was scheduled.
+- **Tested with a stand-in dashboard** for each way Hermes asks: an approval that ends elsewhere, a refused answer, a request
+  Hermit doesn't know, and Hermes before 0.20.2, whose approvals have no ID.
+- **Seen on a simulator:** a 29-line command shown whole, with its buttons after it, then the next one in its place.
+- **Not tested:** a real install of the plugin this way from start to finish, a real phone, and an approval timing out on a real Hermes.
+- After a Deny, setup still waits up to ten minutes unless the bot carries on, as before.
+
 ## Updating the plugin waits for a quiet moment (2027-01-01, bridge 0.75.73)
 
 - **Update** in Settings and the inbox now waits until nothing is running, says what it's waiting for, and can be cancelled. It
@@ -119,8 +134,6 @@ Last updated 2027-01-01. Update this when something is confirmed, breaks, or the
 - An approval or a question someone already answered elsewhere says so. Before, the second answer looked as if it had worked.
 - Opening Morning brief leaves one that goes elsewhere, such as Telegram, alone. It saves only to fix a brief kept inside Hermes or
   one with an older build's exact instructions.
-- **Open:** setting up a computer through Hermes's dashboard doesn't understand the way current Hermes sends approvals there, so one
-  that comes up during setup isn't answered and waits until it times out.
 - **Open:** in a side chat Hermes schedules ordinary jobs without asking, which Hermit can't change.
 - **Found by reading Hermes's source**, and Hermes 1.1.2's own check, run by itself, refuses what Hermit used to send and
   takes what it sends now.

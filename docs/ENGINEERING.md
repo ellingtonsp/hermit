@@ -48,9 +48,21 @@ Why things are built the way they are, and the traps already hit. Check here bef
   consent; the UI only dismisses after pairing succeeds, not when setup pauses for that consent. Every
   retry clears the prior output, session ID, approvals and dashboard cookies. Socket errors point to
   dashboard reachability/WebSocket proxy support and the setup-prompt fallback.
+- **Approvals during setup** come three ways, and `DashboardSetup` answers each the way it came:
+  - Hermes's gateway, which the dashboard passes the socket to since 1.1: an `approval.request` event with a `prompt_id`, answered
+    with that and its `execution_generation`. `approval.settled` ends it.
+  - The dashboard's own chats, since 0.21.3 and with `dashboard.sessions: legacy`: a JSON-RPC request named `approval`, answered as a
+    response. `request.cancel` ends it. From 0.21.5 Hermes withdraws one at once unless the app sent `client.capabilities`.
+  - Before that: an `approval.request` event with a `request_id`. Nothing says when it ends, so its card goes when the turn does.
+    Before 0.20.2 there's no ID and an answer goes to the oldest, so two at once are both denied. Hermit's own setup needs
+    0.21.5, so these only get as far as being told to update.
+  - The dashboard takes an app that sends `cols`, or a prompt without a `submission_id`, for an old one, and translates its approvals
+    without their jobs. The dashboard's own chats refuse a prompt that has a `submission_id`. So it's sent only when `gateway.ready`
+    says `session_authority`, and a translated approval (`relay-prompt-`) is denied, since its jobs can't be known.
+  - Any other request gets -32601, or the bot waits for it. One for another chat is left alone, since a refusal can end it there.
 - Opt-in integration tests use `scripts/test-dashboard-server.py` and
   `TEST_RUNNER_HERMIT_TEST_DASHBOARD_BASE=http://127.0.0.1:8670`. The fixture accepts only text frames,
-  requires the login cookie and ticket, exercises command approval and emits synthetic pairing results.
+  requires the login cookie and ticket, asks for approvals in each of the ways above and emits synthetic pairing results.
 
 ## Search and decisions
 
@@ -522,7 +534,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
     failed answer puts its card back only if nothing newer waits and the chat hasn't moved to another session.
   - **Answered twice:** Hermes answers the second with a 200 and `already_resolved`, which read as success. The bridge turns it into a
     409 with the code `already_answered`, and `HermesAPI.checkTaken` does for an older bridge and for runs.
-  - On the dashboard's own socket, which setup uses, an Allow without `include` saves every job. Setup denies such a list.
+  - On the dashboard's own socket, which setup uses, an Allow without `include` can save every job. Setup denies such a list.
 - The app can start an activity only while it's open. For a turn begun elsewhere the bridge sends a `start`
   push to each device's `live_token` (the push-to-start token, sent with the device registration and left out
   while Live Activities are off). It waits three seconds first and starts nothing if the app registered one
