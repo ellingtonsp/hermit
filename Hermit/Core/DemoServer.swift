@@ -493,7 +493,7 @@ enum DemoServer {
 
     private static func job(_ routine: Routine) -> [String: Any] {
         let stamp = ISO8601DateFormatter()
-        var row: [String: Any] = ["id": routine.id, "name": routine.name, "prompt": routine.prompt, "deliver": routine.deliver, "schedule_display": routine.cron,
+        var row: [String: Any] = ["id": routine.id, "name": routine.name, "prompt": routine.prompt, "schedule_display": routine.cron,
                                   "schedule": ["kind": "cron", "expr": routine.cron, "display": routine.cron],
                                   "enabled": !routine.paused, "state": routine.paused ? "paused" : "scheduled", "last_status": "ok", "deliver": routine.deliver,
                                   "last_run_at": stamp.string(from: routine.lastRun)]
