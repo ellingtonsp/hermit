@@ -25,7 +25,8 @@ Last updated 2026-12-31. Update this when something is confirmed, breaks, or the
   what's waiting with the server gone, Hermit's lock, and unpaired. Hermit never came to the front.
   That was before the review's fixes, which only the app tests have covered.
 - The Mac app builds.
-- **Not tested:** Siri itself, hearing any phrase or reading aloud, a real phone, a locked phone, a real brief or a real
+- **On a real phone:** asked by voice in Hermit Dev on 2026-12-31, and it worked.
+- **Not tested:** a locked phone, a real brief or a real
   computer, how it does over a slow connection, and passing the words to another action.
 
 ## Hermes 1.1.2 (2026-12-31, bridge 0.75.66)
