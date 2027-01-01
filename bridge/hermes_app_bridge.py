@@ -859,6 +859,224 @@ def api_address(profile: str) -> tuple[int, str]:
     return int(env_value(HOME, "API_SERVER_PORT") or 8642), "" if profile == "default" else f"/p/{profile}"
 
 
+# The Hermes page: whether each bot answers, is paused, and has a sign-in Hermes says is over. It only looks. Hermes's
+# own gateway call for sign-ins starts a watcher that renews tokens, connecting to its gateway can start one, and its
+# reader of saved sign-ins copies a damaged file, so none of those is used here. See "The Hermes page" in ENGINEERING.md.
+HEALTH_KEPT_SECONDS = 10  # one look serves everyone who asks within this
+HEALTH_WAIT, HEALTH_DEADLINE = 3, 5  # for one answer, and for all of them
+health_lock = threading.Lock()
+health_cache: dict = {}
+# Providers by the names people know. One that isn't here may be named after someone's own server, so it's never named.
+PROVIDER_NAMES = {
+    "anthropic": "Anthropic", "openai-codex": "OpenAI Codex", "nous": "Nous Portal", "xai-oauth": "xAI Grok",
+    "minimax-oauth": "MiniMax", "qwen-oauth": "Qwen", "openrouter": "OpenRouter", "openai-api": "OpenAI", "openai": "OpenAI",
+    "gemini": "Google Gemini", "copilot": "GitHub Copilot", "deepseek": "DeepSeek", "xai": "xAI", "zai": "Z.ai",
+    "kimi-coding": "Kimi", "minimax": "MiniMax", "ollama-cloud": "Ollama Cloud", "bedrock": "Amazon Bedrock"}
+# The ones Hermes signs in to and keeps a record of.
+SIGN_INS = ("anthropic", "openai-codex", "nous", "xai-oauth", "minimax-oauth", "qwen-oauth")
+# Hermes's own list of errors that end a sign-in for good (_TERMINAL_AUTH_REASONS).
+SIGN_IN_ENDED = {"token_invalidated", "token_revoked", "invalid_token", "invalid_grant", "unauthorized_client", "refresh_token_reused"}
+
+
+def listener_answers(port: int, prefixes: dict[str, str], found: dict[str, str | None], sockets: list,
+                     late: threading.Event) -> None:
+    """Asks the gateway on one port for each of its bots in turn: "yes", "no" when nothing is listening, "stuck" when it
+    took too long, and "unserved" when it's running but not for that bot. /health needs no key and does nothing else."""
+    for profile, prefix in prefixes.items():
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=HEALTH_WAIT)
+        try:
+            connection.connect()
+            sockets.append(connection.sock)
+            if late.is_set():  # everyone has stopped waiting, so the rest aren't asked
+                return
+            connection.request("GET", prefix + "/health")
+            answer = connection.getresponse()
+            said = answer.read(2048)
+            found[profile] = "unserved" if answer.status != 200 else "yes" if b'"ok"' in said else None
+        except ConnectionRefusedError:
+            return found.update(dict.fromkeys(prefixes, "no"))
+        except TimeoutError:
+            # The others wait on the same program, so they aren't each given their own wait.
+            return found.update({name: "stuck" for name in prefixes if name not in found})
+        except (OSError, http.client.HTTPException):
+            found[profile] = None
+        finally:
+            connection.close()
+
+
+def bots_answering(known: dict[str, pathlib.Path]) -> dict[str, str | None]:
+    ports: dict[int, dict[str, str]] = {}
+    for profile in known:
+        try:
+            port, prefix = api_address(profile)
+        except Exception:  # settings that can't be read, or a bot that has just gone
+            continue
+        if 0 < port < 65536:
+            ports.setdefault(port, {})[profile] = prefix
+    found: dict[str, str | None] = {}
+    sockets, late = [], threading.Event()
+    asking = [threading.Thread(target=listener_answers, args=(port, prefixes, found, sockets, late), daemon=True)
+              for port, prefixes in ports.items()]
+    for thread in asking:
+        thread.start()
+    deadline = time.monotonic() + HEALTH_DEADLINE
+    for thread in asking:
+        thread.join(max(0, deadline - time.monotonic()))
+    settled = dict(found)
+    if any(thread.is_alive() for thread in asking):
+        late.set()
+        for one in list(sockets):  # one that answers a letter at a time would otherwise never be let go
+            try:
+                one.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+    for prefixes in ports.values():
+        # A gateway that said nothing in all that time is stuck. One that was only slow didn't get to the rest.
+        rest = None if any(name in settled for name in prefixes) else "stuck"
+        settled = {**dict.fromkeys(prefixes, rest), **settled}
+    return {profile: settled.get(profile) for profile in known}  # without a port there was nothing to ask
+
+
+def pause_marker(home: pathlib.Path) -> bool | None:
+    """Whether `hermes pause` left its marker here (agent/estop.py), or None when that can't be read."""
+    try:
+        (home / "ESTOP").stat()
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return None
+
+
+def saved_sign_ins(home: pathlib.Path) -> dict | None:
+    """Hermes's saved sign-ins, or None when they can't be read. They hold tokens, so nothing from them is returned or
+    logged: see sign_in_over, which only says yes, no or nothing."""
+    try:
+        saved = json.loads((home / "auth.json").read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return saved if isinstance(saved, dict) else None
+
+
+def sign_in_rows(saved: dict, provider: str) -> tuple[list[dict], dict]:
+    pools, states = saved.get("credential_pool"), saved.get("providers")
+    rows = pools.get(provider) if isinstance(pools, dict) else None
+    state = states.get(provider) if isinstance(states, dict) else None
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else [], state if isinstance(state, dict) else {}
+
+
+def sign_in_over(rows: list[dict], state: dict) -> bool | None:
+    """Whether Hermes has recorded that this sign-in is over, by the rules it uses itself (_oauth_expiry and _cleared_login
+    in hermes_cli/model_switch_providers.py). None when its records don't say, as for a key or another program's sign-in."""
+    def tokens(entry: dict) -> set[str]:
+        nested = entry.get("tokens") if isinstance(entry.get("tokens"), dict) else {}
+        return {str(part[key]) for part in (entry, nested) for key in ("access_token", "refresh_token") if part.get(key)}
+
+    def over(row: dict) -> bool:
+        reason = str(row.get("last_error_reason") or "").strip().lower()
+        # Exhausted is a limit that ends by itself, whatever the reason beside it.
+        return row.get("last_status") == "dead" or (row.get("last_status") != "exhausted" and reason in SIGN_IN_ENDED)
+
+    oauth = [row for row in rows if str(row.get("auth_type") or "").startswith("oauth") or row.get("refresh_token")]
+    if any(tokens(row) and not over(row) for row in oauth):
+        return False
+    held = set().union(*map(tokens, rows)) if rows else set()
+    if tokens(state) - held:
+        return False  # signed in since, which Hermes copies over the next time it's used
+    if rows:
+        # A row with no token of its own points at one kept elsewhere, which may have been renewed since.
+        return True if len(oauth) == len(rows) and all(tokens(row) for row in rows) else None
+    marker = state.get("last_auth_error")
+    return True if isinstance(marker, dict) and marker.get("relogin_required") and not tokens(state) else None
+
+
+def sign_in_command(provider: str, profile: str) -> str:
+    """What Hermes itself says to run (oauth_relogin_command in agent/turn_failure_copy.py). The bot is always named,
+    since a bare `hermes` follows whichever one was last made active."""
+    if provider == "nous":
+        return f"hermes -p {profile} portal"
+    if provider == "qwen-oauth":  # no longer offered, so the way on is another model
+        return f"hermes -p {profile} model"
+    return f"hermes -p {profile} auth add {provider} --type oauth"
+
+
+def model_provider(home: pathlib.Path) -> str | None:
+    try:
+        model = read_yaml(home / "config.yaml").get("model")
+        return str(model.get("provider") or "").strip().lower() or None if isinstance(model, dict) else None
+    except Exception:  # unreadable settings say nothing
+        return None
+
+
+def sign_in_problems(known: dict[str, pathlib.Path]) -> list[dict]:
+    """Each sign-in that's over, once for everyone who shares it, and each main model's provider Hermes can't speak for.
+    `readers` is who it belongs to, for deciding who may be told, and is taken off before it's sent."""
+    root = saved_sign_ins(HOME)
+    found: dict[tuple, dict] = {}
+    for profile, home in known.items():
+        own, uses = root if home == HOME else saved_sign_ins(home), model_provider(home)
+        for provider in {*SIGN_INS, uses or ""}:
+            over, kept = None, profile
+            if own is not None and provider in SIGN_INS:
+                rows, state = sign_in_rows(own, provider)
+                # A bot with nothing of its own uses the main bot's, so that's where to sign in again.
+                shared_rows, shared_state = sign_in_rows(root or {}, provider)
+                if not rows and not state or not rows and shared_rows:
+                    kept = "default"
+                over = sign_in_over(rows or shared_rows, state or shared_state)
+            if over is False or (over is None and provider != (uses or "")):
+                continue
+            key = (provider, kept) if over else (PROVIDER_NAMES.get(provider), None)
+            entry = found.setdefault(key, {
+                "provider": PROVIDER_NAMES.get(provider), "needed": bool(over), "ended": bool(over) and provider == "qwen-oauth",
+                "command": sign_in_command(provider, kept) if over else None, "bots": [], "readers": []})
+            entry["readers"].append(profile)
+            if provider == uses or not over:
+                entry["bots"].append(profile)
+    return list(found.values())
+
+
+def look_at_hermes() -> dict:
+    known = homes()
+    everyone, answers = pause_marker(HOME), bots_answering(known)
+    bots = []
+    for profile, home in known.items():
+        try:
+            alone = profile != "default" and is_standalone(home)
+            title = bot_info(profile, home)["title"]
+        except Exception:
+            alone, title = None, None
+        runs = profile if alone else "default"
+        verb = {"no": "start", "stuck": "restart"}.get(answers[profile] or "")
+        itself = False if home == HOME else pause_marker(home)
+        bots.append({
+            "profile": profile, "name": title, "answers": answers[profile],
+            "fix": "hermes gateway list" if answers[profile] == "unserved"
+            else f"hermes -p {runs} gateway {verb}" if verb and alone is not None else None,
+            "pausedItself": itself, "pausedWithAll": everyone,
+            # Resuming one bot lifts the pause on all of them too (disengage in agent/estop.py).
+            "resume": f"hermes -p {profile} resume" if itself else "hermes -p default resume" if everyone else None})
+    return {"checked": time.time(), "bots": bots, "signIns": sign_in_problems(known)}
+
+
+def hermes_health(header: str | None) -> dict:
+    """What the caller may see. A device's own key opens every bot, so it sees them all. A bot's key shows that bot, so
+    one bot can't read another's troubles."""
+    token = (header or "").removeprefix("Bearer ").strip()
+    device = token.startswith(DEVICE_PREFIX)
+    mine = {name for name, home in homes().items() if device or hmac.compare_digest(token, api_key(home) or "")}
+    with health_lock:  # one look at a time, and whoever waited for it gets that one
+        if not health_cache or time.monotonic() - health_cache["at"] > HEALTH_KEPT_SECONDS:
+            health_cache.update(seen=look_at_hermes(), at=time.monotonic())
+        seen = health_cache["seen"]
+    return {"checked": seen["checked"], "bots": [bot for bot in seen["bots"] if bot["profile"] in mine],
+            "signIns": [{**{key: value for key, value in one.items() if key != "readers"},
+                         "bots": [name for name in one["bots"] if name in mine]}
+                        for one in seen["signIns"] if mine.intersection(one["readers"])]}
+
+
 voice_lock = threading.Lock()
 
 
@@ -16240,6 +16458,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(401, {"error": "unauthorized"})
             # What it runs on, so the app can say "your Mac" or "your server" and hide what only a Mac can do.
             return self.json(200, {"push": True, "hermes": hermes_compatibility(), "platform": "mac" if IS_MAC else "linux"})
+        if url.path == "/hermes-health":
+            if not authorized(header):
+                return self.json(401, {"error": "unauthorized"})
+            return self.json(200, hermes_health(header))
         if match := re.fullmatch(r"/apps/([A-Za-z0-9_-]{20,80})/(.*)", url.path):
             # No key here by design: the ticket in the address is the permission. See open_mini_app.
             if match.group(2).startswith("api/"):

@@ -144,7 +144,7 @@ live until a publish and a bridge update. To try a bridge change first, run this
 at scratch files before testing Tidings. For invitations, replace its `run_gog` and `calendar_accounts` too.
 `HERMES_SCREEN=tidings` opens the feed and `tidings-settings` its settings (others: `projects`, `watching`,
 `places`, `watch-guide`, `morning-brief`, `report`, `card-designs`, `settings`, `hub`, `waiting`, `profile`,
-`routines`, `create`, `models`, `voices`, `terminal`). `HERMES_SCREEN=browser-pip` floats the bot
+`routines`, `create`, `models`, `voices`, `terminal`, `hermes`). `HERMES_SCREEN=browser-pip` floats the bot
 browser's first tab as its small picture and `HERMES_BROWSER_PIP=1` lets a bot's browsing bring it up, both without
 Bot browser on; `HERMES_BROWSER_PIP=out` also sends it to the system's picture in picture.
 `HERMES_SCREEN=mac-screen` opens the live view of the Mac's own screen and `mac-pip` its small picture (see
@@ -173,7 +173,7 @@ Card designs (kinds) live in each bot's `hermit/cards/` and in `~/.hermes/hermit
 a card button's `call` runs inside the bot's own turn through the plugin's `pre_llm_call`. A bot deep in a long
 session can hold a stale description of `hermes_card`; the phone guidance tells it to look the tool up again.
 
-Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.69). Run `scripts/fetch-webrtc.sh`
+Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.70). Run `scripts/fetch-webrtc.sh`
 once on a fresh clone, since `Vendor/` is gitignored and Xcode's package resolver hung on WebRTC.
 
 ## Connection facts

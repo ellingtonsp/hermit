@@ -258,6 +258,14 @@ enum DemoServer {
             return ["ok": true]
         case (true, "status"):
             return ["push": true, "hermes": ["version": "0.14.2", "compatible": true, "problem": NSNull()] as [String: Any]] as [String: Any]
+        case (true, "hermes-health"):
+            // One bot paused and one sign-in that's over, so the page has something to say.
+            return ["checked": now, "bots": DemoData.bots.filter(\.usesBotChat).map { bot -> [String: Any] in
+                let paused = bot.profile == "marketing"
+                return ["profile": bot.profile, "name": bot.name, "answers": "yes", "fix": NSNull(), "pausedItself": paused, "pausedWithAll": false,
+                        "resume": paused ? "hermes -p marketing resume" : NSNull()]
+            }, "signIns": [["provider": "OpenAI Codex", "needed": true, "ended": false, "bots": ["devops"],
+                            "command": "hermes -p devops auth add openai-codex --type oauth"]]] as [String: Any]
         case (true, "bots"):
             return ["bots": DemoData.bots.filter(\.usesBotChat).map { bot -> [String: Any] in
                 let changed = memory.overrides[bot.profile] ?? [:]

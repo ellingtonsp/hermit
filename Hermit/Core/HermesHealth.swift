@@ -1,0 +1,184 @@
+import Foundation
+
+/// Whether Hermes is well, as the bridge saw it: each bot, and the sign-ins Hermes says are over. It only looks.
+struct HermesHealth: Decodable, Equatable, Sendable {
+    struct Bot: Decodable, Equatable, Sendable {
+        let profile: String
+        var name: String?
+        /// "yes", "no" when Hermes isn't running for it, "stuck" when it took too long, "unserved" when Hermes runs but
+        /// not for this bot. Nil, or a word this app doesn't know, isn't known.
+        var answers: String?
+        /// What to run on the computer about it.
+        var fix: String?
+        var pausedItself: Bool?
+        var pausedWithAll: Bool?
+        var resume: String?
+
+        var paused: Bool { pausedItself == true || pausedWithAll == true }
+        var known: Bool { ["yes", "no", "stuck", "unserved"].contains(answers) && pausedItself != nil && pausedWithAll != nil }
+
+        /// A word or two for the list of bots. A pause never reads as stopped, since chats here go on.
+        var state: String {
+            switch answers {
+            case "yes": paused ? "Paused" : "Answering"
+            case "no": "Not running"
+            case "stuck", "unserved": "Not answering"
+            default: "Not known"
+            }
+        }
+
+        var note: String? {
+            guard answers == "yes" else { return nil }
+            if paused { return "Chats in Hermit still work" }
+            return known ? nil : "Whether it's paused isn't known"
+        }
+    }
+
+    struct SignIn: Decodable, Equatable, Sendable {
+        /// Nil for one the bridge won't name, such as someone's own server.
+        var provider: String?
+        /// False when Hermes doesn't say, which is never the same as fine.
+        let needed: Bool
+        /// The provider stopped offering this sign-in, so there's no signing in again.
+        var ended: Bool?
+        var command: String?
+        /// The bots whose main model uses it.
+        var bots: [String]
+    }
+
+    /// One thing to do, and what to run for it.
+    struct Step: Equatable, Sendable {
+        let title: String
+        let detail: String
+        var command: String?
+    }
+
+    var checked: Double
+    var bots: [Bot]
+    var signIns: [SignIn]
+
+    static let tooOld = "Your Hermit plugin is too old to check Hermes. Update it in Settings, under Hermit plugin, then look here again."
+
+    /// Asks with each key at once. A device's own key hears about every bot, so it's the only one. With several bots' keys,
+    /// one that's refused leaves its bot not known, and only all of them failing is a failure. Nil from an older bridge.
+    static func ask(_ apis: [HermesAPI]) async throws -> HermesHealth? {
+        let answers = await withTaskGroup(of: (String, Result<HermesHealth?, any Error>).self) { group in
+            for api in apis {
+                group.addTask {
+                    do { return (api.profile, .success(try await api.hermesHealth())) } catch { return (api.profile, .failure(error)) }
+                }
+            }
+            return await group.reduce(into: []) { $0.append($1) }
+        }
+        var parts: [HermesHealth] = [], unknown: [Bot] = [], failure: (any Error)?
+        for (profile, answer) in answers {
+            switch answer {
+            case .success(let part?): parts.append(part)
+            case .success(nil): return nil
+            case .failure(let error): unknown.append(Bot(profile: profile)); failure = error
+            }
+        }
+        if parts.isEmpty, let failure { throw failure }
+        return merged(parts + (unknown.isEmpty ? [] : [HermesHealth(checked: Date.now.timeIntervalSince1970, bots: unknown, signIns: [])]))
+    }
+
+    /// A device that still holds each bot's key is told about one bot at a time, so its answers are put together.
+    static func merged(_ parts: [HermesHealth]) -> HermesHealth? {
+        guard var all = parts.first else { return nil }
+        for part in parts.dropFirst() {
+            all.checked = min(all.checked, part.checked)
+            all.bots += part.bots.filter { bot in !all.bots.contains { $0.profile == bot.profile } }
+            for signIn in part.signIns {
+                if let same = all.signIns.firstIndex(where: { $0.provider == signIn.provider && $0.command == signIn.command }) {
+                    all.signIns[same].bots += signIn.bots.filter { !all.signIns[same].bots.contains($0) }
+                } else {
+                    all.signIns.append(signIn)
+                }
+            }
+        }
+        return all
+    }
+
+    /// Whether Hermes itself is up, from what its bots said.
+    var running: String {
+        if bots.contains(where: { ["yes", "unserved"].contains($0.answers) }) { return "Running" }
+        if bots.isEmpty || bots.contains(where: { !["no", "stuck"].contains($0.answers) }) { return "Not known" }
+        return bots.contains { $0.answers == "stuck" } ? "Not answering" : "Not running"
+    }
+
+    func summary(steps: Int, compatible: Bool?, at time: String) -> String {
+        let found = steps == 1 ? "1 thing needs attention." : steps > 1 ? "\(steps) things need attention."
+            : compatible != nil && !bots.isEmpty && bots.allSatisfy(\.known) && signIns.allSatisfy(\.needed)
+            ? "Nothing needs attention." : "No problems found, but some of this isn't known."
+        return "\(found) Checked at \(time)."
+    }
+
+    /// The providers Hermes can't speak for, in one line.
+    var unknownSignIns: String? {
+        let unknown = signIns.filter { !$0.needed }
+        guard !unknown.isEmpty else { return nil }
+        let names = Set(unknown.compactMap(\.provider)).sorted() + (unknown.contains { $0.provider == nil } ? ["another provider"] : [])
+        return "Hermes doesn't say whether your sign-in or key for \(names.formatted(.list(type: .or).locale(Self.english))) still works. If a bot can't answer, its chat usually says why."
+    }
+
+    /// What's wrong and what to do, the most serious first. `name` gives a bot's name and `host` is "Mac" or "server".
+    func steps(compatibility problem: String?, host: String, name: (Bot) -> String) -> [Step] {
+        let run = host == "Mac" ? "open Terminal on your Mac and run this." : "run this on your \(host)."
+        var steps: [Step] = []
+        if let problem { steps.append(Step(title: "Hermes and Hermit don't match", detail: problem)) }
+
+        func each(_ answer: String, _ step: ([Bot], String?) -> Step) {
+            let those = bots.filter { $0.answers == answer }
+            var fixes: [String?] = []
+            for bot in those where !fixes.contains(bot.fix) { fixes.append(bot.fix) }
+            steps += fixes.map { fix in step(those.filter { $0.fix == fix }, fix) }
+        }
+        func names(_ some: [Bot]) -> String { Self.list(some.map(name)) }
+        each("no") { some, fix in
+            Step(title: "\(names(some)) \(some.count == 1 ? "isn't" : "aren't") running",
+                 detail: "Hermes is off for \(some.count == 1 ? "this bot" : "these bots"), so chats and routines don't work. To start it, \(run)", command: fix)
+        }
+        each("stuck") { some, fix in
+            Step(title: "\(names(some)) \(some.count == 1 ? "isn't" : "aren't") answering",
+                 detail: "Hermes is running but took too long to answer. It may be busy, so check again in a minute. If it stays like this, restart it, which asks first if a bot is working: \(run)",
+                 command: fix)
+        }
+        each("unserved") { some, fix in
+            Step(title: "Hermes isn't answering for \(names(some))",
+                 detail: "Hermes is running, but not for \(some.count == 1 ? "this bot" : "these bots"). To see which bots it runs, \(run)", command: fix)
+        }
+        for signIn in signIns where signIn.needed {
+            let provider = signIn.provider ?? "a provider"
+            let users = bots.filter { signIn.bots.contains($0.profile) }
+            let who = users.isEmpty ? "Anything that uses it" : names(users)
+            steps.append(signIn.ended == true
+                ? Step(title: "\(provider) needs replacing",
+                       detail: "\(provider) no longer offers this sign-in, so \(users.isEmpty ? "anything that uses it has" : "\(who) \(users.count == 1 ? "has" : "have")") to change. To choose another model, \(run)",
+                       command: signIn.command)
+                : Step(title: "Sign in to \(provider) again",
+                       detail: "\(who) can't use \(provider) until you do. To sign in, \(run)", command: signIn.command))
+        }
+        func working(_ some: [Bot]) -> String {
+            some.allSatisfy { $0.answers == "yes" } ? "Chats in Hermit still work, and work already going carries on." : "Work already going carries on."
+        }
+        if bots.contains(where: { $0.pausedWithAll == true }) {
+            steps.append(Step(title: "Every bot is paused",
+                              detail: "Routines and the task board aren't starting anything. Messages from other apps, such as Telegram, only get a note that Hermes is paused. \(working(bots)) To lift the pause, \(run)",
+                              command: "hermes -p default resume"))
+        }
+        for bot in bots where bot.pausedItself == true {
+            let also = bot.pausedWithAll == true ? " It lifts the pause on every bot too." : ""
+            steps.append(Step(title: "\(name(bot)) is paused\(bot.pausedWithAll == true ? " by itself too" : "")",
+                              detail: "Its routines aren't starting. Messages to it from other apps, such as Telegram, only get a note that it's paused. \(working([bot])) To lift the pause, \(run)\(also)",
+                              command: bot.resume))
+        }
+        return steps
+    }
+
+    private static let english = Locale(identifier: "en_US")
+    /// "Sales, Family and 3 others", so a long list of bots doesn't fill the page.
+    static func list(_ names: [String]) -> String {
+        let shown = names.count > 4 ? Array(names.prefix(3)) + ["\(names.count - 3) others"] : names
+        return shown.count < 2 ? shown.first ?? "" : shown.dropLast().joined(separator: ", ") + " and " + shown[shown.count - 1]
+    }
+}

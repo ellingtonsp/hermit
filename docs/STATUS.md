@@ -2,6 +2,19 @@
 
 Last updated 2026-12-31. Update this when something is confirmed, breaks, or the plan changes.
 
+## The Hermes page (2026-12-31, bridge 0.75.70)
+
+- A page that says whether Hermes is running, whether each bot answers or is paused, and which sign-ins are over, with the
+  command to run for each. It only looks. An older bridge gets "update it in Settings".
+- **Found by reading Hermes's source** (1.1.2, and its 2026.9.24 release for the pause marker, the sign-in records and the
+  commands): what a pause holds, and which of Hermes's own functions change something when read.
+- **Tested:** bridge tests over HTTP with stand-in gateways and made-up sign-ins, for who may read it, a gateway that's off,
+  stuck or answering a letter at a time, both pause markers, what isn't known, and that no secret, email, path or error
+  comes back and no file changes. App tests for decoding, an older bridge and the words.
+- **Seen on a simulator with demo data,** at the default and largest text sizes, and in dark.
+- **Not tested:** a real Hermes, a real pause or ended sign-in, the commands themselves, a bot with its own gateway for real,
+  Linux, the oldest Hermes running, a real phone, and the page on a Mac or iPad.
+
 ## Hermit does what it says (2026-12-31, bridge 0.75.69)
 
 - **Card buttons that run a connector always ask first,** whatever the card says. Before, `confirm: false` skipped it, and the

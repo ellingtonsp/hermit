@@ -1,0 +1,141 @@
+import SwiftUI
+
+/// Whether Hermes is well, and what to do on the computer when it isn't. It only looks: nothing here changes Hermes.
+struct HermesHealthView: View {
+    static let title = "Hermes"
+    static let subtitle = "Check your bots and sign-ins"
+
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var health: HermesHealth?
+    @State private var hermes: BridgeStatus.Hermes?
+    @State private var reached = true
+    @State private var loading = true
+    @State private var note: String?
+
+    private var steps: [HermesHealth.Step] {
+        let problem = hermes?.compatible == false ? hermes?.problem ?? "Update Hermes on your \(Host.name)." : nil
+        if let health { return health.steps(compatibility: problem, host: Host.name, name: name) }
+        return problem.map { [.init(title: "Hermes and Hermit don't match", detail: $0)] } ?? []
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 14) {
+                    GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                    Text(Self.title).font(.system(size: scaled(19)))
+                }
+                if let note { quiet(note) }
+                if let health {
+                    quiet(health.summary(steps: steps.count, compatible: hermes?.compatible,
+                                         at: Date(timeIntervalSince1970: health.checked).formatted(date: .omitted, time: .shortened)))
+                }
+                if !steps.isEmpty {
+                    SettingsCard {
+                        ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                            if index > 0 { CardDivider() }
+                            row(step)
+                        }
+                    }
+                }
+                SettingsCard {
+                    SettingsRow(title: "Hermes", value: running, showsChevron: false)
+                    CardDivider()
+                    SettingsRow(title: "Version", value: hermes?.version ?? unknown, showsChevron: false)
+                    CardDivider()
+                    SettingsRow(title: "Works with this Hermit", value: hermes.map { $0.compatible ? "Yes" : "No" } ?? unknown, showsChevron: false)
+                }
+                if let health, !health.bots.isEmpty {
+                    Text("Bots").font(.system(size: scaled(15))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+                    SettingsCard {
+                        ForEach(Array(health.bots.enumerated()), id: \.element.profile) { index, bot in
+                            if index > 0 { CardDivider() }
+                            SettingsRow(title: name(bot), subtitle: bot.note, value: bot.state, showsChevron: false)
+                        }
+                    }
+                }
+                if let unknown = health?.unknownSignIns { quiet(unknown) }
+            }
+            .padding(16)
+        }
+        .foregroundStyle(Theme.primary)
+        .background(Theme.surface)
+        .toolbar(.hidden, for: .navigationBar)
+        .refreshable { await load() }
+        .task { await load() }
+    }
+
+    private var unknown: String { loading ? "Checking" : "Not known" }
+    private var running: String { loading ? "Checking" : !reached ? "Can't be reached" : health?.running ?? "Not known" }
+
+    private func name(_ bot: HermesHealth.Bot) -> String {
+        store.bots.first { $0.profile == bot.profile && $0.followsBotChat }?.name ?? bot.name ?? (bot.profile == "default" ? "Your main bot" : bot.profile)
+    }
+
+    private func quiet(_ text: String) -> some View {
+        Text(text).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+    }
+
+    private func row(_ step: HermesHealth.Step) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(step.title).font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
+            Text(step.detail).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+            if let command = step.command {
+                Text(command).font(.system(size: scaled(14), design: .monospaced)).foregroundStyle(Theme.primary).textSelection(.enabled)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+    }
+
+    private func load() async {
+        defer { loading = false }
+        guard let api = store.bridgeAPI else { note = "Pair a bot to check Hermes."; return }
+        let asking = store.hasDeviceKey || store.isDemo ? [api] : store.pairedProfiles.compactMap { store.api(for: $0) }
+        async let status = try? api.bridgeStatus()
+        do {
+            let found = try await HermesHealth.ask(asking)
+            hermes = await status?.hermes
+            health = found
+            health?.bots.sort { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
+            reached = true
+            note = health == nil ? HermesHealth.tooOld : nil
+        } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
+        } catch {
+            // What was last seen stays, with the time it was checked.
+            hermes = await status?.hermes ?? hermes
+            reached = !(error is URLError)
+            note = AppStore.friendly(error)
+        }
+    }
+}
+
+extension View {
+    /// HERMES_SCREEN=hermes opens this page at launch in a debug build.
+    func opensHermesPage() -> some View {
+        #if DEBUG
+        modifier(HermesPageAtLaunch())
+        #else
+        self
+        #endif
+    }
+}
+
+#if DEBUG
+private struct HermesPageAtLaunch: ViewModifier {
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .task {
+                guard ProcessInfo.processInfo.environment["HERMES_SCREEN"] == "hermes" else { return }
+                try? await Task.sleep(for: .seconds(2))
+                shown = true
+            }
+            .sheet(isPresented: $shown) { NavigationStack { HermesHealthView() }.environment(AppStore.shared) }
+    }
+}
+#endif

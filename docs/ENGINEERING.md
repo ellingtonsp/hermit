@@ -2198,6 +2198,30 @@ leaves routine runs out on purpose.
 - The request's address is kept in a thread-local (`request_state`), set in `parse_request`, because
   `authorized` is called from eighty places that don't have the request.
 
+## The Hermes page
+
+- `GET /hermes-health` (`look_at_hermes`) says whether each bot answers, is paused, and has a sign-in that's over. The
+  version and whether it works with Hermit come from `/status`, as on Connection. Opening it must change nothing, which
+  rules out the obvious sources (read in Hermes 1.1.2):
+  - RPC `provider.auth.status` starts a watcher that renews tokens (`_ensure_monitor_started`), and the bridge's way to
+    any RPC (`ensure_gateway_runtime`) can start a gateway.
+  - `load_pool` repairs and saves sign-ins. `_load_auth_store`, under every reader of them including
+    `expired_oauth_pools`, copies a damaged file to `auth.json.corrupt`.
+- **Answering** is `GET /health` on the bot's own path, with no key. Hermes enters that bot's settings to answer, as for
+  any request. Each port is asked once at a time, bot by bot: 3 seconds for an answer, 5 for everything, then the
+  connections are cut. One look is kept 10 seconds and shared, so many devices can't add up to many checks.
+- **Paused** is the `ESTOP` file in the bot's home, in the root, or both (`agent/estop.py`). Routines look at both. The task
+  board is run once for the whole computer, from the gateway's own home, so one bot's pause doesn't hold it on a shared gateway.
+  Messages from other apps get a note in place of an answer. Hermit's chats are internal events, which skip the check
+  (`_hm_estop_gate`), so a paused bot is never called stopped. `hermes -p <bot> resume` lifts the root's pause too.
+- **Sign-ins** are read straight from `auth.json` by `sign_in_over`, which follows Hermes's `_oauth_expiry` and
+  `_cleared_login`: every saved row is dead, or the tokens were cleared and marked `relogin_required`. Tokens are compared in
+  memory and never leave it. Only Hermes's own six sign-ins are judged. A key, a custom provider, or a sign-in kept by another
+  program is not known. A provider without a name in `PROVIDER_NAMES` isn't named, since it may be called after a server.
+- What it can't see: a token refused moments ago, which the gateway holds only in memory, and a usage limit.
+- **Who may read it:** a device's own key sees every bot. A bot's key sees that bot, and a sign-in it shares with the main bot
+  without who else shares it. A bot can trade its key for a device key, as everywhere, unless only devices' keys are accepted.
+
 ## Testing lessons
 
 - Verify with a test that can really fail. A weak color test once passed, and an agent's "I guessed" turned

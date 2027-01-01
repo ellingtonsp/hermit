@@ -66,6 +66,7 @@ struct HermitApp: App {
             .task { lock.lock() }
             .task { MacDesktop.setUp() }
             .macUpdates()
+            .opensHermesPage()
             .task { TextScale.styleSegments() }
         }
         .commands {
