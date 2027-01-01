@@ -1176,7 +1176,7 @@ private struct BridgeUpdateSection: View {
                     if status.canUpdate, status.auto != nil {
                         CardDivider()
                         ToggleRow(title: "Update automatically",
-                                  subtitle: "When no bot is working and you aren't using Hermit. Bots are away for about a minute.",
+                                  subtitle: "When no bot is working and you aren't using Hermit. Bots are away for a minute or two.",
                                   isOn: $auto, held: "autoUpdate")
                     }
                 }

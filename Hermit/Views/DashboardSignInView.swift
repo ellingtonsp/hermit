@@ -8,6 +8,7 @@ struct DashboardSignInView: View {
     @State private var address = ""
     @State private var username = ""
     @State private var password = ""
+    @State private var work: Task<Void, Never>?
 
     @State private var approvedHTTPOrigin: String?
     @State private var approvedPairingOrigin: String?
@@ -46,7 +47,7 @@ struct DashboardSignInView: View {
                         Text(status).foregroundStyle(Theme.secondary)
                     }
                 }
-                if let approval = setup.approval { approvalCard(approval) }
+                if let approval = setup.approval { SetupApprovalCard(setup: setup, approval: approval).id(approval) }
                 if let error = setup.errorText { Text(error).font(.system(size: scaled(13))).foregroundStyle(Theme.danger) }
                 if let found = setup.pendingPairing, let url = URL(string: found.address) {
                     let isHTTP = url.scheme?.lowercased() == "http"
@@ -60,7 +61,7 @@ struct DashboardSignInView: View {
                     Text(found.address).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).textSelection(.enabled)
                     if isHTTP { httpApproval(url, approved: $approvedPairingOrigin, sendsPassword: false) }
                     Button {
-                        Task {
+                        work = Task {
                             await setup.connectPending(store: store, approvedHTTPOrigin: approvedPairingOrigin)
                             if setup.completed { dismiss() }
                         }
@@ -76,10 +77,9 @@ struct DashboardSignInView: View {
                     .disabled(setup.isWorking || !ready)
                 } else {
                     Button {
-                        Task {
-                            await setup.start(address: address, username: username, password: password, store: store,
+                        work = Task {
+                            await setup.start(address: address, username: username, password: takePassword(), store: store,
                                               approvedHTTPOrigin: approvedHTTPOrigin)
-                            password = ""
                             if setup.completed { dismiss() }
                         }
                     } label: {
@@ -99,6 +99,13 @@ struct DashboardSignInView: View {
         .foregroundStyle(Theme.primary)
         .background(Theme.background.ignoresSafeArea())
         .interactiveDismissDisabled(setup.isWorking)
+        .onDisappear { work?.cancel() }
+    }
+
+    /// The field empties as sign-in starts, so the password isn't kept while the bot works.
+    private func takePassword() -> String {
+        defer { password = "" }
+        return password
     }
 
     private func httpApproval(_ url: URL, approved: Binding<String?>, sendsPassword: Bool) -> some View {
@@ -118,19 +125,44 @@ struct DashboardSignInView: View {
     private func input(_ title: String, text: Binding<String>, keyboard: UIKeyboardType) -> some View {
         TextField(title, text: text).keyboardType(keyboard).modifier(FieldStyle())
     }
+}
 
-    private func approvalCard(_ approval: DashboardSetup.Approval) -> some View {
+/// One step to allow or deny. A new card takes its ID, so its buttons start off again.
+private struct SetupApprovalCard: View {
+    let setup: DashboardSetup
+    let approval: DashboardSetup.Approval
+    /// Off for a moment, so a second tap on the last card can't answer one nobody has read.
+    @State private var ready = false
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Your bot wants to run").font(.system(size: scaled(14), weight: .medium)).foregroundStyle(Theme.secondary)
-            Text(approval.command).font(.system(size: scaled(14), design: .monospaced)).textSelection(.enabled)
-            HStack {
-                Spacer()
-                Button("Deny") { setup.answer(allow: false) }.foregroundStyle(Theme.secondary)
-                Button("Allow") { setup.answer(allow: true) }.font(.system(size: scaled(16), weight: .semibold))
+            Text(approval.command)
+                .font(.system(size: scaled(14), design: .monospaced))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            if let reason = approval.reason {
+                Text(reason).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            if setup.answerFailed {
+                Text("Your answer didn't get through. Try again.").font(.system(size: scaled(13))).foregroundStyle(Theme.danger)
+            }
+            HStack(spacing: 20) {
+                Spacer()
+                Button("Deny") { setup.answer(approval, allow: false) }.foregroundStyle(Theme.secondary)
+                Button("Allow") { setup.answer(approval, allow: true) }.font(.system(size: scaled(16), weight: .semibold))
+            }
+            .disabled(!ready || setup.answering != nil)
+            .opacity(setup.answering == nil ? 1 : 0.5)
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .task {
+            try? await Task.sleep(for: .milliseconds(600))
+            ready = true
+        }
     }
 }
 

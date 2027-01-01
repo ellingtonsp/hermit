@@ -6,9 +6,17 @@ import Observation
 @MainActor
 @Observable
 final class DashboardSetup {
-    struct Approval: Equatable {
+    /// One command the bot waits on. The answer goes back the way Hermes asked.
+    struct Approval: Hashable {
+        enum Source: Hashable {
+            /// Hermes's gateway: an `approval.request` event, with a `prompt_id` and the turn it belongs to.
+            case prompt(String, generation: Int?)
+            /// The dashboard's own chats: a JSON-RPC request named `approval`, answered as one.
+            case serverRequest(String)
+        }
         let command: String
-        let requestID: String?
+        let reason: String?
+        let source: Source
     }
 
     struct PairingResult: Equatable {
@@ -19,20 +27,33 @@ final class DashboardSetup {
     private(set) var pendingPairing: PairingResult?
     private(set) var completed = false
     private(set) var status: String?
-    private(set) var approval: Approval?
+    private(set) var approvals: [Approval] = []
+    /// The answer on its way. Its card stays, without working buttons, until Hermes has it.
+    private(set) var answering: Approval?
+    private(set) var answerFailed = false
     private(set) var isWorking = false
     var errorText: String?
 
     @ObservationIgnored private var urlSession = URLSession(configuration: .ephemeral, delegate: DashboardRedirectGuard(), delegateQueue: nil)
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var sessionID: String?
-    @ObservationIgnored private var seen = ""
     @ObservationIgnored private var nextID = 2
+    @ObservationIgnored private var answerID: Int?
+    @ObservationIgnored private var submitID: Int?
+    @ObservationIgnored private var throughGateway = false
+    @ObservationIgnored private var canDecline = false
+    @ObservationIgnored private var deniedUnseen = false
 
-    static func result(in text: String) -> (address: String, code: String)? {
-        guard let address = text.firstMatch(of: /Address:\s*(https?:\/\/[^\s\\"]+)/),
-              let code = text.firstMatch(of: /Code:\s*([2-9A-Z]{4}-[2-9A-Z]{4})/) else { return nil }
-        return (String(address.1), String(code.1))
+    /// The one on screen. Any others wait behind it, oldest first.
+    var approval: Approval? { approvals.first }
+
+    /// The address and the code after it, from one piece of output.
+    static func result(in output: Any?) -> PairingResult? {
+        guard let output else { return nil }
+        let text = output as? String ?? (try? JSONSerialization.data(withJSONObject: output, options: [.fragmentsAllowed, .withoutEscapingSlashes]))
+            .map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let pair = /Address:\s*(https?:\/\/[^\s\\"]+)(?:(?!Address:)[\s\S])*?Code:\s*([2-9A-Z]{4}-[2-9A-Z]{4})/
+        return text.firstMatch(of: pair).map { PairingResult(address: String($0.1), code: String($0.2)) }
     }
 
     static func validatedAddress(_ address: String, approvedHTTPOrigin: String?) throws -> URL {
@@ -73,7 +94,7 @@ final class DashboardSetup {
             || (url.scheme?.lowercased() == "http" && ServerAddress.origin(url) != approvedHTTPOrigin)
     }
 
-    func start(address: String, username: String, password: String, store: AppStore,
+    func start(address: String, username: String, password: consuming String, store: AppStore,
                approvedHTTPOrigin: String? = nil) async {
         guard !isWorking else { return }
         isWorking = true
@@ -89,9 +110,7 @@ final class DashboardSetup {
                 status = nil
                 return
             }
-            status = "Connecting"
-            try await store.claim(address: found.address, code: found.code, approvedHTTPOrigin: approvedHTTPOrigin)
-            completed = true
+            try await claim(found, store: store, approvedHTTPOrigin: approvedHTTPOrigin)
         } catch { show(error) }
     }
 
@@ -99,22 +118,33 @@ final class DashboardSetup {
         guard !isWorking, let found = pendingPairing else { return }
         isWorking = true
         errorText = nil
-        status = "Connecting"
         defer { isWorking = false }
         do {
-            try await store.claim(address: found.address, code: found.code, approvedHTTPOrigin: approvedHTTPOrigin)
+            try await claim(found, store: store, approvedHTTPOrigin: approvedHTTPOrigin)
             pendingPairing = nil
-            completed = true
         } catch { show(error) }
     }
 
+    /// Closing the screen cancels setup, but not a claim on its way: the code works once, and stopping could lose the keys.
+    private func claim(_ found: PairingResult, store: AppStore, approvedHTTPOrigin: String?) async throws {
+        try Task.checkCancellation()
+        status = "Connecting"
+        try await Task {
+            try await store.claim(address: found.address, code: found.code, approvedHTTPOrigin: approvedHTTPOrigin)
+        }.value
+        completed = true
+    }
+
     /// The dashboard session ends before pairing. No password or dashboard cookies persist across attempts.
-    func prepare(address: String, username: String, password: String,
+    func prepare(address: String, username: String, password: consuming String,
                  approvedHTTPOrigin: String?) async throws -> PairingResult {
-        approval = nil
+        clearApprovals()
         sessionID = nil
-        seen = ""
         nextID = 2
+        submitID = nil
+        throughGateway = false
+        canDecline = false
+        deniedUnseen = false
         let base = try Self.validatedAddress(address, approvedHTTPOrigin: approvedHTTPOrigin)
         urlSession.invalidateAndCancel()
         let configuration = URLSessionConfiguration.ephemeral
@@ -124,22 +154,25 @@ final class DashboardSetup {
         defer {
             socket?.cancel(with: .goingAway, reason: nil)
             socket = nil
-            approval = nil
+            clearApprovals()
             urlSession.invalidateAndCancel()
         }
         status = "Signing in"
         try await signIn(base, username: username, password: password)
         status = "Starting your bot"
         let ticket = try await webSocketTicket(base)
-        try await open(base: base, ticket: ticket)
+        let task = urlSession.webSocketTask(with: try Self.webSocketURL(base, ticket: ticket))
+        task.maximumMessageSize = 16 * 1024 * 1024
+        task.resume()
+        socket = task
         let timeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(600)) } catch { return }
             self?.socket?.cancel(with: .goingAway, reason: nil)
         }
         defer { timeout.cancel() }
         status = "Your bot is installing Hermit"
-        let found = try await waitForResult()
-        return PairingResult(address: found.address, code: found.code)
+        // Cancelling doesn't end a wait on a socket by itself.
+        return try await withTaskCancellationHandler { try await waitForResult() } onCancel: { task.cancel(with: .goingAway, reason: nil) }
     }
 
     private func show(_ error: Error) {
@@ -155,20 +188,100 @@ final class DashboardSetup {
         status = nil
     }
 
-    nonisolated static func listsJobs(_ payload: [String: Any]?) -> Bool {
-        guard let jobs = payload?["jobs"], !(jobs is NSNull) else { return false }
-        return (jobs as? [Any])?.isEmpty != true
+    /// Only an ordinary command on the dashboard's own computer, which this screen can show in full. Setup needs nothing else,
+    /// so a list of jobs, a file edit, a message to send, control of the screen or a folder to open is denied, and so is a kind
+    /// Hermit doesn't know.
+    nonisolated static func canOffer(_ payload: [String: Any]?) -> Bool {
+        guard let payload, let command = payload["command"] as? String,
+              !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !["execute_code <<", "browser_exec <<"].contains(where: command.hasPrefix),
+              ["jobs", "effect", "file_diff", "edit"].allSatisfy({ payload[$0] == nil || payload[$0] is NSNull }),
+              ["kind", "approval_kind"].compactMap({ payload[$0] as? String }).allSatisfy(["command", "approval"].contains)
+        else { return false }
+        // Hermes from 1.1 names the machine for commands and for nothing else.
+        if let place = payload["runs_on"] as? String { return place == "local" }
+        // The dashboard's own chats before that say which rule asked. Only the rules for commands are written as words, or come
+        // from its security scan. Its gateway before that says neither, so nothing is offered.
+        guard let rules = payload["pattern_keys"] as? [String], !rules.isEmpty else { return false }
+        return rules.allSatisfy { $0.hasPrefix("tirith:") || ($0.contains(" ") && !$0.hasPrefix("plugin_rule:")) }
     }
 
-    func answer(allow: Bool) {
-        guard let approval, let sessionID else { return }
-        self.approval = nil
-        var params: [String: Any] = ["session_id": sessionID, "choice": allow ? "once" : "deny"]
-        params["request_id"] = approval.requestID
-        Task { try? await send("approval.respond", params) }
+    /// Spells out characters that can't be seen or that reorder the ones around them, so a command reads as it runs.
+    nonisolated static func visible(_ text: String) -> String {
+        text.unicodeScalars.map { scalar in
+            let hidden = switch scalar.properties.generalCategory {
+            case .control: scalar != "\n" && scalar != "\t"
+            case .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned: true
+            case .spaceSeparator: scalar != " "
+            default: scalar.properties.isDefaultIgnorableCodePoint
+            }
+            return hidden ? "\\u{\(String(scalar.value, radix: 16, uppercase: true))}" : String(scalar)
+        }.joined()
     }
 
-    private func signIn(_ base: URL, username: String, password: String) async throws {
+    private func clearApprovals() {
+        approvals = []
+        answering = nil
+        answerID = nil
+        answerFailed = false
+    }
+
+    private func remove(_ source: Approval.Source) {
+        if approval?.source == source { answerFailed = false }
+        approvals.removeAll { $0.source == source }
+        if answering?.source == source { answering = nil; answerID = nil }
+    }
+
+    /// Answers the approval that was on screen when it was tapped, for this once.
+    func answer(_ approval: Approval, allow: Bool) {
+        guard approval == self.approval, answering == nil else { return }
+        answering = approval
+        answerFailed = false
+        Task {
+            do {
+                try await reply(to: approval, allow: allow)
+                // A response frame gets no reply of its own. The others stay until Hermes says it has the answer.
+                if case .serverRequest = approval.source { remove(approval.source) }
+            } catch {
+                guard answering == approval else { return }
+                answering = nil
+                answerID = nil
+                answerFailed = true
+            }
+        }
+    }
+
+    private func reply(to approval: Approval, allow: Bool) async throws {
+        let choice = allow ? "once" : "deny"
+        switch approval.source {
+        case .serverRequest(let id):
+            try await sendFrame(["jsonrpc": "2.0", "id": id, "result": ["choice": choice]])
+        case .prompt(let prompt, let generation):
+            var params: [String: Any] = ["prompt_id": prompt, "choice": choice]
+            params["session_id"] = sessionID
+            params["execution_generation"] = generation
+            let id = nextID
+            nextID += 1
+            if answering == approval { answerID = id }
+            try await send("approval.respond", params, id: id)
+        }
+    }
+
+    private func receive(_ source: Approval.Source, _ payload: [String: Any]?) async throws {
+        let command = payload?["command"] as? String ?? "", reason = payload?["description"] as? String ?? ""
+        let approval = Approval(command: Self.visible(command), reason: reason.isEmpty || reason == command ? nil : Self.visible(reason),
+                                source: source)
+        if !Self.canOffer(payload) {
+            deniedUnseen = true
+            try await reply(to: approval, allow: false)
+        } else if let index = approvals.firstIndex(where: { $0.source == source }) {
+            if answering?.source != source { approvals[index] = approval }
+        } else {
+            approvals.append(approval)
+        }
+    }
+
+    private func signIn(_ base: URL, username: String, password: consuming String) async throws {
         var request = URLRequest(url: base.appending(path: "auth/password-login"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -202,24 +315,23 @@ final class DashboardSetup {
         }
     }
 
-    private func open(base: URL, ticket: String) async throws {
-        let url = try Self.webSocketURL(base, ticket: ticket)
-        let task = urlSession.webSocketTask(with: url)
-        task.maximumMessageSize = 16 * 1024 * 1024
-        task.resume()
-        socket = task
-        try await send("session.create", ["cols": 80], id: 1)
-    }
-
     private func send(_ method: String, _ params: [String: Any], id: Int? = nil) async throws {
         let requestID = id ?? nextID
         if id == nil { nextID += 1 }
         let body: [String: Any] = ["jsonrpc": "2.0", "id": requestID, "method": method, "params": params]
-        let data = try JSONSerialization.data(withJSONObject: body)
-        try await socket?.send(.string(String(decoding: data, as: UTF8.self)))
+        try await sendFrame(body)
     }
 
-    private func waitForResult() async throws -> (address: String, code: String) {
+    private func sendFrame(_ body: [String: Any]) async throws {
+        guard let socket else { throw URLError(.networkConnectionLost) }
+        let data = try JSONSerialization.data(withJSONObject: body)
+        try await socket.send(.string(String(decoding: data, as: UTF8.self)))
+    }
+
+    private func waitForResult() async throws -> PairingResult {
+        // Without this, Hermes withdraws an approval at once.
+        try await send("client.capabilities", ["server_requests": true], id: 0)
+        try await send("session.create", [:], id: 1)
         let deadline = Date.now.addingTimeInterval(600)
         while Date.now < deadline, let socket {
             let raw: Data
@@ -228,35 +340,96 @@ final class DashboardSetup {
             case .string(let text): raw = Data(text.utf8)
             @unknown default: continue
             }
-            // Reads every event, since the result may only reach a tool's output before the restart ends the turn.
-            seen += String(decoding: raw, as: UTF8.self)
-            if let found = Self.result(in: seen) { return found }
             guard let message = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else { continue }
-            if message["id"] as? Int == 1, let result = message["result"] as? [String: Any], let session = result["session_id"] as? String {
-                sessionID = session
-                try await send("prompt.submit", ["session_id": session, "text": SetupPrompt.text])
-            } else if message["id"] as? Int == 1, message["error"] != nil {
-                throw APIError(status: 0, message: "Your bot couldn't start here. Use the setup prompt instead.")
+            if let method = message["method"] as? String, method != "event" {
+                try await serverRequest(method, message)
+                continue
+            }
+            if let id = message["id"] as? Int {
+                if id == 0 {
+                    canDecline = (message["result"] as? [String: Any])?["declines_not_shown"] as? Bool == true
+                } else if id == 1, let session = (message["result"] as? [String: Any])?["session_id"] as? String {
+                    sessionID = session
+                    var params: [String: Any] = ["session_id": session, "text": SetupPrompt.text]
+                    // The gateway wants an ID for what's sent, and the dashboard takes an app that leaves it out for an
+                    // old one. The dashboard's own chats refuse a field they don't know.
+                    if throughGateway { params["submission_id"] = UUID().uuidString }
+                    submitID = nextID
+                    try await send("prompt.submit", params)
+                } else if id == 1 || id == submitID, message["error"] != nil {
+                    throw APIError(status: 0, message: "Your bot couldn't start here. Use the setup prompt instead.")
+                } else if id == answerID, let answered = answering {
+                    if message["error"] == nil {
+                        remove(answered.source)
+                    } else {
+                        answering = nil
+                        answerID = nil
+                        answerFailed = true
+                    }
+                }
             }
             guard let params = message["params"] as? [String: Any], let type = params["type"] as? String else { continue }
             let payload = params["payload"] as? [String: Any]
-            if type == "approval.request", Self.listsJobs(payload) {
-                // Several jobs to schedule, which this screen can't show. Setup needs none of them, and an Allow here
-                // would save them all.
-                var params: [String: Any] = ["choice": "deny"]
-                params["session_id"] = sessionID
-                params["request_id"] = payload?["request_id"]
-                try await send("approval.respond", params)
-            } else if type == "approval.request" {
-                approval = Approval(command: payload?["command"] as? String ?? payload?["description"] as? String ?? "A setup step",
-                                    requestID: payload?["request_id"] as? String)
-            } else if type == "clarify.request" {
-                throw APIError(status: 0, message: "Your bot has a question. Open your dashboard's chat to finish, or use the setup prompt.")
+            if type == "gateway.ready" { throughGateway = payload?["session_authority"] as? Bool == true }
+            guard let sessionID, params["session_id"] as? String == sessionID else { continue }
+            switch type {
+            case "tool.complete":
+                // The result may only reach a tool's output before the restart ends the turn. What the tool was asked to do is
+                // also here, and isn't read.
+                if let found = Self.result(in: payload?["result"]) { return found }
+            case "message.interim", "message.complete":
+                if let found = Self.result(in: payload?["text"]) { return found }
+                if deniedUnseen, type == "message.complete" {
+                    throw APIError(status: 0, message: "Your bot asked for something Hermit can't show here, so it was denied. Use the setup prompt, or update Hermes on that computer and try again.")
+                }
+            case "approval.request":
+                guard let prompt = payload?["prompt_id"] as? String else {
+                    // Hermes before 0.21.3, which Hermit's plugin can't use either.
+                    if let id = payload?["request_id"] as? String {
+                        try await send("approval.respond", ["session_id": sessionID, "request_id": id, "choice": "deny"])
+                    }
+                    throw APIError(status: 0, message: "Hermes on that computer is too old for Hermit. Update Hermes there first, then try again.")
+                }
+                try await receive(.prompt(prompt, generation: (payload?["execution_generation"] ?? params["execution_generation"]) as? Int), payload)
+            case "approval.settled":
+                for case .prompt(let id, let generation) in approvals.map(\.source) where id == payload?["prompt_id"] as? String {
+                    remove(.prompt(id, generation: generation))
+                }
+            case "request.cancel":
+                if let id = payload?["id"] as? String { remove(.serverRequest(id)) }
+            case "clarify.request":
+                throw Self.handOff("Your bot has a question.")
+            case "connection.request", "secret.request", "sudo.request":
+                throw Self.handOff("Your bot needs something Hermit can't show here.")
+            case "session.replay_gap":
+                // Hermes stopped sending this chat, though the socket stays open.
+                throw Self.handOff("Hermit lost touch with your bot.")
+            default: break
             }
         }
         throw APIError(status: 0, message: "Your bot didn't finish. Check your dashboard's chat, or use the setup prompt.")
     }
 
+    private static func handOff(_ why: String) -> APIError {
+        APIError(status: 0, message: why + " Open your dashboard's chat to finish, or use the setup prompt.")
+    }
+
+    /// Hermes asks the app something and waits for a frame with the same ID.
+    private func serverRequest(_ method: String, _ message: [String: Any]) async throws {
+        let params = message["params"] as? [String: Any]
+        // Another chat's request is for whoever has that chat open.
+        guard let id = message["id"] as? String, let sessionID, params?["session_id"] as? String == sessionID else { return }
+        switch method {
+        case "approval": try await receive(.serverRequest(id), params)
+        case "clarify": throw Self.handOff("Your bot has a question.")
+        case "secret", "sudo": throw Self.handOff("Your bot needs something Hermit can't show here.")
+        default:
+            // A window to read, say. This code means "not here", and leaves the request to another app that has the chat open.
+            // Hermes that doesn't know the code would end the request for everyone, so it gets no answer.
+            guard canDecline else { return }
+            try await sendFrame(["jsonrpc": "2.0", "id": id, "error": ["code": 4404, "message": "Hermit can't do this during setup."]])
+        }
+    }
 }
 
 /// Dashboard credentials and one-use tickets must never follow a redirect.

@@ -64,7 +64,7 @@ struct HomeNoticeTests {
     }
 
     @Test func anUpdateSaysWhatItWaitsFor() throws {
-        let then = " Then your bots are away for about a minute."
+        let then = " Then your bots are away for a minute or two."
         #expect(try line(#""stage": "waiting", "bots": [{"profile": "sales", "name": null}, {"profile": "family", "name": "Family"}], "more": true, "holding": "a bot is working""#)
             == "Waiting for Sales and Family to finish." + then)
         #expect(try line(#""stage": "waiting", "bots": [], "more": true, "holding": "a bot is working""#) == "Waiting for work to finish." + then)
@@ -77,7 +77,7 @@ struct HomeNoticeTests {
     }
 
     @Test func howAnUpdateWentIsSaidForAWhile() throws {
-        #expect(try line(#""stage": "restarting""#) == "Updating. Your bots are away for about a minute.")
+        #expect(try line(#""stage": "restarting""#) == "Updating. Your bots are away for a minute or two.")
         #expect(try line(#""stage": "done", "since": 990"#) == "Updated")
         #expect(try line(#""stage": "done", "since": 990"#, now: 9000) == nil)
         #expect(try line(#""stage": "done", "since": 990, "why": "Restart Hermes to finish.""#, now: 9000) == "Restart Hermes to finish.")

@@ -220,13 +220,13 @@ final class PairedMacTests: XCTestCase {
         await early.value
         XCTAssertEqual(store.pluginUpdate?.request?.waiting, true)
         XCTAssertFalse(store.pluginUpdating)
-        XCTAssertEqual(store.pluginProgress, "Waiting for Family to finish. Then your bots are away for about a minute.")
+        XCTAssertEqual(store.pluginProgress, "Waiting for Family to finish. Then your bots are away for a minute or two.")
         mac.give("/app/updates/bridge", plugin(["waits": true, "request": ["stage": "restarting"]]))
         mac.letGo()
         try await until("it followed the update by itself") { store.pluginUpdate?.request?.stage == "restarting" }
         mac.set(reachable: false)
         try await until("it noticed the bridge was away") { store.pluginLost != nil }
-        XCTAssertEqual(store.pluginProgress, "Updating. Your bots are away for about a minute.")
+        XCTAssertEqual(store.pluginProgress, "Updating. Your bots are away for a minute or two.")
         mac.set(reachable: true)
         mac.give("/app/updates/bridge", ["installed": "0.75.73", "latest": "0.75.73", "available": false, "canUpdate": true, "waits": true,
                                          "request": ["stage": "done", "since": Date.now.timeIntervalSince1970]])
@@ -294,7 +294,7 @@ final class PairedMacTests: XCTestCase {
         await store.refreshPluginUpdate(now: true)
         await store.installPluginUpdate()
         XCTAssertTrue(store.pluginUpdating)
-        XCTAssertEqual(store.pluginProgress, "Updating. Bots will be back in about a minute.")
+        XCTAssertEqual(store.pluginProgress, "Updating. Bots will be back in a minute or two.")
     }
 
     private func until(_ what: String, _ done: () -> Bool) async throws {

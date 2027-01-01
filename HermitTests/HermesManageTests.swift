@@ -50,7 +50,7 @@ import Testing
 
     @Test func theWarningSaysWhatStopsAndWhatDoesnt() throws {
         let words = try restart(#""can": true, "apart": ["sales"]"#).warning { $0.capitalized }
-        #expect(words.hasPrefix("Hermes waits until nothing is running. Then your bots are away for about a minute."))
+        #expect(words.hasPrefix("Hermes waits until nothing is running. Then your bots are away for a minute or two."))
         #expect(words.contains("left running in the background stops"))
         #expect(words.hasSuffix("Sales runs a Hermes of its own, which isn't restarted."))
         #expect(try !restart(#""can": true"#).warning { $0 }.contains("of its own"))

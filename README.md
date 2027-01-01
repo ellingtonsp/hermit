@@ -773,7 +773,7 @@ send the crash report. Nothing leaves the device until someone taps Send.
   devices still allow something once or for one chat, pause new work, and run everyday commands. The list of commands
   leaves out what a device can't run, and typing one says why.
 - **Restart Hermes when it's idle,** in Settings → Hermes, from a device with Computer on. Hermes waits until no bot is
-  working, then is away for about a minute. You can cancel while it waits. It needs Hermes 1.0.2 or later, run by
+  working, then is away for a minute or two. You can cancel while it waits. It needs Hermes 1.0.2 or later, run by
   the service `hermes gateway install` sets up, and the page says so or leaves it out where it can't work.
 - **Choose who may message a bot** from another app, such as Telegram, on the same page and with the same permission: approve
   someone who is waiting, or remove someone you let in. The name shown is the one they gave themselves. Someone you
@@ -791,7 +791,7 @@ send the crash report. Nothing leaves the device until someone taps Send.
   whether this device allows notifications.
 - **Plugin updates:** Settings shows the Hermit plugin's version and offers **Update** when a newer one is
   published, from a device with Computer on. It waits until no bot, routine or helper is running and no call, terminal or
-  live view is in use, then updates the plugin and bridge and restarts every gateway, so the bots are away for about a minute.
+  live view is in use, then updates the plugin and bridge and restarts every gateway, so the bots are away for a minute or two.
   While it waits it says what for, and you can cancel. It gives up after an hour. The inbox has the same **Update** in a
   notice above the search field, which can be closed until the app next starts. With a plugin older than 0.75.73 it
   restarts at once and a reply in progress stops, and Hermit says so first.
@@ -896,6 +896,8 @@ Tailscale running on both endpoints, or a network whose security you accept. Her
 sending your dashboard password over that connection. Its setup chat uses the matching WebSocket transport.
 If setup returns a different HTTP host or port, Hermit asks for separate approval before sending the pairing
 code there. Dashboard sign-in does not follow redirects; enter the final dashboard address.
+While your bot sets Hermit up, each command Hermes wants approved is shown in full, and Allow is for that once. Anything else a bot
+asks for there, such as scheduling jobs or controlling the screen, is denied, since setup needs none of it. Closing the screen stops setup.
 If your bot reports an address that isn't the dashboard's own host, or a name in the same tailnet, Hermit shows it and waits
 for you before sending the pairing code there.
 Proxy-based code-free pairing still requires HTTPS. App authentication is required for both transports.

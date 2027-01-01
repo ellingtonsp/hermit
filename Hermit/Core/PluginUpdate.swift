@@ -20,9 +20,9 @@ struct PluginUpdateRequest: Decodable, Equatable, Sendable {
         let age = since.map { now.timeIntervalSince1970 - $0 } ?? .infinity
         switch stage {
         case "waiting":
-            return "\(waitingFor(name: name)) Then your bots are away for about a minute."
+            return "\(waitingFor(name: name)) Then your bots are away for a minute or two."
         case "restarting":
-            return "Updating. Your bots are away for about a minute."
+            return "Updating. Your bots are away for a minute or two."
         case "done" where age < (why == nil ? 15 * 60 : 24 * 3600):
             return why ?? "Updated"
         case "cancelled" where age < 15 * 60:
@@ -65,8 +65,8 @@ extension HermesAPI.BridgeUpdate {
     func confirmation(host: String) -> (title: String, button: String, detail: String) {
         waits == true
             ? ("Update the plugin when Hermes is idle?", "Update when idle",
-               "It waits for your bots to finish, and for any call, terminal or live view to end. Then your bots and the Hermes dashboard on your \(host) restart, and are away for about a minute.")
+               "It waits for your bots to finish, and for any call, terminal or live view to end. Then your bots and the Hermes dashboard on your \(host) restart, and are away for a minute or two.")
             : ("Update and restart?", "Update and Restart",
-               "Your bots and the Hermes dashboard on your \(host) restart, and are away for about a minute. Any reply in progress stops.")
+               "Your bots and the Hermes dashboard on your \(host) restart, and are away for a minute or two. Any reply in progress stops.")
     }
 }
