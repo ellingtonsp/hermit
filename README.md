@@ -117,6 +117,9 @@ system's own tab bar.
   chat. A bot gives a card it means to update an `id`; a card without one is matched by its title.
 - **Controls:** **Ask a Bot** and **Call a Bot** go in Control Center, on the Lock Screen's corners and on the
   Action button. Each is for a bot you pick, and opens its chat listening or calling.
+- **With Hermit's Face ID lock on,** the widgets say only that Hermit is locked, a Live Activity says that something is
+  working or needs you without who or what, and the controls lose their bot's name but still open it. Turning the lock
+  off brings it all back.
 
 ### Chat
 
@@ -329,6 +332,11 @@ one that can't opens its chat at the card.
 project every six hours by day, and when a page is opened if it's been half an hour, attaching what it finds as
 sources with what was said. The project's brief reads them with its cards and mail. Bots preparing work or
 asked about a project are told where the area lives.
+
+**Email and your calendar on a project page:** the page reads your Gmail only while **Mail** is on in Watching, and looks
+for clashes and free times only while **Google Calendar** is. With Mail off, the brief is written from cards and
+connectors, doesn't guess whether anyone replied, and the page says so in one line with a way to turn it on. What was
+already prepared stays. If Mail is on and couldn't be read, the page says that instead.
 
 **Finished stages and what's worth raising:** in the area editor you can pick the stages that mean a project is over,
 in your own words and any language, and write a few lines on what to bring up, such as "Once a trip is over, only raise
@@ -615,8 +623,8 @@ to read anything that's off. There's a switch for each source: from this iPhone,
 (arriving at or leaving a place you've saved, never a trail) and Focus; on the Mac, Mail, Messages and
 Notes. Each bot's connectors, such as Notion or Gmail, get a switch too, listed under the bot they belong
 to, which is the bot that would watch them, so a sign-in never moves. Under each switch is what reads it
-today: Tidings reads Calendar and Reminders through these same switches, and the rest say "Nothing uses
-this yet" until something does. Only a device allowed the computer, in Settings → Devices, can turn something
+today: Tidings reads Calendar and Reminders through these same switches, Projects reads Mail and Google Calendar
+through theirs, and the rest say "Nothing uses this yet" until something does. Only a device allowed the computer, in Settings → Devices, can turn something
 on, so a bot, which holds only its own profile's key, can't widen what Hermit reads. Turning something off
 works from any key.
 
@@ -694,7 +702,7 @@ Touch and hold the mic to talk instead: let go and the words are finished and se
 finger away before letting go to keep them in the box instead.
 
 Stop doesn't throw away the last words. It lets the engine finish them, reads the whole dictation over once
-more, then, with Integrations → Tidy dictation on (the default), has the model calls use on the Mac fix
+more, then, with Voice → Tidy dictation on (the default), has the model calls use on the Mac fix
 punctuation, numbers and the corrections you said out loud ("Tuesday, no, Wednesday"). The bar says "Writing
 out", "Reading it over" and "Tidying" meanwhile, and "Tidied · Undo" for a few seconds after. Send is there
 while it tidies, and takes the tidy along. A second look
@@ -1128,8 +1136,8 @@ same for made-up routine results, and `--replay <bot>` for that bot's latest rea
 ### Buttons that run a connector
 
 An action can `call` one of the bot's connector tools directly, by its exact name (`mcp__notion__...`), with
-`with` as its arguments, instead of sending a message. The user sees exactly what will run and confirms
-(unless `confirm` is false, for harmless reads), and the card shows `done` afterwards:
+`with` as its arguments, instead of sending a message. The user sees exactly what will run and confirms it
+every time, whatever the card says, and the card shows `done` afterwards:
 
 ```json
 {"label": "Mark Done", "style": "primary", "call": "mcp__notion__notion_update_page",
@@ -1139,7 +1147,7 @@ An action can `call` one of the bot's connector tools directly, by its exact nam
 The phone only says which button on which card was tapped. The plugin finds that card in the bot's own
 conversation and runs what the bot put there, inside the bot's turn, with no model call, so nothing else can
 be asked for. Only connector tools can be called, the connector's own trust and spend rules still apply, and
-**Settings → Integrations → Card actions** turns it on (off until then, and enforced on the Mac).
+**Settings → Cards → Card actions** turns it on (off until then, and enforced on the Mac).
 
 ### Inputs on a card
 
@@ -1186,10 +1194,11 @@ the `secrets` it needs. Then:
   then its `.env`. A missing one can be typed into the app, which saves it to that `.env`. The server gets
   only the names it asked for, and never Hermes's own keys or a model provider's.
 - **It's fenced in on a Mac.** The server runs in macOS's sandbox: it can read and write its own folder and a
-  temporary folder of its own, use the internet and talk to the bridge, but can't read the owner's files or
-  Hermes's folder (where every bot's keys live), or reach other programs on the Mac, Docker and background jobs
-  among them. The app doesn't show the program itself, so allowing a server means trusting that bot with those
-  secrets.
+  temporary folder of its own, use the internet and talk to the bridge, but can't read the owner's home folder,
+  Hermes's folder in it (where every bot's keys live) or the shared temporary folders, or reach other programs on the
+  Mac, Docker and background jobs among them. It can read other places on the Mac, such as external drives and
+  `/Users/Shared`. On Linux, or a Mac without `sandbox-exec`, nothing fences it in, and the app says so before you allow
+  it. The app doesn't show the program itself, so allowing a server means trusting that bot with those secrets.
 - **The OK is for what was on screen.** The app sends back a mark of the command, secrets and code it showed, and the
   Mac refuses if they changed in the meantime. A secret typed into the app can't replace one that's already saved.
 - **It can feed the status bar** by POSTing to `HERMIT_STATUS_URL` with `HERMIT_STATUS_TOKEN`.
@@ -1466,7 +1475,8 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
 - **On-device:** status lines use Apple's on-device model. Speech recognition stays on-device when the
   phone supports it.
 - **Face ID:** the optional lock hides chats in the app switcher, and on iPhone and iPad covers every screen,
-  sheets included.
+  sheets included. While it's on, widgets and Live Activities show no names, requests or cards, and the copy they read
+  holds none.
 - **This repo:** never commit `.env` files, `.p8` keys or pairing codes. `.gitignore` covers `.env` and
   `.p8`.
 

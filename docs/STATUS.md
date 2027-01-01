@@ -16,6 +16,26 @@ Last updated 2026-12-31. Update this when something is confirmed, breaks, or the
 - **Not tested:** Siri itself, hearing any phrase or reading aloud, a real phone, a locked phone, a real brief or a real
   computer, how it does over a slow connection, and passing the words to another action.
 
+## Hermit does what it says (2026-12-31, bridge 0.75.67)
+
+- **Card buttons that run a connector always ask first,** whatever the card says. Before, `confirm: false` skipped it, and the
+  buttons on an email notice never asked. The tray's and lists' quick answers leave these buttons to the card.
+- **Project pages read Gmail only while Mail is on in Watching,** and the calendar only while Google Calendar is. Before, they
+  read both whatever the switches said. Both switches start off, so after updating, a project page may be written without
+  email until Mail is turned on. The page says so, with a way there.
+- **With Hermit's Face ID lock on,** widgets and Live Activities show no names, requests or cards.
+- **A mini app's approval** says what its program can reach on this computer, fenced in by macOS or not.
+- Messages from the bridge name the right place in Settings, and say "server" on Linux.
+- **Measured on Sonnet,** two made-up projects with Mail off, six briefs each, with and without the words that say email
+  wasn't looked at. Where a hotel had been emailed, without them all six offered to chase it and three said there was no
+  answer. With them, none did either. The other project came out much the same both ways.
+- **Tested:** bridge, plugin and app tests. What macOS's sandbox lets a mini app read was tried on a real Mac.
+- **Seen on a simulator with demo data:** with the lock on, a Live Activity on the Lock Screen says "Hermit, Needs you" with
+  no bot, request or buttons, and the copy the widgets read holds no bots or cards.
+- **Not tested:** any of it on a real phone, the locked widgets on a Home Screen, turning the lock on and off while an
+  activity runs, the project page's email line on screen, a real project page after the update, and the mini app approval
+  on Linux.
+
 ## Hermes 1.1.2 (2026-12-31, bridge 0.75.66)
 
 - Fixed for Hermes 0.23.6 and later: calls and dictation on the computer said "Update Hermes first", since speech moved to new
