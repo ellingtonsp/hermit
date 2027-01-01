@@ -1,7 +1,13 @@
 #!/bin/bash
 # Builds the app and runs its unit tests on the newest available iPhone simulator.
+# --optimized builds it the way a release is, since the optimizer can break what a debug build gets right.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+build=()
+# DEBUG stays on, because the tests use the demo and the other debug helpers.
+if [ "${1:-}" = "--optimized" ]; then
+    build=(-configuration Release ENABLE_TESTABILITY=YES ONLY_ACTIVE_ARCH=YES "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG")
+fi
 scripts/fetch-webrtc.sh
 echo "Using $(xcodebuild -version | tr '\n' ' ')"
 # A private simulator, so this can't collide with other projects' jobs on the same Mac.
@@ -20,7 +26,7 @@ set +e
 # Keep full diagnostics and stream progress live instead of hiding results until Xcode exits.
 xcodebuild test -project Hermit.xcodeproj -scheme Hermit -destination "id=$device" -derivedDataPath build/tests \
     -onlyUsePackageVersionsFromResolvedFile \
-    CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= 2>&1 |
+    ${build[@]+"${build[@]}"} CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= 2>&1 |
     tee build/tests/xcodebuild.log |
     awk '/error:|failed|passed|Executed|recorded an issue|Test Suite|Test session results|\*\* (TEST|BUILD)/ { print; fflush() }' |
     tee build/tests/summary.log
