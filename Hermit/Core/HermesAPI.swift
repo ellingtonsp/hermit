@@ -1045,9 +1045,14 @@ struct HermesAPI: Sendable {
 
     /// Approves one request, or removes one person. Answers with what may still let a removed person in.
     func answerPerson(_ person: HermesPeople.Person, approve: Bool) async throws -> String? {
-        struct Answer: Decodable { var still: String? }
+        struct Answer: Decodable { var ok: Bool?, still: String? }
         let fields = ["action": approve ? "approve" : "remove", "profile": person.profile, "id": person.id]
-        return try JSONDecoder().decode(Answer.self, from: await bridgePost("/hermes-people", body: JSONSerialization.data(withJSONObject: fields))).still
+        let data = try await bridgePost("/hermes-people", body: JSONSerialization.data(withJSONObject: fields))
+        // Something else at the same address can say 200 to anything.
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: data), answer.ok == true else {
+            throw APIError(status: 200, message: "Hermes didn't say whether that worked. Check the list before you try again.")
+        }
+        return answer.still
     }
 
     func registerDevice(token: String, sandbox: Bool, muted: [String], mutedRoutines: [String] = [],

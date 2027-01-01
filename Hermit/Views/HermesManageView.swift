@@ -7,18 +7,12 @@ struct HermesRestartSection: View {
     let cameBack: () -> Void
 
     @Environment(AppStore.self) private var store
-    @State private var restart: HermesRestart?
-    /// Why this device can't, in the bridge's words.
-    @State private var refused: String?
-    @State private var problem: String?
+    @State private var watch = HermesRestartWatch()
     @State private var asking = false
-    @State private var sending = false
-    /// Goes up with each request, so following starts over at its own pace instead of after a long wait.
-    @State private var sent = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let restart, restart.hasSomething {
+            if let restart = watch.restart, restart.hasSomething {
                 let status = restart.status { name($0.profile) }
                 if status != nil || restart.can {
                     SettingsCard {
@@ -41,10 +35,12 @@ struct HermesRestartSection: View {
                     if let command = restart.command { CommandBox(command: command) }
                 }
             }
-            if let refused { quiet(refused) }
-            if let problem { Text(problem).font(.system(size: scaled(14))).foregroundStyle(Theme.danger).padding(.horizontal, 4) }
+            if watch.lost { quiet("Hermit can't see how the restart is going. It's still looking.") }
+            if let refused = watch.refused { quiet(refused) }
+            if let problem = watch.problem { Text(problem).font(.system(size: scaled(14))).foregroundStyle(Theme.danger).padding(.horizontal, 4) }
         }
-        .task(id: looks + sent) { await follow() }
+        .task(id: looks + watch.sent) { await follow() }
+        .onChange(of: watch.returns) { cameBack() }
     }
 
     private func quiet(_ text: String) -> some View {
@@ -54,7 +50,7 @@ struct HermesRestartSection: View {
     private func row(_ status: HermesHealth.Step) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(status.title).font(.system(size: scaled(18))).foregroundStyle(Theme.primary)
-            Text(status.detail).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary)
+            if !status.detail.isEmpty { Text(status.detail).font(.system(size: scaled(14))).foregroundStyle(Theme.secondary) }
             if let command = status.command { CommandBox(command: command).padding(.top, 4) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,43 +67,21 @@ struct HermesRestartSection: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(sending)
+        .disabled(watch.sending)
     }
 
-    /// Looks now, and goes on looking while the page is open. An answer that doesn't come leaves the last one showing: the
-    /// bridge keeps going either way.
+    /// Looks now, and goes on looking while the page is open.
     private func follow() async {
         guard let api = store.bridgeAPI else { return }
         while !Task.isCancelled {
-            do {
-                let found = try await api.hermesRestart()
-                refused = nil
-                show(found)
-            } catch let error as APIError where error.status == 403 {
-                refused = error.message
-                restart = nil
-            } catch {}
-            try? await Task.sleep(for: restart?.lookAgain ?? .seconds(30))
+            await watch.look(api)
+            try? await Task.sleep(for: watch.lookAgain)
         }
-    }
-
-    private func show(_ found: HermesRestart?) {
-        let was = restart?.stage
-        restart = found
-        if let was, was != "back", found?.stage == "back" { cameBack() }
     }
 
     private func send(cancel: Bool) {
-        guard let api = store.bridgeAPI, !sending else { return }
-        sending = true
-        problem = nil
-        Task {
-            do { show(try await api.restartHermes(cancel: cancel)) } catch {
-                problem = AppStore.friendly(error)
-            }
-            sending = false
-            sent += 1
-        }
+        guard let api = store.bridgeAPI else { return }
+        Task { await watch.send(cancel: cancel, api) }
     }
 }
 
@@ -122,25 +96,24 @@ struct HermesPeopleSection: View {
     }
 
     @Environment(AppStore.self) private var store
-    @State private var people: HermesPeople?
+    @State private var watch = HermesPeopleWatch()
     @State private var question: Question?
-    @State private var answering: String?
-    /// How the last approval or removal went.
-    @State private var note: String?
-    @State private var problem: String?
+    /// The last answer this has started over for.
+    @State private var answers = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if let people, people.known {
+            if let people = watch.people, people.known {
                 list("Waiting to message a bot", people.waiting, approve: true)
                 if people.waiting.isEmpty { quiet("Nobody is waiting to message a bot.") }
                 if !people.allowed.isEmpty { list("Allowed to message a bot", people.allowed, approve: false) }
+                if let leftOut = people.leftOut { quiet(leftOut) }
                 if let unread = people.unread, !unread.isEmpty { quiet("Couldn't read who may message \(HermesHealth.list(unread.map(name))).") }
             }
-            if let problem { quiet(problem) }
-            if let note { quiet(note) }
+            if let problem = watch.problem { quiet(problem) }
+            if let note = watch.note { quiet(note) }
         }
-        .task(id: looks) { await load() }
+        .task(id: looks + watch.answers) { await follow() }
         .confirmationDialog(words?.title ?? "", isPresented: Binding(get: { question != nil }, set: { if !$0 { question = nil } }),
                             titleVisibility: .visible, presenting: question) { asked in
             Button(asked.approve ? "Approve" : "Remove", role: asked.approve ? nil : .destructive) { send(asked) }
@@ -176,7 +149,7 @@ struct HermesPeopleSection: View {
                             .font(.system(size: scaled(15), weight: .semibold))
                             .foregroundStyle(approve ? Color.accentColor : Theme.danger)
                             .buttonStyle(.plain)
-                            .disabled(answering != nil)
+                            .disabled(watch.answering != nil)
                             .accessibilityLabel("\(approve ? "Approve" : "Remove") \(person.shownName)")
                     }
                     .padding(.horizontal, 18)
@@ -186,36 +159,17 @@ struct HermesPeopleSection: View {
         }
     }
 
-    private func load() async {
+    /// Looks now and every half minute while the page is open, since someone else may approve or remove people too. An answer
+    /// given here has just been followed by a look of its own, so what it says stays until the next.
+    private func follow() async {
         guard let api = store.bridgeAPI else { return }
-        do {
-            people = try await api.hermesPeople()
-            problem = nil
-        } catch let error as APIError where error.status == 403 {
-            people = nil  // the restart above says why
-            problem = nil
-        } catch {
-            guard !Task.isCancelled else { return }
-            people = nil
-            // When nothing answers, the top of the page already says so.
-            problem = error is URLError ? nil : "Couldn't see who may message your bots. \(AppStore.friendly(error))"
-        }
+        if answers == watch.answers { await watch.look(api) }
+        answers = watch.answers
+        while (try? await Task.sleep(for: .seconds(30))) != nil { await watch.look(api) }
     }
 
     private func send(_ asked: Question) {
-        guard let api = store.bridgeAPI, answering == nil else { return }
-        answering = asked.person.id
-        note = nil
-        let bot = name(asked.person.profile)
-        Task {
-            do {
-                let still = try await api.answerPerson(asked.person, approve: asked.approve)
-                note = asked.approve ? "\(asked.person.shownName) can message \(bot) now." : HermesPeople.removed(still, bot: bot)
-            } catch {
-                note = AppStore.friendly(error)
-            }
-            await load()
-            answering = nil
-        }
+        guard let api = store.bridgeAPI else { return }
+        Task { await watch.answer(asked.person, approve: asked.approve, bot: name(asked.person.profile), api) }
     }
 }

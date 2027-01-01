@@ -68,6 +68,8 @@ final class FakeMac: @unchecked Sendable {
         let waiting = lock.withLock { defer { holding = nil; late = [] }; return late }
         waiting.forEach { $0() }
     }
+    /// Answers only one of those waiting, counted from the oldest.
+    func letGo(_ index: Int) { lock.withLock { late.remove(at: index) }() }
     /// What was sent to paths ending so, oldest first.
     func sent(_ path: String) -> [[String: Any]] {
         requests.filter { $0.path.hasSuffix(path) }.compactMap { (try? JSONSerialization.jsonObject(with: $0.body)) as? [String: Any] }

@@ -168,8 +168,10 @@ import Testing
         mac.give("/app/hermes-health", ["checked": 1, "bots": [["profile": "sales"]], "signIns": [[String: Any]]()])
         let quick = Task { await check.look([api]) }
         for _ in 0..<100 where mac.heldCount < 2 { try await Task.sleep(for: .milliseconds(20)) }
-        mac.letGo()
+        mac.letGo(1)
         await quick.value
+        #expect(check.health != nil)
+        mac.letGo(0)
         await slow.value
         #expect(check.health != nil && check.note == nil)
     }
