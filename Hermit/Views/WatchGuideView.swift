@@ -26,7 +26,7 @@ struct WatchGuideView: View {
                 }
                 note("What Hermit should look out for, in your words. Tidings reads it every run. Your bots can suggest lines, which wait here until you accept them, and your words always come first.")
                 if !store.hasDeviceKey {
-                    note("Changing the guide needs this device paired with its own key. Pair again from Settings to get one.")
+                    note("Changing the guide needs this \(Device.name)'s own key. Get one in Settings, under Devices.")
                 }
                 if let errorText {
                     Text(errorText).font(.system(size: scaled(13))).foregroundStyle(Theme.danger).padding(.horizontal, 4)
@@ -225,7 +225,7 @@ struct WatchGuideView: View {
             owner = latest.owner
         } catch {
             errorText = (error as? APIError)?.status == 404 || error is DecodingError
-                ? "The watch guide needs the latest Hermit bridge on your \(Host.name)." : AppStore.friendly(error)
+                ? "Update the Hermit plugin on your \(Host.name) first." : AppStore.friendly(error)
         }
     }
 

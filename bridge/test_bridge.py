@@ -9581,6 +9581,23 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual([choice["profile"] for choice in view["choices"]], ["family", "devops", "quiet"])
         self.assertEqual(bridge.change_overview({"on": True, "bots": ["devops", "nobody", "family"]})["bots"], ["family", "devops"])
 
+    def test_an_empty_list_means_none_and_never_every_bot(self):
+        bridge.tidings_state.return_value = {"model": None, "allowed": []}
+        self.assertEqual(bridge.overview_view()["bots"], [])
+        # Build 60 turns it on without saying which.
+        self.assertEqual(bridge.change_overview({"on": True})["bots"], [])
+        bridge.write_overview(run=self.bot())
+        self.assertEqual(self.asked, [], "Nothing was chosen, so no model is asked")
+        self.assertIn("No chats are chosen", bridge.overview_view()["text"])
+        bridge.change_overview({"bots": ["devops"]})
+        self.assertEqual(bridge.change_overview({"bots": []})["bots"], [])
+        self.assertEqual(bridge.overview_material(bridge.overview_state()), "")
+
+    def test_turning_it_on_keeps_the_list_it_had(self):
+        self.assertEqual(bridge.change_overview({"on": True})["bots"], ["family"])
+        bridge.tidings_state.return_value = {"model": None, "allowed": ["family", "devops"]}
+        self.assertEqual(bridge.overview_view()["bots"], ["family"], "Tidings was given another bot later")
+
     def test_only_the_chosen_chats_and_their_waiting_cards_are_read(self):
         bridge.change_overview({"on": True, "bots": ["devops", "quiet"]})
         material = bridge.overview_material(bridge.overview_state())
@@ -10776,7 +10793,7 @@ class SafetySettingsTests(HermesFront):
             for key in ("real-key", self.token):
                 status, reply = self.slash(command, key)
                 self.assertEqual(status, 403, command)
-                self.assertIn("own key" if key == "real-key" else "isn't allowed to use your", reply["error"]["message"])
+                self.assertIn("own key" if key == "real-key" else "doesn't have Computer on", reply["error"]["message"])
             self.assertEqual(self.slash(command, self.owner)[0], 200, command)
 
     def test_pausing_takes_a_devices_own_key_and_no_more(self):
@@ -11113,7 +11130,7 @@ class BotBrowserTests(unittest.TestCase):
                 mock.patch.object(bridge, "device_for", side_effect={"hd_x": "phone", "hd_new": "new"}.get):
             self.assertIsNone(bridge.browser_refusal("Bearer hd_x"))
             self.assertIn("own key", bridge.browser_refusal("Bearer a-bots-key"))
-            self.assertIn("isn't allowed", bridge.browser_refusal("Bearer hd_new"))
+            self.assertIn("doesn't have Computer on", bridge.browser_refusal("Bearer hd_new"))
         with mock.patch.object(bridge, "authorized", return_value=False):
             self.assertIn("own key", bridge.browser_refusal("Bearer hd_x"))
 

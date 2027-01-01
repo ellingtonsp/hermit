@@ -125,7 +125,7 @@ enum DemoServer {
             if let known = routines[profile] { return known }
             let made = DemoFixtures.profile(profile).routines.enumerated().map { index, routine in
                 Routine(id: "demo-\(profile)-routine-\(index + 1)", name: routine.name, cron: routine.cron, prompt: routine.prompt,
-                        paused: routine.paused, lastRun: Date().addingTimeInterval(-86_400))
+                        paused: routine.paused, lastRun: Date().addingTimeInterval(-86_400), deliver: routine.deliver)
             }
             routines[profile] = made
             return made
@@ -293,6 +293,8 @@ enum DemoServer {
                 ["id": "demo-phone", "name": "Alex's iPhone", "made": now - 40 * 86_400, "seen": now - 60, "this": true, "computer": true, "mail": true],
                 ["id": "demo-pad", "name": "Alex's iPad", "made": now - 12 * 86_400, "seen": now - 3 * 86_400, "this": false, "computer": false, "mail": true],
             ]] as [String: Any]
+        case (_, "watching"):
+            return DemoFixtures.watching(call.fields["sources"] as? [String: Bool] ?? [:])
         case (true, "overview"), (false, "overview/settings"), (false, "overview/refresh"):
             // The inbox's own summary, switched on and already written.
             return ["on": true, "bots": DemoData.bots.map(\.profile), "waiting": true,

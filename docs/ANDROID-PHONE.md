@@ -36,7 +36,7 @@ remove it, turn the switch off, then delete `~/.android/avd/hermit-android.avd`,
 
 ## What guards it
 
-- The switch (`androidPhone`), kept on the Mac. Only a device allowed the computer can turn it on, watch the phone or
+- The switch (`androidPhone`), kept on the Mac. Only a device with Computer on can turn it on, watch the phone or
   touch it. A bot's API key is refused, so a bot reaches the phone only through its tool.
 - The list of bots, in `~/.hermes/app-bridge/android.json`. A bot that isn't on it doesn't have the tool.
 - **Asking first.** The plugin has Hermes ask you before a tap on something that reads like buying, bidding, sending,

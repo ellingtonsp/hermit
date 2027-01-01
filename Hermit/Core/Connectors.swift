@@ -53,6 +53,14 @@ struct CatalogConnector: Decodable, Identifiable, Hashable, Sendable {
 
     var id: String { name }
     var title: String { Connector.titleCase(name) }
+
+    /// Those a search finds, by name or what they do. An empty search finds all.
+    static func matching(_ search: String, in all: [CatalogConnector]) -> [CatalogConnector] {
+        let words = search.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty else { return all }
+        return all.filter { $0.name.localizedCaseInsensitiveContains(words) || $0.title.localizedCaseInsensitiveContains(words)
+            || $0.description.localizedCaseInsensitiveContains(words) }
+    }
 }
 
 struct ConnectorCatalog: Decodable, Sendable { let catalog: [CatalogConnector] }

@@ -755,10 +755,11 @@ def allowance_refusal(what: str) -> str:
             return f"No device may use the terminal yet. On your {host_word()}, run: {ALLOWANCES[what]}"
         return "Allow the terminal on this device in Settings, under Devices."
     command = f"On your {host_word()}, run: {ALLOWANCES[what]}"
-    refused = f"This device isn't allowed to {'send mail or invites' if what == 'mail' else f'use your {host_word()}'} yet."
+    refused, allow = (("This device isn't allowed to send mail or invites yet.", "Allow it on a device that is") if what == "mail"
+                      else ("This device doesn't have Computer on yet.", "Turn it on from a device that has it"))
     if not allowed_devices(what):
         return f"{refused} {command}"
-    return f"{refused} Allow it on a device that is, in Settings, under Devices. Or {command[0].lower()}{command[1:]}"
+    return f"{refused} {allow}, in Settings, under Devices. Or {command[0].lower()}{command[1:]}"
 
 
 def key_device(header: str | None) -> str | None:
@@ -14254,7 +14255,7 @@ def overview_state() -> dict:
         saved = {}
     bots = saved.get("bots")
     return {"on": saved.get("on") is True,
-            # Until the owner chooses, it reads what Tidings reads, and failing that every bot.
+            # Until the owner chooses, it reads what Tidings reads. An empty list means none, never every bot.
             "bots": [name for name in bots if isinstance(name, str)] if isinstance(bots, list) else None,
             "waiting": saved.get("waiting") is not False,
             "text": saved.get("text") if isinstance(saved.get("text"), str) else None,
@@ -14272,7 +14273,7 @@ def save_overview(state: dict) -> None:
 def overview_bots(state: dict) -> list[str]:
     known = homes()
     if state["bots"] is None:
-        return [name for name in tidings_state()["allowed"] if name in known] or list(known)
+        return [name for name in tidings_state()["allowed"] if name in known]
     return [name for name in state["bots"] if name in known]
 
 
@@ -14340,6 +14341,9 @@ def change_overview(fields: dict) -> dict:
         if isinstance(fields.get("bots"), list):
             known = homes()
             state["bots"] = [name for name in known if name in fields["bots"]]
+        if fields.get("on") is True and state["bots"] is None:
+            # Kept as they stand, so a bot Tidings is given later isn't read here too. Build 60 turns it on without a list.
+            state["bots"] = overview_bots(state)
         if not state["on"]:
             # Switched off, what it wrote goes too.
             state.update(text=None, at=None, mark=None, problem=None, tried=None)
@@ -14355,7 +14359,9 @@ def write_overview(run=subprocess.run) -> None:
     material = overview_material(state)
     mark = hashlib.sha256(material.encode()).hexdigest()[:16]
     text, problem = None, None
-    if not material:
+    if not overview_bots(state):
+        text = "No chats are chosen for this summary. Pick some in Settings, under Summaries."
+    elif not material:
         text = "Nothing new from your bots lately."
     else:
         ensure_tidings(run)

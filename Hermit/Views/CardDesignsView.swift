@@ -4,7 +4,6 @@ import SwiftUI
 /// send a plain card instead, and deleting it lets the bot make it again from scratch.
 struct CardDesignsView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var designs: [HermesAPI.CardDesign] = []
     @State private var loaded = false
     @State private var errorText: String?
@@ -26,7 +25,7 @@ struct CardDesignsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Card designs")
                 Text("When a bot sends the same sort of card again and again, it can save the layout and send only the data. Ask any bot to make one, such as \"make a card for my expenses\". Turn one off and the bot sends a plain card instead.")
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Theme.secondary)

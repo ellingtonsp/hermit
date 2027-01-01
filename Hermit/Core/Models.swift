@@ -1105,6 +1105,13 @@ struct DeviceKeys: Decodable, Equatable, Sendable {
         var computer: Bool?
         /// Allowed to send mail and invites as the owner. The terminal and the computer bring it.
         var mail: Bool?
+
+        /// The stronger permission that brings this one, which then can't be taken away by itself.
+        var mailIncludedIn: String? { terminal == true ? "Terminal" : computer == true ? "Computer" : nil }
+        var computerIncludedIn: String? { terminal == true ? "Terminal" : nil }
+
+        /// A device keeps the terminal, and all it brings, while Terminal is switched off. So it still shows, to take away.
+        func showsTerminal(switchedOn: Bool) -> Bool { switchedOn || terminal == true }
     }
     /// True when the Mac refuses the profile keys, so only these devices get in.
     let only: Bool

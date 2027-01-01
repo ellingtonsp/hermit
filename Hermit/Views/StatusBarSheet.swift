@@ -153,7 +153,7 @@ struct StatusBarSheet: View {
         do {
             settings = try await api.bar()
         } catch let error as APIError where error.status == 404 {
-            errorText = "Your \(Host.name)'s Hermit setup is too old for status bar settings. Update it in Settings, then try again."
+            errorText = "Update the Hermit plugin on your \(Host.name) to change this."
         } catch {
             if settings == nil { errorText = AppStore.friendly(error) }
         }

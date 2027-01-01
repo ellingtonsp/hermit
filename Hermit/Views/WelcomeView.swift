@@ -283,14 +283,14 @@ struct WelcomeView: View {
     // MARK: What they watch
 
     @ViewBuilder private var watch: some View {
-        heading("What may they watch?", "Everything is off until you choose it. Suggestions from these come to Tidings, and you can change them there.")
+        heading("What may they watch?", "Everything is off until you choose it. Suggestions from these come to Tidings. Turn your calendar or mail off in Settings, under Watching, and your chats under Tidings.")
         SettingsCard {
             ToggleRow(title: "Your chats with \(name)", subtitle: "Loose ends, and things you said you'd do", isOn: $chatsOn)
             CardDivider()
             ToggleRow(title: "Your calendar", subtitle: "Clashes, and what needs preparing in the next two weeks", isOn: $calendarOn)
                 .disabled(computerAllowed == false)
             CardDivider()
-            ToggleRow(title: "New mail", subtitle: "Gmail on your \(Host.name): who it's from, the subject and the first lines", isOn: $mailOn)
+            ToggleRow(title: "New mail", subtitle: "Gmail on your \(Host.name): who it's from, the subject and first lines, or the whole message for Projects", isOn: $mailOn)
                 .disabled(computerAllowed == false)
         }
         if computerAllowed == false, !store.isDemo {

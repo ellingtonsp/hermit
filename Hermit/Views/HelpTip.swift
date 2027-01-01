@@ -55,12 +55,13 @@ enum Help {
         example: "Tap Not needed on one card and Send on the next; both run, and the strip shows \"Done\" and \"Sent\".")
     static let tray = HelpTopic(
         title: "Started here",
-        text: "What you started from these pages in the last two hours: working, done, sent, or Needs you. Your phone is notified when one needs you or doesn't work. Tap a row to open its card.",
+        text: "What you started from these pages in the last two hours: working, done, sent, or Needs you. You're notified when one needs you or doesn't work. Tap a row to open its card.",
         example: "\"Draft reply · Dana wrote back — Needs you: pick a time\". Tap Finish to choose one.")
-    static let reply = HelpTopic(
+    /// Made each time, since it names the computer.
+    static var reply: HelpTopic { HelpTopic(
         title: "Your reply, ready",
-        text: "A reply drafted in your voice from the email. Edit it or send it as it is; it goes from your Mac as a reply in the same thread. Send stays off while the draft has a [gap] for you to fill.",
-        example: "\"Thanks Dana, Tuesday at 2 works. I'll send the invite. [your title]\" — fill the gap, then Send.")
+        text: "A reply drafted in your voice from the email. Edit it or send it as it is; it goes from your \(Host.name) as a reply in the same thread. Send stays off while the draft has a [gap] for you to fill.",
+        example: "\"Thanks Dana, Tuesday at 2 works. I'll send the invite. [your title]\" — fill the gap, then Send.") }
     static let record = HelpTopic(
         title: "The record",
         text: "This project's record in its source of truth, as its bot last read it: the status, then the other fields. Tap a field to change it: its bot makes the change there and reads the record back. Open goes to the record itself.",

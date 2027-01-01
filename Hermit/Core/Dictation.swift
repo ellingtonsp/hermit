@@ -35,8 +35,8 @@ enum DictationEngine: String, CaseIterable, Identifiable, Sendable {
     @MainActor var detail: String {
         switch self {
         case .apple: "Apple's speech recognition, with words appearing as you speak"
-        case .mac: "Sent to your \(Host.name), where Hermes's speech-to-text writes it out"
-        case .whisper: "Stays on this \(Device.name), written out by a Whisper model you download"
+        case .mac: "Sent to your \(Host.name), for the speech-to-text Hermes is set up with, which may be online"
+        case .whisper: "The sound stays on this \(Device.name), written out by a Whisper model you download"
         }
     }
 

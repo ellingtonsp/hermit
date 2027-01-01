@@ -56,10 +56,10 @@ struct ProxySettingsView: View {
                         .disabled(server == nil || store.isDemo)
                     }
                 }
-                Text("If your Hermes sits behind a reverse proxy with its own sign-in, such as Authelia, Authentik, oauth2-proxy or Pomerium in front of OIDC, Hermit opens that sign-in when it's asked for and keeps the session on this \(Device.name). You can also start it here.\(store.serverURL.isEmpty && auth.signedInHost == nil ? " Enter your server's address, the one the proxy guards, not your sign-in provider's. The proxy sends you on to the provider." : "")")
+                Text("Most people can skip this. If your Hermes sits behind a reverse proxy with its own sign-in, such as Authelia, Authentik, oauth2-proxy or Pomerium in front of OIDC, Hermit opens that sign-in when it's asked for and keeps the session on this \(Device.name). You can also start it here.\(store.serverURL.isEmpty && auth.signedInHost == nil ? " Enter your server's address, the one the proxy guards, not your sign-in provider's. The proxy sends you on to the provider." : "")")
                     .font(.system(size: scaled(13)))
                     .foregroundStyle(Theme.secondary)
-                Text("EXTRA HEADERS").font(.system(size: scaled(13), weight: .medium)).foregroundStyle(Theme.secondary).padding(.top, 6)
+                Text("Extra headers").font(.system(size: scaled(13), weight: .medium)).foregroundStyle(Theme.secondary).padding(.top, 6)
                 SettingsCard {
                     TextField("CF-Access-Client-Id: …", text: $headers, axis: .vertical)
                         .lineLimit(3...8)

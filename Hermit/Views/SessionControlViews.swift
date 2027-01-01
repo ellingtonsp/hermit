@@ -102,7 +102,7 @@ struct ContextSheet: View {
         .foregroundStyle(Theme.primary)
         .task {
             do { breakdown = try await chat.contextBreakdown() }
-            catch let error as APIError where error.status == 404 { errorText = "Your \(Host.name)'s Hermit setup is too old to show this. Update it in Settings." }
+            catch let error as APIError where error.status == 404 { errorText = "Update the Hermit plugin on your \(Host.name) to see this." }
             catch { errorText = AppStore.friendly(error) }
         }
     }

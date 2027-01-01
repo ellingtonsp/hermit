@@ -102,14 +102,13 @@ struct SavedLoginRows: View {
 /// Settings' check of the password manager: which bots have one, and what each can see in it.
 struct VaultStatusView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @State private var bots: [VaultBot]?
     @State private var errorText: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                GlassCircleButton(systemName: "chevron.left", label: "Back") { dismiss() }
+                SettingsPageTitle("Password manager")
                 SettingsCard {
                     if let bots {
                         ForEach(Array(bots.enumerated()), id: \.element.id) { index, bot in

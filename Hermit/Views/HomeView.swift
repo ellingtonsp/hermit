@@ -20,6 +20,8 @@ struct HomeView: View {
     /// The search field is open over the places bar.
     @State private var searching = false
     @State private var showSettings = false
+    /// Where Settings starts, when a tip opens it at what the tip is about.
+    @State private var settingsPage: SettingsPage?
     @State private var showTidingsSettings = false
     @State private var showWatching = false
     @State private var showPlaces = false
@@ -248,6 +250,11 @@ struct HomeView: View {
             LiveActivities.debugShow()
             #endif
             if env["HERMES_SCREEN"] == "settings" { showSettings = true }
+            // settings-devices and the like open Settings there, as a tip does.
+            if let name = env["HERMES_SCREEN"], name.hasPrefix("settings-"), let page = SettingsPage(rawValue: String(name.dropFirst(9))) {
+                settingsPage = page
+                showSettings = true
+            }
             if env["HERMES_SCREEN"] == "tidings-settings" { showTidingsSettings = true }
             if env["HERMES_SCREEN"] == "watching" { showWatching = true }
             if env["HERMES_SCREEN"] == "projects" { go(.projects) }
@@ -386,7 +393,7 @@ struct HomeView: View {
         } message: {
             Text("The bot keeps running on your \(Host.name). To get it back here, you'd connect again.")
         }
-        .sheet(isPresented: $showSettings) { SettingsView().environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showSettings) { SettingsView(opens: $settingsPage).environment(store).followsCall(always: true) }
         .sheet(isPresented: Binding(get: { !whatsNew.isEmpty }, set: { if !$0 { whatsNew = [] } })) {
             WhatsNewView(releases: whatsNew)
         }
@@ -420,7 +427,9 @@ struct HomeView: View {
         }
         // Answered here, in its chat or on another device: the first look is done either way.
         .onChange(of: store.inbox) { welcome.follow(needs: store.needs(of: welcome.profile)) }
-        .sheet(isPresented: $showGetMore) { GetMoreView().environment(store).followsCall(always: true) }
+        .sheet(isPresented: $showGetMore, onDismiss: { if settingsPage != nil { showSettings = true } }) {
+            GetMoreView { settingsPage = $0 }.environment(store).followsCall(always: true)
+        }
         .sheet(isPresented: $showTidingsSettings) { NavigationStack { TidingsSettingsView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showWatching) { NavigationStack { WatchingView() }.environment(store).followsCall(always: true) }
         .sheet(isPresented: $showPlaces) { NavigationStack { PlacesView() }.environment(store).followsCall(always: true) }
@@ -779,7 +788,9 @@ struct HomeView: View {
                         show(bot)
                     }, settings: { showTidingsSettings = true }, go: { destination in
                         switch destination {
-                        case .settings: showSettings = true
+                        case .settings(let page):
+                            settingsPage = page
+                            showSettings = true
                         case .tidingsSettings: showTidingsSettings = true
                         case .terminal: TerminalStore.shared.isPresented = true
                         }
@@ -839,6 +850,7 @@ struct HomeView: View {
     /// A notification tap lands in its chat, not under whatever happened to be open.
     private func closeEverything() {
         showSettings = false
+        settingsPage = nil
         showRoutines = false
         showHub = false
         showAchievements = false

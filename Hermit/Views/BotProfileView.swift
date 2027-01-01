@@ -134,7 +134,7 @@ struct BotProfileView: View {
                 set: { store.setVoicePrefs(VoicePrefs(calls: prefs.calls, shareContext: $0), profile: bot.profile) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Share chat with voice")
-                    Text("Recent messages go to the voice service when a call starts, so it knows what you were doing.")
+                    Text("A call starts knowing your recent messages, what this bot is doing, its character, and its memory of you. An online voice service gets all of that. Off, it gets what's said on the call, what the bot wrote when it calls you, and what the bot asks you or reports during the call.")
                         .font(.system(size: scaled(13)))
                         .foregroundStyle(Theme.secondary)
                 }
@@ -280,6 +280,11 @@ struct BotProfileView: View {
         SettingsCard {
             NavigationLink { BotFilesView(bot: currentBot) } label: {
                 SettingsRow(title: "Soul, Memory and Skills")
+            }
+            .buttonStyle(.plain)
+            CardDivider()
+            NavigationLink { ConnectorsView(bot: bot.profile) } label: {
+                SettingsRow(title: "Connectors")
             }
             .buttonStyle(.plain)
             CardDivider()

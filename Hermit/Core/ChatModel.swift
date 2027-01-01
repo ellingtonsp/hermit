@@ -33,9 +33,9 @@ enum BusySend: String, CaseIterable, Identifiable, Sendable {
     }
     var detail: String {
         switch self {
-        case .queue: "Send after the current reply"
-        case .steer: "Guide the bot while it keeps working"
-        case .interrupt: "Change course right away"
+        case .queue: "Waits for the current reply, then sends"
+        case .steer: "Works what you said into the current reply"
+        case .interrupt: "Stops the current reply and starts yours"
         }
     }
     var icon: String {
