@@ -758,7 +758,7 @@ Why things are built the way they are, and the traps already hit. Check here bef
   bot saying so. `record_reader` falls back to the bot that last read a row in the area: one with no bots of its own had
   gone unread for two weeks. A failed mail search raises `MailUnread` and leaves the old brief, since "no mail found"
   made finished work look open, and an area that prepares would have drafted it again.
-- **Projects follow Watching (bridge 0.75.67).** Everything a project reads from Google goes through `project_gog`, which
+- **Projects follow Watching (bridge 0.75.68).** Everything a project reads from Google goes through `project_gog`, which
   raises `SourceOff` while `mail` or `google-calendar` is off. Both start off, and `calendar` is the phone's own calendar,
   a different switch. A brief keeps what it `seen`, and its basis says when mail wasn't, so turning the switch either way
   writes it again. Without mail the prompt gets `MAIL_UNSEEN`, drafts resting on mail stay as they were, and an item
