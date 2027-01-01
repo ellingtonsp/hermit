@@ -10022,6 +10022,20 @@ class AllowanceTests(unittest.TestCase):
         self.ask(phone_key, "/access/mail", {"id": made["device"], "on": False})
         self.assertEqual(self.ask(made["token"], "/mail/send", {})[0], 403)
 
+    def test_mail_routes_read_by_themselves_only_while_mail_is_on(self):
+        read = [self.enterContext(mock.patch.object(bridge, name, return_value=value))
+                for name, value in (("mail_note", {}), ("mail_message", {}), ("mail_accounts", []))]
+        on = self.enterContext(mock.patch.object(bridge, "watching_on", return_value=False))
+        for path in ("/mail/note", "/mail/message", "/mail/accounts"):
+            self.assertEqual(self.ask("default-key", f"{path}?account=me@own.io&id=1&auto=1")[0], 409, path)
+        for call in read:
+            call.assert_not_called()
+        for path in ("/mail/note", "/mail/message", "/mail/accounts"):
+            self.assertEqual(self.ask("default-key", f"{path}?account=me@own.io&id=1&auto=0")[0], 200, path)  # a tap
+            self.assertEqual(self.ask("default-key", f"{path}?account=me@own.io&id=1")[0], 200, path)  # build 60
+        on.return_value = True
+        self.assertEqual(self.ask("default-key", "/mail/note?account=me@own.io&id=1&auto=1")[0], 200)
+
     def test_a_draft_can_be_turned_down_from_any_key(self):
         self.enterContext(mock.patch.object(bridge, "subject_view", return_value={}))
         with mock.patch.object(bridge, "answer_draft") as answer:
