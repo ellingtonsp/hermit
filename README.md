@@ -896,8 +896,8 @@ Tailscale running on both endpoints, or a network whose security you accept. Her
 sending your dashboard password over that connection. Its setup chat uses the matching WebSocket transport.
 If setup returns a different HTTP host or port, Hermit asks for separate approval before sending the pairing
 code there. Dashboard sign-in does not follow redirects; enter the final dashboard address.
-While your bot sets Hermit up, each command Hermes wants approved is shown in full, and Allow is for that once. A bot that asks
-to schedule several jobs there is told no, since setup needs none.
+While your bot sets Hermit up, each command Hermes wants approved is shown in full, and Allow is for that once. Anything else a bot
+asks for there, such as scheduling jobs or controlling the screen, is denied, since setup needs none of it. Closing the screen stops setup.
 If your bot reports an address that isn't the dashboard's own host, or a name in the same tailnet, Hermit shows it and waits
 for you before sending the pairing code there.
 Proxy-based code-free pairing still requires HTTPS. App authentication is required for both transports.

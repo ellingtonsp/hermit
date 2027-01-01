@@ -8,6 +8,7 @@ struct DashboardSignInView: View {
     @State private var address = ""
     @State private var username = ""
     @State private var password = ""
+    @State private var work: Task<Void, Never>?
 
     @State private var approvedHTTPOrigin: String?
     @State private var approvedPairingOrigin: String?
@@ -60,7 +61,7 @@ struct DashboardSignInView: View {
                     Text(found.address).font(.system(size: scaled(13))).foregroundStyle(Theme.secondary).textSelection(.enabled)
                     if isHTTP { httpApproval(url, approved: $approvedPairingOrigin, sendsPassword: false) }
                     Button {
-                        Task {
+                        work = Task {
                             await setup.connectPending(store: store, approvedHTTPOrigin: approvedPairingOrigin)
                             if setup.completed { dismiss() }
                         }
@@ -76,10 +77,9 @@ struct DashboardSignInView: View {
                     .disabled(setup.isWorking || !ready)
                 } else {
                     Button {
-                        Task {
-                            await setup.start(address: address, username: username, password: password, store: store,
+                        work = Task {
+                            await setup.start(address: address, username: username, password: takePassword(), store: store,
                                               approvedHTTPOrigin: approvedHTTPOrigin)
-                            password = ""
                             if setup.completed { dismiss() }
                         }
                     } label: {
@@ -99,6 +99,13 @@ struct DashboardSignInView: View {
         .foregroundStyle(Theme.primary)
         .background(Theme.background.ignoresSafeArea())
         .interactiveDismissDisabled(setup.isWorking)
+        .onDisappear { work?.cancel() }
+    }
+
+    /// The field empties as sign-in starts, so the password isn't kept while the bot works.
+    private func takePassword() -> String {
+        defer { password = "" }
+        return password
     }
 
     private func httpApproval(_ url: URL, approved: Binding<String?>, sendsPassword: Bool) -> some View {

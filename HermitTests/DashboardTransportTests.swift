@@ -62,23 +62,43 @@ struct DashboardTransportTests {
         #expect(!DashboardSetup.isSameServer("https://mac.tail1.ts.net@example.com", as: "https://mac.tail1.ts.net"))
     }
 
-    /// Setup's own screen can't show a list of jobs, and a bare Allow there would save them all.
-    @Test func jobsProposedDuringSetupAreNotOffered() {
-        #expect(DashboardSetup.listsJobs(["jobs": [["index": 1]]]))
-        #expect(DashboardSetup.listsJobs(["jobs": "unreadable"]))
-        #expect(!DashboardSetup.listsJobs(["command": "hermes hermit setup", "jobs": NSNull()]))
-        #expect(!DashboardSetup.listsJobs(["jobs": [Any]()]))
-        #expect(!DashboardSetup.listsJobs(nil))
+    /// Only an ordinary command on that computer, whichever way Hermes describes it.
+    @Test func onlyAnOrdinaryCommandIsOffered() {
+        let gateway: [String: Any] = ["kind": "approval", "command": "rm -rf ./old", "runs_on": "local"]
+        let early: [String: Any] = ["command": "rm -rf ./old", "pattern_keys": ["recursive delete"]]
+        func offers(_ base: [String: Any], _ extra: [String: Any] = [:]) -> Bool {
+            DashboardSetup.canOffer(base.merging(extra) { $1 })
+        }
+        #expect(offers(gateway))
+        #expect(offers(gateway, ["effect": NSNull(), "jobs": NSNull()]))
+        #expect(offers(early))
+        #expect(offers(early, ["pattern_keys": ["tirith:curl_pipe_shell", "pipe remote content to shell"]]))
+        for extra: [String: Any] in [["jobs": [["index": 1]]], ["effect": ["to": "someone"]], ["file_diff": ["path": "a"]], ["edit": ["path": "a"]],
+                                     ["approval_kind": "schedule"], ["kind": "access"], ["kind": "something new"], ["command": " "],
+                                     ["command": "execute_code <<'PY'\n1\nPY"]] {
+            #expect(!offers(gateway, extra), "\(extra)")
+            #expect(!offers(early, extra), "\(extra)")
+        }
+        for place in ["ssh", "docker", "device"] { #expect(!offers(gateway, ["runs_on": place])) }
+        for rule in ["cua:type:background", "plugin_rule:send a message", "execute_code", "protected_instruction_file", "ssh_config_write", "mcp_elicitation"] {
+            #expect(!offers(early, ["pattern_keys": [rule]]), "\(rule)")
+        }
+        // A tool's own request on current Hermes names no machine and no rule.
+        #expect(!DashboardSetup.canOffer(["kind": "approval", "command": "computer_use: set_value"]))
+        #expect(!DashboardSetup.canOffer(nil))
     }
 
-    @Test func whatTheScreenCantPutFairlyIsDenied() {
-        #expect(DashboardSetup.mustDeny(["jobs": [["index": 1]]]))
-        #expect(DashboardSetup.mustDeny(["kind": "access", "path": "/"]))
-        #expect(DashboardSetup.mustDeny(["kind": "approval", "approval_kind": "network"]))
-        // The dashboard's translation for old apps leaves the jobs out.
-        #expect(DashboardSetup.mustDeny(["command": "true"], serverRequest: "relay-prompt-1"))
-        #expect(!DashboardSetup.mustDeny(["command": "true"], serverRequest: "srq-1"))
-        #expect(!DashboardSetup.mustDeny(["kind": "approval", "command": "true"]))
+    @Test func charactersThatHideAreSpelledOut() {
+        #expect(DashboardSetup.visible("echo \u{202E}fdp\u{200B}\r") == #"echo \u{202E}fdp\u{200B}\u{D}"#)
+        #expect(DashboardSetup.visible("a\u{A0}b\u{3164}c\u{E0041}") == #"a\u{A0}b\u{3164}c\u{E0041}"#)
+        #expect(DashboardSetup.visible("printf 'é 日本 🙂'\n\tls") == "printf 'é 日本 🙂'\n\tls")
+    }
+
+    @Test func anAddressOnlyGoesWithTheCodeAfterIt() {
+        #expect(DashboardSetup.result(in: "Address: http://a.local\nAddress: http://b.local\nCode: AB23-CD45")?.address == "http://b.local")
+        #expect(DashboardSetup.result(in: "Code: AB23-CD45\nAddress: http://a.local") == nil)
+        #expect(DashboardSetup.result(in: ["output": "Address: http://a.local:8650\n  Code: AB23-CD45\n", "exit_code": 0] as [String: Any])
+            == .init(address: "http://a.local:8650", code: "AB23-CD45"))
     }
 
     @Test func readsHTTPSetupOutput() {
@@ -160,6 +180,17 @@ struct DashboardTransportLiveTests {
 
     // MARK: How each Hermes asks
 
+    /// What the dashboard was told.
+    private func answers(_ mode: String) async throws -> String {
+        let (data, _) = try await URLSession.shared.data(from: URL(string: try #require(Self.address) + "/answers/" + mode)!)
+        return String(decoding: try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: data)), as: UTF8.self)
+    }
+
+    private func wait(_ until: () -> Bool) async throws {
+        for _ in 0..<1000 where !until() { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(until())
+    }
+
     /// Runs a scenario, allowing each approval as it comes up. Returns the commands shown, in order, and what the
     /// dashboard was told.
     private func scenario(_ mode: String, hold: Duration = .zero) async throws -> (shown: [String], answers: String) {
@@ -178,68 +209,138 @@ struct DashboardTransportLiveTests {
             }
         }
         defer { approver.cancel() }
-        _ = try await setup.prepare(address: base + "/" + mode, username: "tester", password: "synthetic", approvedHTTPOrigin: base)
-        let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/answers/" + mode)!)
-        let answers = try JSONSerialization.jsonObject(with: data)
-        return (shown, String(decoding: try JSONSerialization.data(withJSONObject: answers), as: UTF8.self))
+        let found = try await setup.prepare(address: base + "/" + mode, username: "tester", password: "synthetic", approvedHTTPOrigin: base)
+        #expect(found == .init(address: base, code: "AB23-CD45"))
+        return (shown, try await answers(mode))
     }
 
-    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "event", "noid"])
+    /// Runs a scenario that should end setup, and returns what the person reads.
+    private func ending(_ mode: String) async throws -> String {
+        do {
+            _ = try await scenario(mode)
+            Issue.record("\(mode) must end setup")
+            return ""
+        } catch let error as APIError { return error.message }
+    }
+
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "early"])
     func anApprovalIsShownAndAllowedOnce(wire: String) async throws {
         let run = try await scenario(wire + "-ok")
         #expect(run.shown == ["synthetic one"])
         #expect(run.answers == #"[{"one":"once"}]"#)
     }
 
-    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "event"])
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy"])
     func aSecondApprovalWaitsItsTurn(wire: String) async throws {
         let run = try await scenario(wire + "-two", hold: .milliseconds(300))
         #expect(run.shown == ["synthetic one", "synthetic two"])
         #expect(run.answers == #"[{"one":"once"},{"two":"once"}]"#)
     }
 
-    /// With no IDs, an Allow could land on the one that isn't shown.
-    @Test(.enabled(if: address != nil)) func twoApprovalsWithoutIDsAreBothDenied() async throws {
-        let run = try await scenario("noid-two", hold: .milliseconds(300))
-        #expect(run.answers == #"[{"one":"deny"},{"two":"deny"}]"#)
-    }
-
-    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "event"])
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy"])
     func aListOfJobsIsDeniedUnseen(wire: String) async throws {
         let run = try await scenario(wire + "-jobs")
         #expect(run.shown.isEmpty)
         #expect(run.answers == #"[{"jobs":"deny"}]"#)
     }
 
-    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "event", "noid"])
+    /// Setup says so when the bot gives up, rather than waiting ten minutes.
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy"])
+    func aCommandForAnotherMachineIsDeniedAndSaidSo(wire: String) async throws {
+        #expect(try await ending(wire + "-remote").hasPrefix("Your bot asked for something Hermit can't show here"))
+        #expect(try await answers(wire + "-remote") == #"[{"one":"deny"}]"#)
+    }
+
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy"])
     func oneSettledElsewhereLeavesTheScreen(wire: String) async throws {
         let run = try await scenario(wire + "-settled", hold: .milliseconds(700))
         #expect(run.shown == ["synthetic one", "synthetic two"])
         #expect(run.answers == #"[{"two":"once"}]"#)
     }
 
+    /// A tap that lands after the card changed is for the old one, and nobody asked about the new one yet.
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy"])
+    func anAnswerToAnApprovalThatLeftSendsNothing(wire: String) async throws {
+        let setup = DashboardSetup(), base = try #require(Self.address), mode = wire + "-settled"
+        let run = Task { try await setup.prepare(address: base + "/" + mode, username: "tester", password: "synthetic", approvedHTTPOrigin: base) }
+        try await wait { setup.approval != nil }
+        let first = try #require(setup.approval)
+        try await wait { setup.approval?.command == "synthetic two" }
+        setup.answer(first, allow: true)
+        #expect(setup.answering == nil)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await answers(mode) == "[]")
+        setup.answer(try #require(setup.approval), allow: true)
+        _ = try await run.value
+    }
+
     /// The card comes back, and a second tap goes through.
-    @Test(.enabled(if: address != nil), arguments: ["gateway", "event"])
-    func aRefusedAnswerIsNotTakenAsGiven(wire: String) async throws {
-        let run = try await scenario(wire + "-refused")
+    @Test(.enabled(if: address != nil)) func aRefusedAnswerIsNotTakenAsGiven() async throws {
+        let run = try await scenario("gateway-refused")
         #expect(run.answers == #"["refused",{"one":"once"}]"#)
     }
 
-    /// Another chat's request and a notice get no reply. The bot hears at once that Hermit can't take a password.
-    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy"])
-    func aRequestHermitDoesntKnowIsTurnedDown(wire: String) async throws {
+    /// Another chat's request gets no reply, and one for a window gets "not here" from Hermes that knows it.
+    @Test(.enabled(if: address != nil), arguments: [("gateway", #"[{"srq-window":4404}]"#), ("legacy", #"[{"srq-window":4404}]"#), ("early", "[]")])
+    func aRequestHermitCantShowIsLeftToOthers(wire: String, told: String) async throws {
         let run = try await scenario(wire + "-unknown")
         #expect(run.shown.isEmpty)
-        #expect(run.answers == #"[{"srq-sudo":-32601}]"#)
+        #expect(run.answers == told)
     }
 
-    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy", "event"])
-    func aQuestionEndsSetup(wire: String) async throws {
-        do {
-            _ = try await scenario(wire + "-question")
-            Issue.record("A question must end setup")
-        } catch let error as APIError {
-            #expect(error.message.hasPrefix("Your bot has a question."))
-        }
+    /// The command, what the tool was given, another chat's output and a lone address all look like the result.
+    @Test(.enabled(if: address != nil), arguments: ["gateway", "legacy"])
+    func pairingDetailsOnlyComeFromThisChatsOutput(wire: String) async throws {
+        let run = try await scenario(wire + "-bait")
+        #expect(run.shown == ["Address: http://127.0.0.1:9\nCode: BA2T-BA2T"])
+    }
+
+    @Test(.enabled(if: address != nil), arguments: [
+        ("gateway-question", "Your bot has a question."), ("legacy-question", "Your bot has a question."),
+        ("legacy-connection", "Your bot needs something"), ("legacy-secret", "Your bot needs something"),
+        ("legacy-sudo", "Your bot needs something"), ("legacy-password", "Your bot needs something"),
+        ("gateway-gap", "Hermit lost touch with your bot."), ("old-noid", "Hermes on that computer is too old")])
+    func whatHermitCantDoEndsSetupAtOnce(mode: String, says: String) async throws {
+        #expect(try await ending(mode).hasPrefix(says))
+        #expect(try await answers(mode) == "[]")
+    }
+
+    @Test(.enabled(if: address != nil)) func anOldHermesIsDeniedAndAskedToUpdate() async throws {
+        #expect(try await ending("old-ok").hasPrefix("Hermes on that computer is too old"))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await answers("old-ok") == #"[{"one":"deny"}]"#)
+    }
+
+    // MARK: Closing the screen
+
+    private func claims() async throws -> Int? {
+        let (data, _) = try await URLSession.shared.data(from: URL(string: try #require(Self.address) + "/audit")!)
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Int])?["claims"]
+    }
+
+    @Test(.enabled(if: address != nil)) func closingStopsSetup() async throws {
+        let setup = DashboardSetup(), base = try #require(Self.address), before = try await claims()
+        let run = Task { await setup.start(address: base + "/gateway-wait", username: "tester", password: "synthetic", store: AppStore(), approvedHTTPOrigin: base) }
+        try await wait { setup.status == "Your bot is installing Hermit" }
+        try await Task.sleep(for: .milliseconds(200))
+        run.cancel()
+        try await wait { !setup.isWorking }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await answers("gateway-wait") == #"["closed"]"#)
+        #expect(try await claims() == before)
+        #expect(!setup.completed)
+    }
+
+    /// The code works once, so a claim that has left is heard out. The stand-in turns this one down after a second.
+    @Test(.enabled(if: address != nil)) func closingDuringAClaimLetsItFinish() async throws {
+        let setup = DashboardSetup(), base = try #require(Self.address)
+        let run = Task { await setup.start(address: base + "/slowclaim", username: "tester", password: "synthetic", store: AppStore(), approvedHTTPOrigin: base) }
+        try await wait { setup.approval != nil }
+        setup.answer(try #require(setup.approval), allow: true)
+        try await wait { setup.status == "Connecting" }
+        try await Task.sleep(for: .milliseconds(200))
+        run.cancel()
+        await run.value
+        #expect(setup.errorText?.hasPrefix("That code didn't work") == true)
     }
 }

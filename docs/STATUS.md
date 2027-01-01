@@ -6,15 +6,25 @@ Last updated 2027-01-01. Update this when something is confirmed, breaks, or the
 
 - Setting up through Hermes's dashboard shows an approval and sends the answer the way each Hermes expects. Before, current
   Hermes's approvals never showed, and setup waited ten minutes and failed.
-- Two at once take turns, and one that ends elsewhere leaves the screen. A list of jobs is denied without being shown.
+- Two at once take turns. One that times out or is withdrawn leaves the screen, and so does one answered in another window when Hermes's
+  gateway runs the chat. With `dashboard.sessions: legacy` Hermes doesn't say, so that card stays until it's answered.
+- Only an ordinary command on that computer is offered. Jobs, file changes, computer use, messages and commands for another machine
+  are denied, and setup says so if the bot gives up. Hidden characters in a command are spelled out.
+- A question, a password, a secret or a connection ends setup at once with what to do. Hermes before 0.21.3 gets "update Hermes".
+- Closing the screen stops setup, and pairing details are read only from that chat's own output.
 - **Tested with real Hermes**, each shut in a scratch folder with no network and a made-up model that asks for a command: 1.1.2 with its
-  gateway, 1.1.2 with `dashboard.sessions: legacy`, 0.21.5 and 0.21.0. Each signed in, showed the command, took the Allow and
-  read the pairing details from its output. Two commands, a denial and a question worked on each, and on 1.1.2 a list of two jobs
-  was denied and nothing was scheduled.
-- **Tested with a stand-in dashboard** for each way Hermes asks: an approval that ends elsewhere, a refused answer, a request
-  Hermit doesn't know, and Hermes before 0.20.2, whose approvals have no ID.
+  gateway, 1.1.2 with `dashboard.sessions: legacy` and 0.21.5. Each signed in, showed the command, took the Allow and read the
+  pairing details from its output, not from a command made to look like them. Two commands, a denial and a question worked on
+  each. Writes to protected files were denied unseen, and so was a list of two jobs on 1.1.2, where nothing was scheduled.
+  0.21.5 schedules jobs without asking. 0.21.0 got the message to update.
+- **Checked against Hermes's own rules:** neither install command needs approval on 0.21.5 or 1.1.2, and a gateway restart or a script
+  piped to a shell is offered when flagged.
+- **Tested with a stand-in dashboard:** an approval that ends elsewhere, a late tap, a refused answer, a command for another machine,
+  requests Hermit can't show, and closing the screen before and during pairing.
 - **Seen on a simulator:** a 29-line command shown whole, with its buttons after it, then the next one in its place.
-- **Not tested:** a real install of the plugin this way from start to finish, a real phone, and an approval timing out on a real Hermes.
+- **Not tested:** a real install of the plugin this way from start to finish, a real phone, Hermes 1.0, an approval timing out on a real
+  Hermes, and the security scan in 0.21.5, which was only checked by the shape of what it sends.
+- **Hermes 1.0 with its gateway** doesn't say enough about an approval to offer it, so a flagged command is denied there.
 - After a Deny, setup still waits up to ten minutes unless the bot carries on, as before.
 
 ## Updating the plugin waits for a quiet moment (2027-01-01, bridge 0.75.73)

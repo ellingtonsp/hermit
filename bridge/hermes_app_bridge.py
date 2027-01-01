@@ -19013,7 +19013,7 @@ class Handler(BaseHTTPRequestHandler):
         if not authorized(header):
             self.json(401, {"error": "unauthorized"})
             return False
-        refusal = safety_refusal(header, "Restarting Hermes can stop every bot for a minute or two." if path.startswith("/hermes-restart")
+        refusal = safety_refusal(header, "Restarting Hermes can stop every bot for a minute." if path.startswith("/hermes-restart")
                                  else "Updating the plugin restarts every bot." if path.startswith("/updates/")
                                  else "Approving people lets them use a bot.")
         if refusal:
