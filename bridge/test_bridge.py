@@ -41,6 +41,33 @@ bridge.write_json(bridge.WATCHING, {"sources": {}})
 DEVICE_NOTICE = bridge.device_notice
 bridge.device_notice = lambda title, text, data: None
 
+# Nor may one reach the real Hermes: its control socket, its service, or the people it lets in. This holds even when a test
+# forgets its stand-in.
+REAL_HERMES = (pathlib.Path.home() / ".hermes").resolve()
+FOLLOW_RESTART = bridge.follow_restart
+PEOPLE_ENV = bridge.people_env
+
+
+def scratch_only(home):
+    if pathlib.Path(home).resolve().is_relative_to(REAL_HERMES):
+        raise AssertionError("a test reached for the real Hermes")
+
+
+def SCRATCH_ENV(home):
+    scratch_only(home)
+    return PEOPLE_ENV(home)
+
+
+def scratch_control(home):
+    scratch_only(home)
+
+
+bridge.people_env = SCRATCH_ENV
+bridge.control_socket = scratch_control
+bridge.service_says = lambda command: ""
+bridge.follow_restart = lambda run: None
+bridge.HERMES_RESTART = pathlib.Path(tempfile.gettempdir()) / f"hermit-tests-{os.getpid()}-restart.json"
+
 ACCOUNTS = [{"email": "me@example.com", "account": "me@example.com", "default": True},
             {"email": "alias@example.com", "account": "me@example.com", "default": False}]
 
@@ -10951,6 +10978,535 @@ class HermesHealthTests(unittest.TestCase):
             if word != "/":
                 self.assertNotIn(word, printed.getvalue())
         self.assertEqual(files(), before)
+
+
+class HermesRestartTests(unittest.TestCase):
+    """Restarting Hermes over HTTP, with a stand-in gateway on a control socket of its own in a scratch folder."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = pathlib.Path(folder.name) / "hermes"
+        # A socket's path has to be short, so it's kept apart from the long scratch folder.
+        short = tempfile.mkdtemp(prefix="hm-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, short, True)
+        self.socket = pathlib.Path(short) / "g.sock"
+        self.pid, self.work, self.count, self.waiting_on, self.answers = 100, [], 0, [], "yes"
+        self.verbs = ["active-work", "cancel-update-pause", "identify", "pause-for-update"]
+        self.cancels, self.leaves, self.up, self.refuses = True, True, True, False
+        self.asked, self.services, self.followed = [], {100}, []
+        self.gateway()
+        for name, value in (("HOME", self.home), ("STATE", self.home / "app-bridge"), ("ACCESS", self.home / "app-bridge/access.json"),
+                            ("HERMES_RESTART", self.home / "app-bridge/hermes-restart.json"), ("IS_MAC", True),
+                            ("control_socket", lambda home: self.socket), ("service_says", self.service),
+                            ("bots_answering", lambda known: {"default": self.answers}), ("follow_restart", self.followed.append),
+                            ("local_calls", {}), ("solo_jobs", {}), ("making", set()), ("tidings_running", threading.Event()),
+                            ("restart_seen", {"bots": [], "more": False, "misses": 0}),
+                            ("run_detached", mock.Mock(side_effect=AssertionError("ran a command")))):
+            patcher = mock.patch.object(bridge, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for patcher in (mock.patch("builtins.print"), mock.patch.dict(bridge.auth_failures, clear=True),
+                        mock.patch.dict(bridge.auth_locked, clear=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name in ("default", "sales"):
+            home = self.home if name == "default" else self.home / "profiles" / name
+            home.mkdir(parents=True)
+            (home / ".env").write_text(f"API_SERVER_KEY=key-{name}-0123456789\n")
+        self.phone, self.device = bridge.new_device("Phone")
+        self.pad, self.plain = bridge.new_device("Tablet")
+        bridge.allow_device_here(self.phone, "computer")
+        self.front = HermesHealthTests.serve(self, bridge.Handler).server_address[1]
+
+    def gateway(self):
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(str(self.socket))
+        listener.listen(8)
+        self.addCleanup(listener.close)
+
+        def serve():
+            while True:
+                try:
+                    line = listener.accept()[0]
+                except OSError:
+                    return
+                with line:
+                    verb = json.loads(line.recv(65536))["verb"]
+                    said = self.say(verb) if self.up else None
+                    if said is not None:
+                        line.sendall(json.dumps(said).encode() + b"\n")
+        threading.Thread(target=serve, daemon=True).start()
+
+    def say(self, verb):
+        if verb not in self.verbs:
+            return {"ok": False, "error": "unknown verb", "supported_verbs": self.verbs}
+        if verb in ("pause-for-update", "cancel-update-pause"):
+            self.asked.append(verb)
+        if verb == "pause-for-update":
+            if self.refuses:
+                return {"ok": False, "error": "RuntimeError: a secret path"}
+            if self.leaves and not self.waiting_on:
+                self.pid, self.services = 200, {200}
+            return {"ok": True, "result": {"pausing": True, "pid": 100, "waiting_on": self.waiting_on}}
+        if verb == "cancel-update-pause":
+            return {"ok": True, "result": {"cancelled": self.cancels, "plan_restored": False}}
+        return {"ok": True, "result": {"identify": {"pid": self.pid}, "active-work": {"active_agents": self.count or len(self.work),
+                                                                                    "active_work": self.work}}[verb]}
+
+    def service(self, command):
+        if command[0] == "ps":  # the gateway is started by a wrapper, which is what the service knows
+            return {"100": "90", "200": "190"}.get(command[-1], "1") + "\n"
+        self.assertIn(command[:2], (["launchctl", "print"], ["systemctl", "--user"], ["systemctl", "show"]))
+        if command[0] == "launchctl":
+            self.assertEqual(command[2], f"gui/{os.getuid()}/ai.hermes.gateway")
+            return "".join(f"\tpid = {pid - 10}\n" for pid in self.services)
+        return "".join(f"MainPID={pid - 10}\nRestart=always\n" for pid in self.services)
+
+    def ask(self, method="POST", path="/hermes-restart", key=None, body=None):
+        connection = bridge.http.client.HTTPConnection("127.0.0.1", self.front, timeout=10)
+        self.addCleanup(connection.close)
+        key = self.device if key is None else key
+        connection.request(method, path, body=body, headers={"Authorization": f"Bearer {key}"} if key else {})
+        answer = connection.getresponse()
+        self.raw = answer.read().decode()
+        return answer.status, json.loads(self.raw)
+
+    def step(self):
+        return bridge.restart_step(bridge.restart_state()["run"])
+
+    def stage(self):
+        return bridge.restart_state().get("stage")
+
+    def later(self, seconds):
+        state = bridge.restart_state()
+        bridge.write_json(bridge.HERMES_RESTART, {**state, "since": state["since"] - seconds, "asked": state["asked"] - seconds,
+                                                 "last": state["last"] and state["last"] - seconds})
+
+    def test_only_a_device_with_computer_on_may_look_ask_or_cancel(self):
+        for method, path in (("GET", "/hermes-restart"), ("POST", "/hermes-restart"), ("POST", "/hermes-restart/cancel")):
+            for key in ("wrong", "hd_wrong", ""):
+                self.assertEqual(self.ask(method, path, key), (401, {"error": "unauthorized"}))
+            for key, words in (("key-default-0123456789", "own key"), ("key-sales-0123456789", "own key"), (self.plain, "Computer on")):
+                status, said = self.ask(method, path, key)
+                self.assertEqual(status, 403)
+                self.assertIn(words, said["error"]["message"])
+        self.assertEqual((self.asked, self.stage()), ([], None))
+        self.assertEqual(self.ask("GET")[1]["can"], True)
+
+    def test_an_idle_hermes_restarts_and_comes_back(self):
+        status, said = self.ask()
+        self.assertEqual((status, said["stage"], self.followed), (200, "waiting", [bridge.restart_state()["run"]]))
+        self.assertEqual(self.asked, [])
+        self.step()
+        self.assertEqual((self.asked, self.stage()), (["pause-for-update"], "restarting"))
+        self.answers = None  # started, and still opening its doors
+        self.assertEqual((self.step(), self.stage()), (bridge.RESTART_LOOK, "restarting"))
+        self.answers = "yes"
+        self.assertIsNone(self.step())
+        self.assertEqual(self.ask("GET")[1]["stage"], "back")
+
+    def test_it_is_never_asked_while_anything_runs(self):
+        self.ask()
+        turn = {"kind": "chat", "session": "agent:sales:telegram:dm:1"}
+        for work, count, bots, more in (([turn], 1, ["sales"], False), ([{"kind": "managed", "profile": "default"}], 1, ["default"], False),
+                                        ([{"kind": "chat", "session": "agent:main:bot", "idle_s": 90_000}], 1, ["default"], False),
+                                        ([{"kind": "cron", "job_id": "j", "wedged": True, "restart_safe": False}], 1, [], True),
+                                        ([], 2, [], True), (["odd"], 1, [], True)):
+            self.work, self.count = work, count
+            for _ in range(3):
+                self.assertEqual(self.step(), bridge.RESTART_LOOK)
+            said = self.ask("GET")[1]
+            self.assertEqual(([one["profile"] for one in said["bots"]], said["more"]), (bots, more), work)
+        self.assertEqual(self.asked, [])
+        # A routine in a program of its own goes on through a restart.
+        self.work, self.count = [{"kind": "cron", "job_id": "j", "restart_safe": True}], 1
+        self.step()
+        self.assertEqual(self.asked, ["pause-for-update"])
+
+    def test_it_waits_for_a_call_and_for_what_hermit_is_making(self):
+        self.ask()
+        for name, value in (("local_calls", {"c": {"used": time.time()}}), ("solo_jobs", {"j": {"status": "working"}}), ("making", {"x"})):
+            with mock.patch.object(bridge, name, value):
+                self.step()
+                self.assertTrue(self.ask("GET")[1]["more"], name)
+        self.assertEqual(self.asked, [])
+
+    def test_a_turn_that_starts_as_it_is_asked_takes_the_request_back(self):
+        self.ask()
+        self.waiting_on = [{"kind": "chat", "session": "agent:sales:x"}]
+        self.step()
+        self.assertEqual((self.asked, self.stage()), (["pause-for-update", "cancel-update-pause"], "waiting"))
+
+    def test_a_turn_that_starts_just_after_it_is_asked_takes_the_request_back(self):
+        self.leaves = False
+        self.ask()
+        self.step()
+        self.assertEqual(self.stage(), "restarting")
+        self.work = [{"kind": "chat", "session": "agent:sales:x"}]
+        self.step()
+        self.assertEqual((self.asked, self.stage()), (["pause-for-update", "cancel-update-pause"], "waiting"))
+
+    def test_not_knowing_what_runs_never_restarts_and_gives_up(self):
+        self.ask()
+        self.up = False
+        for _ in range(bridge.RESTART_MISSES):
+            self.step()
+        self.assertEqual((self.asked, self.stage()), ([], "failed"))
+
+    def test_an_answer_that_makes_no_sense_is_not_idle(self):
+        for units, count in ((None, 0), ({}, 0), ([], "2"), ([], True), ([], None)):
+            self.assertIsNone(bridge.work_in(units, count))
+        self.assertEqual(bridge.work_in([], 0), [])
+
+    def test_where_it_cant_work_there_is_no_button_and_asking_is_refused(self):
+        def refused(words, why):
+            said = self.ask("GET")[1]
+            self.assertEqual((said["can"], bool(said["cannot"])), (False, why))
+            status, said = self.ask()
+            self.assertEqual(status, 409)
+            self.assertIn(words, said["error"]["message"])
+        self.verbs = ["active-work", "identify", "pause-for-update"]  # before Hermes 1.0.2, whose wait ends by cutting work off
+        refused("Update Hermes", False)
+        self.verbs = [*self.verbs, "cancel-update-pause"]
+        self.services = set()  # run by hand, or with the service in another session
+        refused("start Hermes again by itself", True)
+        self.assertEqual(self.ask("GET")[1]["command"], "hermes -p default gateway restart")
+        self.services = {300}  # the service runs another one
+        refused("start Hermes again by itself", True)
+        self.up = False
+        refused("isn't answering", True)
+        self.assertEqual((self.asked, self.stage()), ([], None))
+
+    def test_linux_needs_a_service_that_starts_it_again(self):
+        with mock.patch.object(bridge, "IS_MAC", False):
+            self.assertTrue(bridge.comes_back(100))
+            with mock.patch.object(bridge, "service_says", lambda command: "90" if command[0] == "ps" else "MainPID=90\nRestart=no\n"):
+                self.assertFalse(bridge.comes_back(100))
+            with mock.patch.object(bridge, "service_says", lambda command: "1" if command[0] == "ps" else ""):  # a container
+                self.assertFalse(bridge.comes_back(100))
+
+    def test_cancelling_while_it_waits_means_hermes_is_never_asked(self):
+        self.work = [{"kind": "chat", "session": "agent:sales:x"}]
+        self.ask()
+        self.step()
+        self.assertEqual(self.ask(path="/hermes-restart/cancel")[1]["stage"], "cancelled")
+        self.work = []
+        self.assertIsNone(self.step())
+        self.assertEqual(self.asked, [])
+        self.ask()  # a wait that was cancelled doesn't count as a restart
+        self.assertEqual(self.stage(), "waiting")
+
+    def test_cancelling_too_late_says_so(self):
+        self.ask()
+        self.step()
+        status, said = self.ask(path="/hermes-restart/cancel")
+        self.assertEqual((status, self.stage()), (409, "restarting"))
+        self.assertIn("too late", said["error"]["message"])
+
+    def test_two_asking_at_once_get_one_restart(self):
+        bridge.allow_device_here(self.pad, "computer")
+        both = [threading.Thread(target=self.ask, kwargs={"key": key}) for key in (self.device, self.plain) * 3]
+        [one.start() for one in both]
+        [one.join() for one in both]
+        self.assertEqual(len(self.followed), 1)
+        self.step()
+        self.ask()
+        self.assertEqual((len(self.followed), self.asked), (1, ["pause-for-update"]))
+
+    def test_it_cant_be_done_again_straight_away(self):
+        self.ask()
+        self.step()
+        self.step()
+        self.assertEqual(self.stage(), "back")
+        status, said = self.ask()
+        self.assertEqual((status, said["error"]["message"]), (409, "Hermes has just restarted. You can do it again in 10 minutes."))
+        self.later(bridge.RESTART_AGAIN + 1)
+        self.assertEqual(self.ask()[0], 200)
+
+    def test_one_that_never_comes_back_says_so_and_is_still_watched_for(self):
+        self.ask()
+        self.step()
+        self.up = False
+        self.assertEqual((self.step(), self.stage()), (bridge.RESTART_LOOK, "restarting"))
+        self.later(bridge.RESTART_BACK + 1)
+        self.step()
+        said = self.ask("GET")[1]
+        self.assertEqual((said["stage"], said["command"], said["can"]), ("late", "hermes -p default gateway start", False))
+        self.assertEqual(self.step(), bridge.RESTART_LATE_LOOK)
+        self.up = True
+        self.assertIsNone(self.step())
+        self.assertEqual(self.stage(), "back")
+
+    def test_one_that_says_yes_and_stays_is_taken_back(self):
+        self.leaves = False
+        self.ask()
+        self.step()
+        self.later(bridge.RESTART_LEAVE + 1)
+        self.assertIsNone(self.step())
+        self.assertEqual((self.asked[-1], self.stage()), ("cancel-update-pause", "failed"))
+
+    def test_one_that_says_no_fails_without_its_words(self):
+        self.refuses = True
+        self.ask()
+        self.step()
+        self.assertEqual(self.stage(), "failed")
+        self.ask("GET")
+        self.assertNotIn("secret", self.raw)
+
+    def test_it_stops_waiting_after_a_while_or_when_the_device_loses_computer(self):
+        self.work = [{"kind": "chat"}]
+        self.ask()
+        self.later(bridge.RESTART_WAIT + 1)
+        self.assertIsNone(self.step())
+        self.assertIn("no quiet moment", self.ask("GET")[1]["why"])
+        self.work = []
+        self.ask()
+        bridge.revoke_device(self.phone)
+        self.assertIsNone(self.step())
+        self.assertEqual((self.stage(), self.asked), ("failed", []))
+
+    def test_a_bridge_that_restarts_partway_ends_in_what_is_true(self):
+        self.ask()
+        bridge.resume_restart()
+        self.assertEqual((self.stage(), self.asked, len(self.followed)), ("failed", [], 1))
+        self.ask()
+        self.step()
+        bridge.resume_restart()
+        self.assertEqual((self.stage(), len(self.followed)), ("restarting", 3))
+        self.step()
+        self.assertEqual(self.stage(), "back")
+        bridge.resume_restart()
+        self.assertEqual(len(self.followed), 3)
+
+    def test_an_update_waits_for_it_and_it_waits_for_an_update(self):
+        with bridge.bridge_update_lock:
+            self.assertEqual(self.ask()[0], 409)
+        self.ask()
+        self.assertEqual(bridge.in_use(), "a restart")
+
+    def test_bots_with_a_hermes_of_their_own_are_named(self):
+        (self.home / "profiles/sales/config.yaml").write_text("gateway: {standalone: true}")
+        self.assertEqual(self.ask("GET")[1]["apart"], ["sales"])
+
+    def test_a_follower_ends_with_its_restart(self):
+        with mock.patch.object(bridge, "RESTART_LOOK", 0.01):
+            self.ask()
+            FOLLOW_RESTART(bridge.restart_state()["run"])
+            until = time.monotonic() + 10
+            while self.stage() != "back" and time.monotonic() < until:
+                time.sleep(0.02)
+        self.assertEqual((self.stage(), self.asked), ("back", ["pause-for-update"]))
+
+    def test_the_gateway_still_leaves_only_when_nothing_runs(self):
+        """What the promise rests on, read from the Hermes on this computer: its wait never ends by cutting work off."""
+        source = pathlib.Path.home() / ".hermes/hermes-agent/gateway/restart_when_idle.py"
+        if not source.exists():
+            self.skipTest("No Hermes here that waits for idle")
+        text = source.read_text()
+        self.assertIn("while not _idle(runner):", text)
+        self.assertIn("or not _idle(runner)", text)
+
+
+class HermesPeopleTests(unittest.TestCase):
+    """Who may message a bot, over HTTP, with Hermes's own pairing code run on scratch homes."""
+
+    def setUp(self):
+        agent = pathlib.Path.home() / ".hermes/hermes-agent"
+        self.real = (agent / "gateway/pairing.py").exists() and "def _locked" in (agent / "gateway/pairing.py").read_text()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name).resolve()
+        self.home = self.root / ".hermes"
+        self.home.mkdir()
+        if self.real:
+            (self.home / "hermes-agent").symlink_to(agent)
+        env = bridge.people_env
+        # Even a home Hermes works out for itself is in the scratch folder.
+        for name, value in (("HOME", self.home), ("STATE", self.home / "app-bridge"), ("ACCESS", self.home / "app-bridge/access.json"),
+                            ("people_env", lambda home: {**env(home), "HOME": str(self.root)})):
+            patcher = mock.patch.object(bridge, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.logged = io.StringIO()
+        for patcher in (mock.patch.object(sys, "stdout", self.logged), mock.patch.dict(bridge.auth_failures, clear=True),
+                        mock.patch.dict(bridge.auth_locked, clear=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name in ("default", "sales"):
+            self.folder(name).mkdir(parents=True, exist_ok=True)
+            self.settings(name)
+        phone, self.device = bridge.new_device("Phone")
+        self.plain = bridge.new_device("Tablet")[1]
+        bridge.allow_device_here(phone, "computer")
+        self.front = HermesHealthTests.serve(self, bridge.Handler).server_address[1]
+
+    ask = HermesRestartTests.ask
+
+    def folder(self, name):
+        return self.home if name == "default" else self.home / "profiles" / name
+
+    def settings(self, name, more=""):
+        (self.folder(name) / ".env").write_text(f"API_SERVER_KEY=key-{name}-0123456789\n{more}")
+
+    def file(self, name, which):
+        path = self.folder(name) / "platforms/pairing" / which
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def knock(self, name="sales", request="ab" * 8, user="501", called="Sam Lee", age=60, app="telegram"):
+        folder = self.folder(name) / "platforms/pairing"
+        folder.mkdir(parents=True, exist_ok=True)
+        kept = self.file(name, f"{app}-pending.json")
+        kept[request] = {"hash": "HASHED", "salt": "00ff", "user_id": user, "user_name": called, "created_at": time.time() - age}
+        (folder / f"{app}-pending.json").write_text(json.dumps(kept))
+
+    def people(self):
+        status, said = self.ask("GET", "/hermes-people")
+        self.assertEqual(status, 200, said)
+        return said
+
+    def answer(self, action, one, **changes):
+        return self.ask("POST", "/hermes-people", body=json.dumps({"action": action, "profile": one["profile"], "id": one["id"], **changes}))
+
+    def needs_hermes(self):
+        if not self.real:
+            self.skipTest("No Hermes here")
+
+    def test_only_a_device_with_computer_on_may_look_or_answer(self):
+        with mock.patch.object(bridge, "ask_people", side_effect=AssertionError("asked Hermes")):
+            self.knock()
+            body = json.dumps({"action": "approve", "profile": "sales", "id": "0" * 32})
+            for method in ("GET", "POST"):
+                for key in ("wrong", "hd_wrong", ""):
+                    self.assertEqual(self.ask(method, "/hermes-people", key, body)[0], 401)
+                for key, words in (("key-default-0123456789", "own key"), ("key-sales-0123456789", "own key"), (self.plain, "Computer on")):
+                    status, said = self.ask(method, "/hermes-people", key, body)
+                    self.assertEqual(status, 403)
+                    self.assertIn(words, said["error"]["message"])
+                    self.assertNotIn("Sam", self.raw)
+
+    def test_what_is_sent_has_to_be_an_id_for_a_bot_there_is(self):
+        with mock.patch.object(bridge, "ask_people", side_effect=AssertionError("asked Hermes")):
+            good = {"action": "approve", "profile": "sales", "id": "0" * 32}
+            for change in ({"action": "clear"}, {"profile": "../sales"}, {"profile": None}, {"id": "0"}, {"id": 0}, {"id": "Sam Lee"}, {"id": "0" * 31 + "\n"}):
+                self.assertEqual(self.ask("POST", "/hermes-people", body=json.dumps({**good, **change}))[0], 400, change)
+            for body in ("[]", "nope", ""):
+                self.assertEqual(self.ask("POST", "/hermes-people", body=body)[0], 400)
+
+    def test_nobody_has_knocked_so_nothing_is_run_or_made(self):
+        with mock.patch.object(bridge, "ask_people", side_effect=AssertionError("asked Hermes")):
+            self.assertEqual(self.people(), {"known": False, "waiting": [], "allowed": [], "unread": []})
+        self.assertFalse((self.home / "platforms").exists())
+
+    def test_someone_waiting_is_approved_by_their_request_and_can_be_removed(self):
+        self.needs_hermes()
+        self.knock()
+        one = self.people()["waiting"][0]
+        self.assertEqual((one["profile"], one["app"], one["name"], one["account"]), ("sales", "telegram", "Sam Lee", "501"))
+        self.assertLess(abs(time.time() - 60 - one["at"]), 61)
+        for secret in ("HASHED", "00ff", "ab" * 8):
+            self.assertNotIn(secret, self.raw)
+        self.assertEqual(self.answer("approve", one), (200, {"ok": True, "still": None}))
+        self.assertEqual((self.file("sales", "telegram-pending.json"), list(self.file("sales", "telegram-approved.json"))), ({}, ["501"]))
+        self.assertEqual(self.file("default", "telegram-approved.json"), {})
+        said = self.people()
+        self.assertEqual((said["waiting"], [who["name"] for who in said["allowed"]]), ([], ["Sam Lee"]))
+        self.assertEqual(self.answer("remove", said["allowed"][0])[0], 200)
+        self.assertEqual(self.file("sales", "telegram-approved.json"), {})
+        self.assertNotIn("Sam", self.logged.getvalue())
+        self.assertNotIn("501", self.logged.getvalue())
+
+    def test_one_that_was_answered_changed_or_ran_out_is_refused(self):
+        self.needs_hermes()
+        self.knock()
+        one = self.people()["waiting"][0]
+        self.assertEqual(self.answer("approve", one, profile="default")[0], 409)
+        self.knock(called="Someone else")
+        self.assertEqual(self.answer("approve", one)[0], 409)
+        self.knock(user="502")
+        self.assertEqual(self.answer("approve", one)[0], 409)
+        self.knock(age=3700)
+        self.assertEqual(self.answer("approve", one)[0], 409)
+        self.assertEqual(self.file("sales", "telegram-approved.json"), {})
+        self.knock()
+        self.assertEqual(self.answer("approve", one)[0], 200)
+        self.assertEqual(self.answer("approve", one)[0], 409)
+        old = self.people()["allowed"][0]
+        self.knock()
+        self.answer("approve", self.people()["waiting"][0])
+        self.assertEqual(self.answer("remove", old)[0], 409)  # let in again since
+
+    def test_two_at_once_approve_once(self):
+        self.needs_hermes()
+        self.knock()
+        one, said = self.people()["waiting"][0], []
+        both = [threading.Thread(target=lambda: said.append(self.answer("approve", one)[0])) for _ in range(2)]
+        [thread.start() for thread in both]
+        [thread.join() for thread in both]
+        self.assertEqual(sorted(said), [200, 409])
+
+    def test_a_bots_own_list_is_kept_up_and_another_bots_never_reaches_it(self):
+        self.needs_hermes()
+        self.settings("sales", "TELEGRAM_ALLOWED_USERS=7\n")
+        self.knock()
+        with mock.patch.dict(os.environ, {"TELEGRAM_ALLOWED_USERS": "999"}):
+            self.answer("approve", self.people()["waiting"][0])
+            self.assertIn("TELEGRAM_ALLOWED_USERS=7,501\n", (self.folder("sales") / ".env").read_text())
+            self.assertEqual(self.answer("remove", self.people()["allowed"][0]), (200, {"ok": True, "still": "restart"}))
+            self.assertIn("TELEGRAM_ALLOWED_USERS=7\n", (self.folder("sales") / ".env").read_text())
+            self.settings("sales")
+            self.knock()
+            self.answer("approve", self.people()["waiting"][0])
+        self.assertNotIn("ALLOWED", (self.folder("sales") / ".env").read_text())
+        self.assertNotIn("ALLOWED", (self.home / ".env").read_text())
+
+    def test_removing_someone_another_setting_lets_in_says_so(self):
+        self.needs_hermes()
+        for setting in ("GATEWAY_ALLOW_ALL_USERS=true", "TELEGRAM_ALLOW_ALL_USERS=1", "GATEWAY_ALLOWED_USERS=501", "TELEGRAM_ALLOWED_USERS=*"):
+            self.settings("sales", setting + "\n")
+            self.knock()
+            self.answer("approve", self.people()["waiting"][0])
+            self.assertEqual(self.answer("remove", self.people()["allowed"][0])[1]["still"], "settings", setting)
+
+    def test_a_name_is_only_ever_words(self):
+        for given, shown in (("Mum\u202e evil\u2066", "Mum evil"), ("a\nb\tc\u2028d\x00\x1b[31m", "a b c d[31m"), ("\u200b\u200d\ufeff", None), ("", None),
+                             (None, None), ("x" * 500, "x" * 39 + "\u2026"), ("z" + "\u0301" * 50, "z\u0301\u0301"), ("\ud800ok\ue000", "ok"),
+                             ({"a": 1}, "{'a': 1}"), ("\u05d3\u05e0\u05d4", "\u05d3\u05e0\u05d4")):
+            self.assertEqual(bridge.strangers_words(given), shown, repr(given))
+
+    def test_hostile_names_reach_the_app_clean(self):
+        self.needs_hermes()
+        self.knock(called="Mum\u202e\nApproved by Hermes" + "!" * 300)
+        one = self.people()["waiting"][0]
+        self.assertEqual((one["name"][:22], len(one["name"])), ("Mum Approved by Hermes", 40))
+        self.assertEqual(self.answer("approve", one)[0], 200)
+
+    def test_an_older_hermes_is_left_out_quietly(self):
+        self.knock()
+        fake = self.root / "old"
+        (fake / "gateway").mkdir(parents=True)
+        (fake / "gateway/__init__.py").write_text("")
+        (fake / "gateway/pairing.py").write_text("class PairingStore:\n    def __init__(self, **_):\n        raise SystemExit('touched')\n")
+        (self.home / "hermes-agent").unlink(missing_ok=True)
+        (self.home / "hermes-agent").symlink_to(fake)
+        with mock.patch.object(bridge, "hermes_python", lambda: sys.executable):
+            self.assertEqual(self.people()["known"], False)
+
+    def test_a_hermes_that_fails_says_so_without_its_words(self):
+        self.knock()
+        for answer in ("", "not json", '{"failed": "TimeoutError"}', "[]"):
+            with mock.patch.object(bridge.subprocess, "run", return_value=finished(stdout=answer)):
+                self.assertEqual(self.ask("GET", "/hermes-people")[0], 502)
+        with mock.patch.object(bridge.subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
+            self.assertIn("Look again", self.ask("GET", "/hermes-people")[1]["error"]["message"])
+
+    def test_the_tests_cant_reach_the_real_hermes(self):
+        real = pathlib.Path.home() / ".hermes"
+        for home in (real, real / "profiles/sales"):
+            with self.assertRaises(AssertionError):
+                SCRATCH_ENV(home)
+            with self.assertRaises(AssertionError):
+                bridge.control_socket(home)
 
 
 class HermesProxyTests(HermesFront):

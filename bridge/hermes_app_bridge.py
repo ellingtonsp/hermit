@@ -407,7 +407,7 @@ def in_use() -> str | None:
         return "a live view"
     if any(job["status"] in ("queued", "working") for job in list(solo_jobs.values())) or tidings_running.is_set() or making:
         return "work of its own"
-    if gateway_starting():
+    if restart_going() or gateway_starting():
         return "a restart"
     try:
         if any(gateway_working(home) for name, home in homes().items() if name == "default" or is_standalone(home)):
@@ -1188,6 +1188,463 @@ def hermes_health(header: str | None) -> dict:
             "signIns": [{**{key: value for key, value in one.items() if key != "readers"},
                          "bots": [name for name in one["bots"] if name in mine]}
                         for one in seen["signIns"] if mine.intersection(one["readers"])]}
+
+
+# Restarting Hermes when it's idle. The gateway does it itself: asked over its own control socket, it goes on working until
+# nothing is running, then leaves, and the service that runs it starts it again in the same place. Nothing here stops or
+# starts a process. Hermes's command isn't used, since with that socket down it restarts without asking, and the plugin
+# update's restart cuts off whatever is running. See "Restarting when idle" in docs/ENGINEERING.md.
+HERMES_RESTART = STATE / "hermes-restart.json"
+RESTART_LOOK, RESTART_LATE_LOOK = 1, 10  # seconds between looks
+RESTART_WAIT = 30 * 60  # how long to wait for a quiet moment
+RESTART_LEAVE = 2 * 60  # for a gateway that said yes to go
+RESTART_BACK = 4 * 60  # before saying it hasn't come back. It's still watched for
+RESTART_AGAIN = 10 * 60  # from one restart to the next
+RESTART_MISSES = 10  # looks in a row that couldn't tell what's running
+# What a gateway that waits for idle and lets go again can be asked (Hermes 1.0.2). An earlier one cuts work off when it has
+# waited long enough. It's the running gateway that's asked, since the files on disk may be newer.
+RESTART_ASKS = {"active-work", "pause-for-update", "cancel-update-pause"}
+restart_lock = threading.Lock()  # held over every change of stage and while the gateway is asked, so Cancel can't cross it
+restart_seen: dict = {"bots": [], "more": False, "misses": 0}
+
+
+class RestartRefused(Exception):
+    """Why Hermes isn't being restarted, in words for the person who asked."""
+
+
+def control_socket(home: pathlib.Path) -> pathlib.Path | None:
+    hermes_modules()
+    from gateway.control_socket import resolve_client_socket_path
+    return resolve_client_socket_path(home)
+
+
+def hermes_control(verb: str, wait: float = 7) -> dict:
+    """What the main gateway answers on its control socket, or {} when it didn't. Only ever one line each way."""
+    try:
+        path = control_socket(HOME)
+        if path is None:
+            return {}
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as line:
+            line.settimeout(wait)
+            line.connect(str(path))
+            line.sendall(json.dumps({"verb": verb, "id": 1, "protocol": 1}).encode() + b"\n")
+            said, until = b"", time.monotonic() + wait
+            while b"\n" not in said and len(said) < 1_000_000 and time.monotonic() < until and (piece := line.recv(65536)):
+                said += piece
+        answer = json.loads(said)
+    except (OSError, ValueError, ImportError):
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def control_result(verb: str) -> dict:
+    told = hermes_control(verb)
+    return told["result"] if told.get("ok") is True and isinstance(told.get("result"), dict) else {}
+
+
+def service_says(command: list[str]) -> str:
+    try:
+        return subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def comes_back(pid: int) -> bool:
+    """Whether a service here runs this gateway, and so starts it again when it leaves. On a Mac only one in the desktop
+    login's session counts, since anywhere else Hermes has no Keychain. The gateway's own word isn't enough: one started by
+    hand from a program a service runs inherits the same marks. So its parents are followed up to the service's process."""
+    services = set()
+    if IS_MAC:
+        services |= set(re.findall(r"^\s*pid = (\d+)$", service_says(["launchctl", "print", f"gui/{os.getuid()}/ai.hermes.gateway"]), re.M))
+    else:
+        for where in (["--user"], []):
+            said = service_says(["systemctl", *where, "show", "hermes-gateway.service", "-p", "MainPID", "-p", "Restart"])
+            if "Restart=no\n" not in said + "\n":
+                services |= set(re.findall(r"^MainPID=([1-9]\d*)$", said, re.M))
+    one = str(pid)
+    for _ in range(8):
+        if one in services:
+            return True
+        one = service_says(["ps", "-o", "ppid=", "-p", one]).strip()
+        if not one.isdigit() or int(one) <= 1:
+            return False
+    return False
+
+
+def restart_able() -> dict:
+    """Whether Hermes can be restarted from here: its gateway's `pid`, or why not and what to run instead. Neither for a
+    Hermes too old for it, where there's nothing useful to say."""
+    who, command = control_result("identify"), "hermes -p default gateway restart"
+    if not isinstance(who.get("pid"), int):
+        return {"why": "Hermes isn't answering, so Hermit can't tell what a restart would cut off.", "command": command}
+    # A question it doesn't know is answered with the ones it does.
+    known = hermes_control("hermit-asks").get("supported_verbs")
+    if not isinstance(known, list) or not RESTART_ASKS <= {one for one in known if isinstance(one, str)}:
+        return {}
+    if not comes_back(who["pid"]):
+        return {"why": f"Nothing on your {host_word()} would start Hermes again by itself, so Hermit can't restart it.", "command": command}
+    return {"pid": who["pid"]}
+
+
+def work_in(units, count=0) -> list[dict] | None:
+    """What would be cut off, from Hermes's own list, or None when it can't be told. A turn Hermes has given up on counts
+    too, though Hermes's own wait doesn't hold for one. Only a routine that outlives a restart doesn't."""
+    if not isinstance(units, list) or isinstance(count, bool) or not isinstance(count, int):
+        return None
+    held = [unit if isinstance(unit, dict) else {} for unit in units]
+    return ([unit for unit in held if not (unit.get("kind") == "cron" and unit.get("restart_safe") is True)]
+            + [{}] * max(0, count - len(held)))
+
+
+def hermes_work() -> list[dict] | None:
+    said = control_result("active-work")
+    return work_in(said.get("active_work"), said.get("active_agents", 0))
+
+
+def working_bots(units: list[dict]) -> tuple[list[str], bool]:
+    """The bots behind some work, and whether there's more that names none."""
+    known, found, more = homes(), set(), False
+    for unit in units:
+        name = unit.get("profile")
+        for place in ("session", "route"):
+            # A chat's key starts with its bot's name, and the main bot's with "main" (_session_key_namespace).
+            if not name and (match := re.match(r"agent:([^:]+):", str(unit.get(place) or ""))):
+                name = {"main": "default", "main~": "main"}.get(match.group(1), match.group(1))
+        if isinstance(name, str) and name in known:
+            found.add(name)
+        else:
+            more = True
+    return sorted(found), more
+
+
+def own_work() -> bool:
+    """A call, or something Hermit is making with a bot, which may be between two turns."""
+    return (any(time.time() - call["used"] < LOCAL_CALL_IDLE for call in list(local_calls.values()))
+            or any(job["status"] in ("queued", "working") for job in list(solo_jobs.values())) or tidings_running.is_set() or bool(making))
+
+
+def restart_state() -> dict:
+    return read_state(HERMES_RESTART)
+
+
+def restart_going() -> bool:
+    return restart_state().get("stage") in ("waiting", "restarting")
+
+
+def note_restart(state: dict, stage: str, **more) -> None:
+    """Called with `restart_lock` held."""
+    write_json(HERMES_RESTART, {**{key: value for key, value in state.items() if key not in ("why", "command")},
+                                "stage": stage, "since": time.time(), **more})
+    print(f"hermes restart: {stage}", flush=True)
+
+
+def restart_view() -> dict:
+    """What the Hermes page shows: whether there's a button, and how the last restart went."""
+    state = restart_state()
+    stage = state.get("stage")
+    going = stage in ("waiting", "restarting", "late")
+    able = {} if going else restart_able()
+    bots = []
+    for profile in restart_seen["bots"] if stage == "waiting" else []:
+        try:
+            bots.append({"profile": profile, "name": bot_info(profile, homes()[profile])["title"]})
+        except Exception:  # gone, or its settings can't be read
+            bots.append({"profile": profile, "name": None})
+    return {"can": "pid" in able, "cannot": able.get("why"), "command": able.get("command") or state.get("command"),
+            "stage": stage, "since": state.get("since"), "why": state.get("why"), "bots": bots,
+            "more": stage == "waiting" and restart_seen["more"],
+            # Bots with a Hermes of their own, which this one's restart leaves alone.
+            "apart": [name for name, home in homes().items() if name != "default" and stands_alone(home)]}
+
+
+def stands_alone(home: pathlib.Path) -> bool:
+    try:
+        return is_standalone(home)
+    except Exception:  # settings that can't be read
+        return False
+
+
+def start_restart(device: str) -> None:
+    """Begins waiting for a quiet moment. Asking again while one is going changes nothing."""
+    if restart_going():
+        return
+    if bridge_update_lock.locked():
+        raise RestartRefused("Hermit's plugin is being updated, which restarts Hermes too. Try again in a few minutes.")
+    able = restart_able()
+    if "pid" not in able:
+        raise RestartRefused(able.get("why") or f"Update Hermes on your {host_word()} first. This version can't restart without cutting bots off.")
+    with restart_lock:
+        state = restart_state()
+        if state.get("stage") in ("waiting", "restarting"):
+            return
+        left = RESTART_AGAIN - (time.time() - float(state.get("last") or 0))
+        if 0 < left <= RESTART_AGAIN:
+            minutes = max(1, round(left / 60))
+            raise RestartRefused(f"Hermes has just restarted. You can do it again in {minutes} minute{'' if minutes == 1 else 's'}.")
+        run = uuid.uuid4().hex
+        restart_seen.update(bots=[], more=False, misses=0)
+        note_restart({"last": state.get("last"), "run": run, "device": device, "asked": time.time()}, "waiting")
+    follow_restart(run)
+
+
+def cancel_restart() -> None:
+    with restart_lock:
+        state = restart_state()
+        if state.get("stage") == "waiting":
+            note_restart(state, "cancelled")
+        elif state.get("stage") == "restarting":
+            raise RestartRefused("It's too late to cancel. Hermes is already restarting.")
+
+
+def ask_to_restart(state: dict) -> None:
+    """Asks the gateway, at a moment when it had nothing running. If something has begun since, the request is taken back, so
+    the wait stays here. Called with `restart_lock` held."""
+    # Kept first, so a bridge that stops right here looks for what came of it.
+    note_restart(state, "restarting")
+    told = hermes_control("pause-for-update")
+    said = told.get("result") if isinstance(told.get("result"), dict) else {}
+    if told.get("ok") is False:
+        note_restart(state, "failed", why="Hermes wouldn't restart. Nothing was cut off.")
+    elif work_in(said.get("waiting_on", [])) != []:
+        take_back(state)
+
+
+def take_back(state: dict) -> bool:
+    """Withdraws the request and waits again. False once the gateway is on its way out, which it is only with nothing
+    running (_try_idle_cutover in gateway/restart_when_idle.py)."""
+    said = control_result("cancel-update-pause")
+    if said.get("cancelled") is not True and said.get("plan_restored") is not True:
+        return False
+    note_restart(state, "waiting")
+    return True
+
+
+def restart_step(run: str) -> float | None:
+    """One look at a restart that's going, and the seconds until the next, or None when it's over."""
+    state = restart_state()
+    if state.get("run") != run or state.get("stage") not in ("waiting", "restarting", "late"):
+        return None
+    now = time.time()
+
+    def settle(stage: str, **more) -> None:
+        with restart_lock:
+            latest = restart_state()
+            if latest.get("run") == run and latest.get("stage") == state["stage"]:
+                note_restart(latest, stage, **more)
+
+    if state["stage"] == "waiting":
+        if state.get("device") not in allowed_devices("computer"):
+            settle("failed", why="The device that asked can't use this any more, so Hermes wasn't restarted.")
+            return None
+        if now - float(state.get("asked") or 0) > RESTART_WAIT:
+            settle("failed", why=f"There was no quiet moment in {RESTART_WAIT // 60} minutes, so Hermes wasn't restarted.")
+            return None
+        work, own = hermes_work(), own_work()
+        if work is not None:
+            bots, more = working_bots(work)
+            restart_seen.update(bots=bots, more=more or own)
+        able = restart_able() if work == [] and not own else {}
+        # Busy is an answer. Nothing running but no way to restart any more isn't, and nor is silence.
+        restart_seen["misses"] = 0 if work or own or "pid" in able else restart_seen["misses"] + 1
+        if restart_seen["misses"] >= RESTART_MISSES:
+            settle("failed", why="Hermes stopped saying what's running, so it wasn't restarted.")
+            return None
+        if "pid" not in able:
+            return RESTART_LOOK
+        with restart_lock:
+            latest = restart_state()
+            if latest.get("run") == run and latest.get("stage") == "waiting":  # not cancelled meanwhile
+                ask_to_restart({**latest, "pid": able["pid"]})
+        return RESTART_LOOK
+
+    pid, waited = control_result("identify").get("pid"), now - float(state.get("since") or 0)
+    if isinstance(pid, int) and pid != state.get("pid"):
+        if bots_answering({"default": HOME})["default"] == "yes":
+            settle("back", last=now)
+            with health_lock:
+                health_cache.pop("seen", None)
+            return None
+    elif pid is not None:
+        # Still the old one. It should be leaving, but a turn that began just as it was asked is never left to its wait.
+        overdue = state["stage"] == "late" or waited > RESTART_LEAVE
+        if hermes_work() or overdue:
+            with restart_lock:
+                if restart_state().get("run") == run and take_back(state) and overdue:
+                    note_restart(restart_state(), "failed", why="Hermes didn't restart. Nothing was cut off.")
+                    return None
+    if state["stage"] == "restarting" and waited > RESTART_BACK:
+        settle("late", last=now, command="hermes -p default gateway start" if gateway_starts("default") else None)
+    return RESTART_LOOK if state["stage"] == "restarting" else RESTART_LATE_LOOK
+
+
+def follow_restart(run: str) -> None:
+    def follow() -> None:
+        wait: float | None = 0
+        while wait is not None:
+            time.sleep(wait)
+            try:
+                wait = restart_step(run)
+            except Exception as error:
+                print(f"hermes restart: {type(error).__name__}", flush=True)
+                wait = RESTART_LATE_LOOK
+    threading.Thread(target=follow, daemon=True).start()
+
+
+def resume_restart() -> None:
+    """As the bridge starts. A wait ended with the last one and Hermes was never asked. A restart already asked for is
+    followed to its end."""
+    with restart_lock:
+        state = restart_state()
+        if state.get("stage") == "waiting":
+            note_restart(state, "failed", why=f"Hermit's helper on your {host_word()} restarted while it waited, so Hermes wasn't restarted.")
+    if state.get("stage") in ("restarting", "late"):
+        follow_restart(str(state.get("run")))
+
+
+# People who message a bot from another app, such as Telegram. Hermes holds someone it doesn't know until they're approved
+# (gateway/pairing.py), and its own functions do all of this, in a Python of their own with only that bot's settings: an
+# approval also adds to the bot's list of allowed people when it has one, and another bot's list must never end up there.
+# No code is in any of it. `id` is made from the request's own id and what was shown of it, so one that has changed, run
+# out or been answered matches nothing.
+PEOPLE_SECONDS = 30
+PEOPLE_KEPT = 200
+people_lock = threading.Lock()
+PEOPLE_SCRIPT = r"""
+import hashlib, json, os, sys
+sys.path.insert(0, sys.argv[1])
+answers = os.fdopen(os.dup(1), "w")
+os.dup2(2, 1)  # whatever Hermes prints goes nowhere, never into the answer
+job = json.load(sys.stdin)
+
+def mark(*parts):
+    return hashlib.sha256(json.dumps([str(part) for part in parts]).encode()).hexdigest()[:32]
+
+def waiting(store):
+    return [{"id": mark(one["platform"], one["request_id"], one["user_id"], one["user_name"]), "app": one["platform"],
+             "request": one["request_id"], "account": one["user_id"], "name": one["user_name"], "minutes": one["age_minutes"]}
+            for one in store.list_pending() if one.get("request_id")]
+
+def allowed(store):
+    return [{"id": mark(one["platform"], one["user_id"], one.get("user_name"), one.get("approved_at")), "app": one["platform"],
+             "account": one["user_id"], "name": one.get("user_name"), "at": one.get("approved_at")} for one in store.list_approved()]
+
+def work():
+    from gateway import pairing
+    if not hasattr(pairing.PairingStore, "_locked"):  # before Hermes 1.0.2 nothing keeps two programs from writing at once
+        return {"old": True}
+    if job["do"] == "list":
+        found = {}
+        for bot in job["bots"]:
+            try:
+                store = pairing.PairingStore(profile=bot)
+                found[bot] = {"waiting": [{k: v for k, v in one.items() if k != "request"} for one in waiting(store)], "allowed": allowed(store)}
+            except Exception:
+                found[bot] = None
+        return {"bots": found}
+    from pathlib import Path
+    from hermes_cli.env_loader import resolve_home_dotenv
+    os.environ.update(resolve_home_dotenv(Path(os.environ["HERMES_HOME"])))
+    store = pairing.PairingStore()
+    with store._locked():
+        one = next((one for one in (waiting if job["do"] == "approve" else allowed)(store) if one["id"] == job["id"]), None)
+        if one is None:
+            return {"gone": True}
+        if job["do"] == "approve":
+            return {"done": bool(store.approve_request(one["app"], one["request"]))}
+        listed = pairing._configured_allowlist(one["app"])
+        ids = listed[1] if listed else []
+        everyone = pairing._split_allowlist(os.environ.get("GATEWAY_ALLOWED_USERS", ""))
+        on = lambda name: os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+        said = {"done": store.revoke(one["app"], one["account"])}
+        # Another setting can let them in too, and a running Hermes may keep the list it started with.
+        if "*" in ids + everyone or any(pairing._user_ids_match(one["app"], other, one["account"]) for other in everyone) \
+                or on(one["app"].upper() + "_ALLOW_ALL_USERS") or on("GATEWAY_ALLOW_ALL_USERS"):
+            said["still"] = "settings"
+        elif any(pairing._user_ids_match(one["app"], other, one["account"]) for other in ids):
+            said["still"] = "restart"
+        return said
+
+try:
+    said = work()
+except Exception as error:
+    said = {"failed": type(error).__name__}
+answers.write(json.dumps(said))
+answers.flush()
+os._exit(0)
+"""
+
+
+class PeopleTrouble(Exception):
+    """Hermes couldn't say or do it. The words are for the person who asked."""
+
+
+def people_env(home: pathlib.Path) -> dict[str, str]:
+    """Only what a Python needs. The bridge's own environment can hold the main bot's list of allowed people, which Hermes
+    would take for this bot's and save there."""
+    env = {name: value for name, value in speech_env().items() if name in ("PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "PYTHONPATH")}
+    return env | {"HERMES_HOME": str(home), "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+
+
+def ask_people(home: pathlib.Path, job: dict) -> dict:
+    """Runs one job for the home it's about. Hermes's words, and a person's, never reach the log."""
+    try:
+        done = subprocess.run([hermes_python(), "-c", PEOPLE_SCRIPT, str(HOME / "hermes-agent")], input=json.dumps(job),
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=PEOPLE_SECONDS, env=people_env(home))
+        said = json.loads(done.stdout)
+    except subprocess.TimeoutExpired:
+        raise PeopleTrouble("Hermes took too long. Look again to see whether it went through.") from None
+    except (OSError, ValueError):
+        said = {"failed": "nothing"}
+    if not isinstance(said, dict) or "failed" in said:
+        print(f"people: {job['do']} failed ({said.get('failed') if isinstance(said, dict) else 'odd answer'})", flush=True)
+        raise PeopleTrouble("Hermes couldn't do that just now. Look again in a minute.")
+    return said
+
+
+def strangers_words(text, limit: int = 40) -> str | None:
+    """What someone unknown called themselves, or their account, with nothing in it that hides, turns the writing around or
+    starts a line. Marks that pile up on one letter are cut to two."""
+    kept, marks = "", 0
+    for letter in str(text or "")[:1000]:
+        kind = unicodedata.category(letter)
+        marks = marks + 1 if kind in ("Mn", "Me", "Mc") else 0
+        if kind[0] == "Z" or letter in "\t\n\r":
+            kept += " "
+        elif kind[0] != "C" and marks <= 2:
+            kept += letter
+    return clipped(" ".join(kept.split()), limit) or None
+
+
+def people_view() -> dict:
+    """Who is waiting to message each bot and who already may. `known` is false where Hermes can't say, and then the page
+    leaves it out."""
+    # Hermes makes this folder as it starts, so a bot without one has nobody, and isn't given one by looking.
+    bots = [name for name, home in homes().items() if (home / "platforms/pairing").is_dir() or (home / "pairing").is_dir()]
+    said = ask_people(HOME, {"do": "list", "bots": bots}) if bots else {"old": True}
+    found: dict = {"known": "old" not in said, "waiting": [], "allowed": [], "unread": []}
+    for profile, people in (said.get("bots") or {}).items():
+        if not people:
+            found["unread"].append(profile)
+            continue
+        for kind in ("waiting", "allowed"):
+            for one in people[kind]:
+                at = time.time() - one["minutes"] * 60 if kind == "waiting" else one["at"]
+                found[kind].append({"id": one["id"], "profile": profile, "app": strangers_words(one["app"]),
+                                    "name": strangers_words(one["name"]), "account": strangers_words(one["account"]),
+                                    "at": at if isinstance(at, (int, float)) else None})
+    for kind in ("waiting", "allowed"):
+        found[kind] = sorted(found[kind], key=lambda one: -(one["at"] or 0))[:PEOPLE_KEPT]
+    return found
+
+
+def answer_person(action: str, profile: str, which: str) -> dict:
+    """Approves one request, or removes one person. {"gone": True} when it isn't there as it was shown."""
+    with people_lock:
+        said = ask_people(homes()[profile], {"do": action, "id": which})
+    if said.get("done") is True:
+        print(f"people: {'one approved' if action == 'approve' else 'one removed'} for {profile}", flush=True)
+        return {"ok": True, "still": said.get("still")}
+    return {"gone": True}
 
 
 voice_lock = threading.Lock()
@@ -16580,6 +17037,10 @@ class Handler(BaseHTTPRequestHandler):
             if not authorized(header):
                 return self.json(401, {"error": "unauthorized"})
             return self.json(200, hermes_health(header))
+        if url.path in ("/hermes-restart", "/hermes-people"):
+            if not self.hermes_allowed(header, url.path):
+                return
+            return self.hermes_page(restart_view if url.path == "/hermes-restart" else people_view)
         if match := re.fullmatch(r"/apps/([A-Za-z0-9_-]{20,80})/(.*)", url.path):
             # No key here by design: the ticket in the address is the permission. See open_mini_app.
             if match.group(2).startswith("api/"):
@@ -17351,6 +17812,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "bots": [{"profile": bot["profile"]} for bot in claimed["bots"]]})
         if urlparse(self.path).path.startswith("/hermes/"):
             return self.hermes_proxy()
+        if path in ("/hermes-restart", "/hermes-restart/cancel", "/hermes-people"):
+            return self.hermes_action(path, header)
         if path.startswith("/terminal/"):
             return self.terminal_action(path, header)
         if path in ("/access/terminal", "/access/computer", "/access/mail"):
@@ -18099,6 +18562,52 @@ class Handler(BaseHTTPRequestHandler):
             print(f"voice error: {type(error).__name__}", flush=True)
             self.json(502, {"error": {"message": "The call couldn't be started"}})
 
+    def hermes_allowed(self, header: str | None, path: str) -> bool:
+        """Restarting Hermes and choosing who may message a bot, looking included, take a device with Computer on. Answers
+        for itself when the caller isn't one."""
+        if not authorized(header):
+            self.json(401, {"error": "unauthorized"})
+            return False
+        refusal = safety_refusal(header, "Restarting Hermes can stop every bot for a minute." if path.startswith("/hermes-restart")
+                                 else "Approving people lets them use a bot.")
+        if refusal:
+            self.json(403, {"error": {"message": refusal}})
+        return refusal is None
+
+    def hermes_page(self, look) -> None:
+        try:
+            self.json(200, look())
+        except PeopleTrouble as error:
+            self.json(502, {"error": {"message": str(error)}})
+
+    def hermes_action(self, path: str, header: str | None) -> None:
+        data = self.body(4096)
+        if not self.hermes_allowed(header, path):
+            return
+        try:
+            if path == "/hermes-restart":
+                start_restart(key_device(header) or "")
+                return self.json(200, restart_view())
+            if path == "/hermes-restart/cancel":
+                cancel_restart()
+                return self.json(200, restart_view())
+            fields = json.loads(data or b"{}")
+            action, profile, which = (fields.get(name) for name in ("action", "profile", "id")) if isinstance(fields, dict) else (None,) * 3
+            if (action not in ("approve", "remove") or not isinstance(profile, str) or profile not in homes()
+                    or not isinstance(which, str) or not re.fullmatch(r"[0-9a-f]{32}", which)):
+                return self.json(400, {"error": {"message": "That request couldn't be read"}})
+            said = answer_person(action, profile, which)
+        except ValueError:
+            return self.json(400, {"error": {"message": "That request couldn't be read"}})
+        except RestartRefused as error:
+            return self.json(409, {"error": {"message": str(error)}})
+        except PeopleTrouble as error:
+            return self.json(502, {"error": {"message": str(error)}})
+        if said.get("gone"):
+            return self.json(409, {"error": {"message": "That request has changed, run out or been answered already, so nothing was done."
+                                             if action == "approve" else "That person's entry has changed or gone, so nothing was done."}})
+        self.json(200, said)
+
     def group_action(self, path: str, header: str | None) -> None:
         if not authorized(header):
             return self.json(401, {"error": "unauthorized"})
@@ -18205,6 +18714,7 @@ if __name__ == "__main__":
     sys.stdout, sys.stderr = Stamped(sys.stdout), Stamped(sys.stderr)
     settle_mail_allowance()
     start_noting_shared_keys()
+    resume_restart()
     threading.Thread(target=udp_loop, daemon=True).start()
     threading.Thread(target=cleanup_loop, daemon=True).start()
     threading.Thread(target=feed_loop, daemon=True).start()
