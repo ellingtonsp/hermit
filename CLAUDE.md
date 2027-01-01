@@ -65,6 +65,9 @@ registers its own ID, which the bridge uses for that device, so Hermit Dev gets 
 scripts/preflight.sh
 git config core.hooksPath .githooks
 
+# iOS tests. --optimized builds them the way a release is, as CI does: a debug build can hide a compiler fault
+scripts/run-ios-tests.sh --optimized
+
 # Simulator build. Ad-hoc signing is required, or Keychain writes fail silently.
 xcodebuild -project Hermit.xcodeproj -scheme Hermit -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath build/tests CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build

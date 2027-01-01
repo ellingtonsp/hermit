@@ -2278,6 +2278,11 @@ leaves routine runs out on purpose.
 - **Who may read it:** a device's own key sees every bot. A bot's key sees that bot, and a sign-in it shares with the main bot
   without who else shares it. A bot can trade its key for a device key, as everywhere, unless only devices' keys are accepted.
 
+**A release build lost the answer.** With Swift 6.4, a task group whose child type was `(String, Result<HermesHealth?, any
+Error>)` gave back nothing once optimized, so the page said the plugin was too old. Debug builds and the tests, which were
+debug too, were fine. The answer is now a flat enum. Don't return an optional inside a `Result` from a task group, and run
+`scripts/run-ios-tests.sh --optimized`, which CI does, to catch this kind of fault.
+
 ### Restarting when idle
 
 - The rule is that a running turn is never cut off. `hermes gateway restart` can't keep it: `refuse_while_sessions_live` goes

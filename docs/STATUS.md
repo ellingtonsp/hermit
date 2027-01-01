@@ -38,6 +38,8 @@ Last updated 2026-12-31. Update this when something is confirmed, breaks, or the
   good check. The largest text size and dark were looked at before the commands got their Copy buttons, not since.
 - **Not tested:** a real Hermes, a real pause or ended sign-in, the commands themselves, a bot with its own gateway for real,
   Linux, the oldest Hermes running, a real phone, and the page on a Mac or iPad.
+- **Fixed after the first try on a phone:** it said the plugin was too old when it wasn't. The optimizer dropped the answer,
+  so only a release build showed it. The tests now also run optimized, where they failed on the old code and pass now.
 
 ## Settings in a new order, with truer words (2026-12-31, bridge 0.75.70)
 
