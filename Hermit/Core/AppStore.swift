@@ -331,6 +331,8 @@ final class AppStore {
         let server = serverURL
         let made = try await api.enrollDevice(name: Device.label)
         guard let token = made.token else { throw APIError(status: 0, message: "Your \(Host.name) didn't hand over a key. Update Hermit's setup there.") }
+        // Given back with the new key itself if it isn't kept: a shared one can't remove a device.
+        let new = HermesAPI(baseURL: url, profile: api.profile, key: token, viaBridge: true)
         do {
             // Any bot will do: one that's stopped says nothing about the key.
             var failure: Error?
@@ -344,12 +346,12 @@ final class AppStore {
             if let failure { throw failure }
         } catch {
             // Left as it was. The key that was made is taken away again, since nothing will ever use it.
-            if let device = made.device { _ = try? await api.revokeDevice(device) }
+            if let device = made.device { _ = try? await new.revokeDevice(device) }
             throw error
         }
         // Paired elsewhere or disconnected meanwhile, so this key is for a server that's been left.
         guard serverURL == server, !hasDeviceKey, !isDemo else {
-            if let device = made.device { _ = try? await api.revokeDevice(device) }
+            if let device = made.device { _ = try? await new.revokeDevice(device) }
             return
         }
         guard Keychain.save(token, account: Keychain.deviceAccount) else {
@@ -429,12 +431,19 @@ final class AppStore {
         let moved = !serverURL.isEmpty && !Self.isSameServer(serverURL, url)
         let held = hasDeviceKey ? bridgeAPI : nil, heldID = defaults.string(forKey: "deviceKeyID")
         // This device's own key is used before any profile key, so one from an earlier pairing stays only if
-        // it's for this server and still works there. It's never tried on another server.
+        // it's for this server and still works there. It's never tried on another server. It stays over a new one
+        // too: what this device was allowed goes with the key, and it opens every bot the new one does.
         var keepsDeviceKey = false
-        if token == nil, !moved, let key = Keychain.deviceKey, let first = code.bots.first {
+        if !moved, let key = Keychain.deviceKey, let first = code.bots.first {
             keepsDeviceKey = await Self.stillWorks(HermesAPI(baseURL: url, profile: first.profile, key: key, viaBridge: true))
         }
-        if let token {
+        if let token, keepsDeviceKey {
+            // The new one is given back with itself. If that fails, an unused entry stays under Devices, to remove by hand.
+            if let device, device != heldID {
+                let new = HermesAPI(baseURL: url, profile: code.bots[0].profile, key: token, viaBridge: true)
+                Task { _ = try? await new.revokeDevice(device) }
+            }
+        } else if let token {
             guard Keychain.save(token, account: Keychain.deviceAccount) else {
                 throw APIError(status: 0, message: "Couldn't save this device's key to the Keychain")
             }

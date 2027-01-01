@@ -131,7 +131,36 @@ Why things are built the way they are, and the traps already hit. Check here bef
     `/browser/logins` answers a device that isn't allowed with no logins and the refusal as its `note`.
   - `announce_device` tells every registered device when a key is made. The tests swap `device_notice` out, or
     they'd notify the owner's real devices.
-  - Not covered: the watch guide, `/device/data` and removing a device still take what they did.
+  - Not covered: the watch guide and `/device/data` still take what they did. Allowing a mini app's server takes a device's own key,
+    since its bot writes the program.
+- **Who loosens a bot's guards.** Any key could send `/approvals off` or `/yolo` through the bridge, or answer "always". Those take
+  the computer allowance now (`safety_refusal`).
+  - Slash commands go by a list of what's safe, `SAFE_COMMANDS`, with a test of the arguments where a command both reads and
+    changes. Names go through Hermes's own `resolve_command`, so its aliases and spellings lead to the same answer. What isn't on
+    the list takes the allowance, and so does everything when Hermes can't be asked. A new everyday command in Hermes has to be added.
+  - Less obvious ones left out: `/goal gate` holds a shell command, `/model --runtime` changes what guards the model's
+    commands, `/pause stop` lifts a pause, and `/memory approve` lets through what a bot was made to ask for. `/loop 5m /yolo` has
+    Hermes run the command itself later, so a loop with any word starting with a slash is refused, a path such as `/tmp` too.
+  - `/approve` is refused for everyone while an approval lists several jobs, since typed it schedules them all.
+  - A name that isn't Hermes's may be a skill, which only hands back text to send, or a shortcut or plugin, which can do anything.
+    Hermes's catalog tells them apart, and a name that's both counts as the second, since Hermes runs those first.
+  - Messages and steers that start with a slash aren't commands: Hermes marks text from its API as literal.
+  - `offered_answers` takes Always Allow out of what the app is given, so an older app doesn't offer it either. Notifications, widgets
+    and Live Activities only ever offered Allow once and Deny.
+  - `hermes_proxy` passes on any read, and only the changes in `PROXY_CHANGES`. The path is unescaped, checked and written again
+    (`proxy_path`), and so is an approval's JSON, or Hermes could read something else in it: a body marked UTF-7 can hold a second "choice".
+  - Any device's own key removes any device, so a stolen phone can be cut off with an ordinary tablet. A bot's key can't, but while
+    it can be traded for a device key, that one can. It gains nothing by it: a first allowance is given only at the computer. Any
+    device may turn **Only these devices** on, and one allowed the computer turns it off.
+  - Pairing more bots on the same server keeps the key this device holds (`AppStore.pair`), since its allowances go with the key,
+    and gives the new one back. If that fails, an unused entry stays in the list.
+  - **What this doesn't stop.** A bot's key still answers "once" and "this chat", since an older app answers with the same key. At
+    Hermes's own address it can answer "always" on its bot's runs, and a program running as the owner can open Hermes's socket
+    as the bridge does, or edit `config.yaml` and `access.json`. Only Hermes, or a separate user, could stop those.
+  - **Known and left.** A skill that runs shell commands as it loads does so for any caller, if `skills.inline_shell` is on in Hermes
+    (it's off by default). A loop saved earlier with a slash command keeps firing. After an allowance changes, an open chat
+    suggests the old list of commands until it's reopened, though what runs is right at once. Build 60 can leave an unused entry in
+    Devices when moving to its own key fails, since it tries to remove it with a shared key.
 - **herdr and images.** herdr re-sends a pane's images to the outer terminal as kitty graphics: raw pixels
   (`a=t,f=32`), then a placement at the cursor (`a=p` with columns, rows and `C=1`). It does so without
   checking `TERM_PROGRAM`, and SwiftTerm 1.10.1 draws all of that, along with sixel and iTerm2 images. Agent
@@ -455,6 +484,29 @@ Why things are built the way they are, and the traps already hit. Check here bef
   `answer` closure at launch and the extension only builds the buttons. It requires an unlocked phone, like the
   notification's Allow. The bridge sends `prompt` and `generation` only for an approval whose words can be
   shown, so a question or something private has no buttons anywhere. Other decisions stay in notifications.
+- **Several jobs on one approval** (Hermes 1.1.0 and later). When a bot proposes more than one job in a turn, Hermes sends one
+  approval with `jobs`, and refuses an Allow without `include`, the numbers to keep. Only the chat's card can show
+  and choose them, so `one_tap` keeps the buttons off the notification, the activity and the widget, and all three open the chat.
+  `kept_jobs` checks `include` against the jobs listed, and refuses an older app's bare Allow in words. `/controls` says
+  `choosesJobs`, because an older bridge drops `include`: without it the card offers only Deny. That older bridge also still
+  puts Allow outside the chat, where Hermes refuses it and the app says to open the chat (`ApprovalAnswer.choose`).
+  - The card leaves out "Allow for This Chat" and "Always Allow", and `kept_jobs` refuses both for a list, since with either
+    Hermes saves later jobs with no card at all. **One job on its own is a plain approval**, and still offers them: there,
+    "Allow for This Chat" covers every job the bot schedules later in that chat, not only the one shown, as Hermes defines it.
+  - Every job's details show in full, and the button counts them ("Allow all 3"). Cut short, a job hid where its results
+    go, which Hermes puts last, and a long list can run off the top of the screen.
+  - **Side chats:** Hermes counts the API server as unattended, so a bot asked in a side chat saves ordinary jobs with no approval at
+    all. That's Hermes's rule, and Hermit can't ask first. If a list ever does arrive there it can only be denied, since
+    `POST /v1/runs/<id>/approval` refuses `include`.
+  - No buttons doesn't mean no data: the push still carries its session, so a tap opens that chat and `push` can tell whether
+    the chat is about a private project. Questions do the same. The Live Activity's link names its session too; the widgets'
+    links name only the bot, since their saved items have no session.
+  - What's left out is kept in `ChatModel`, not the card: a failed answer puts the card back, and a fresh one would have had
+    every job ticked again. An answer and a tick name the approval they were for, in case another took its place, and a
+    failed answer puts its card back only if nothing newer waits and the chat hasn't moved to another session.
+  - **Answered twice:** Hermes answers the second with a 200 and `already_resolved`, which read as success. The bridge turns it into a
+    409 with the code `already_answered`, and `HermesAPI.checkTaken` does for an older bridge and for runs.
+  - On the dashboard's own socket, which setup uses, an Allow without `include` saves every job. Setup denies such a list.
 - The app can start an activity only while it's open. For a turn begun elsewhere the bridge sends a `start`
   push to each device's `live_token` (the push-to-start token, sent with the device registration and left out
   while Live Activities are off). It waits three seconds first and starts nothing if the app registered one
@@ -1630,7 +1682,15 @@ The final streamed-to-transcript swap and the existing layout/scroll anchoring r
 
 - A job made over the API server delivers `local` unless told otherwise, which keeps the result inside Hermes:
   no chat message, so no notification. The brief passes `deliver: "bot-chat"`, and the screen mends one
-  made by builds 29 and 30 when it opens. Routines made in the Routines editor still deliver `local`.
+  made by builds 29 and 30 when it opens (`MorningBrief.mend`). It sends only what's wrong, and leaves any other delivery, such as
+  Telegram, alone, as does changing the time. Moving the brief to another bot makes a new one there, in that bot's chat.
+- The page saves from its controls' bindings, not `onChange`, which also fired when the page filled itself in.
+- The Routines editor sends `bot-chat` for a new routine only (`RoutineDraft.deliver`). An existing one is saved without
+  `deliver`, which leaves it alone, unless it's `local` and the person turns on the switch to send it to the chat. Routines
+  made in Hermit before this stay `local` until someone does. `RoutineDelivery` puts the rest in words and never
+  shows an address. Hermes can store a list there, which `CommaSeparated` reads.
+- A bot with no Bot Chat yet is fine: Hermes makes the chat on the first delivery, in 2026.9.24 (`--create-if-missing`)
+  and in 1.0 and later (`find_canonical_live_owner`). Read in its source, not run.
 - `bot-chat` doesn't post the output. It hands it to the bot as `[Cronjob "Morning brief" output … Review it,
   act on anything … and summarize]`, and the bot's answer is what reaches the chat and the notification. In
   the first live run a bot took it for another bot's work brief and replied "Nothing new in this

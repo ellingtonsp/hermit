@@ -213,11 +213,16 @@ struct RoutineDraft: Identifiable {
     var archived = false
     /// The routine's name before this edit.
     let originalName: String?
+    /// Where its results went before this edit. A new one's go to the bot's chat.
+    let delivery: RoutineDelivery
+    /// For one kept inside Hermes: send its results to the chat from now on.
+    var movesToChat = false
 
     init(profile: String, job: Job? = nil) {
         self.profile = profile
         jobID = job?.id
         originalName = job?.name
+        delivery = RoutineDelivery(job == nil ? RoutineDelivery.chat : job?.deliver)
         name = job?.name ?? ""
         prompt = job?.prompt ?? ""
         if let job { adopt(RoutineSchedule.parse(job.scheduleText)) }
@@ -253,6 +258,22 @@ struct RoutineDraft: Identifiable {
         }
     }
 
+    /// What to tell Hermes about where results go. Nil leaves an existing routine's as it is.
+    var deliver: String? { jobID == nil || (delivery.isKept && movesToChat) ? RoutineDelivery.chat : nil }
+
+    /// Where results go once it's saved.
+    var chosenDelivery: RoutineDelivery { deliver.map { RoutineDelivery($0) } ?? delivery }
+
+    /// Makes the routine, or changes the one it came from.
+    func send(to api: HermesAPI) async throws {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let jobID {
+            try await api.updateJob(jobID, name: name, schedule: schedule.cron, prompt: prompt, deliver: deliver)
+        } else {
+            try await api.createJob(name: name, schedule: schedule.cron, prompt: prompt, deliver: deliver)
+        }
+    }
+
     var isComplete: Bool {
         guard ![name, prompt].contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return false }
         if rhythm == .weekly { return !days.isEmpty }
@@ -279,7 +300,7 @@ private struct RoutineEditor: View {
             Form {
                 if draft.jobID == nil, profiles.count > 1 {
                     Picker("Bot", selection: $draft.profile) {
-                        ForEach(profiles, id: \.self) { Text(Bot.displayName(for: $0)).tag($0) }
+                        ForEach(profiles, id: \.self) { Text(store.displayName(handle: $0)).tag($0) }
                     }
                 }
                 Section("Name") {
@@ -345,6 +366,14 @@ private struct RoutineEditor: View {
                 Section("Instructions") {
                     TextField("What should the bot do each time?", text: $draft.prompt, axis: .vertical).lineLimit(4...12)
                 }
+                Section {
+                    Text(draft.chosenDelivery.words(profile: draft.profile) { store.displayName(handle: $0) })
+                    if draft.delivery.isKept { Toggle("Send to \(botName)'s chat", isOn: $draft.movesToChat) }
+                } header: {
+                    Text("Where results go")
+                } footer: {
+                    Text(deliveryNote)
+                }
                 if canArchive(draft.profile) {
                     Section {
                         Toggle("Archive when done", isOn: $draft.archives)
@@ -365,20 +394,25 @@ private struct RoutineEditor: View {
         }
     }
 
+    private var botName: String { store.displayName(handle: draft.profile) }
+
+    private var deliveryNote: String {
+        let chat = "\(botName) reads each result and posts it there. To get a notification every time, turn this routine on in Settings, under Notifications."
+        if draft.delivery.isKept {
+            return draft.movesToChat ? chat : "Hermes saves each result, but it doesn't reach the chat or this \(Device.name)."
+        }
+        return draft.delivery.reachesChat(of: draft.profile) ? chat : "This was set in Hermes. Saving here doesn't change it."
+    }
+
     private func save() {
         guard let api = store.api(for: draft.profile) else { return }
         saving = true
         errorText = nil
         let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let schedule = draft.schedule.cron
         Task {
             defer { saving = false }
             do {
-                if let id = draft.jobID {
-                    try await api.updateJob(id, name: name, schedule: schedule, prompt: draft.prompt)
-                } else {
-                    try await api.createJob(name: name, schedule: schedule, prompt: draft.prompt)
-                }
+                try await draft.send(to: api)
                 // By name, since that's what a run's session is titled. A renamed routine moves the setting.
                 let before = draft.originalName
                 if let before, before != name, draft.archived { try await api.setTidy(routine: before, false) }
