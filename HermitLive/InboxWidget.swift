@@ -12,6 +12,7 @@ struct InboxWidget: Widget {
         .configurationDisplayName("Hermit")
         .description("Bots that need you, and unread messages.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular])
+        .notForCarPlay()
     }
 }
 

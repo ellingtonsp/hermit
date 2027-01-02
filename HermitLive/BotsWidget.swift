@@ -26,6 +26,7 @@ struct BotWidget: Widget {
         .configurationDisplayName("A Bot")
         .description("One bot, a tap from talking to it.")
         .supportedFamilies([.systemSmall])
+        .notForCarPlay()
     }
 }
 
