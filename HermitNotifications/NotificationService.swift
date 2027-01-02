@@ -8,12 +8,18 @@ import UserNotifications
 final class NotificationService: UNNotificationServiceExtension {
     private var deliver: ((UNNotificationContent) -> Void)?
     private var original: UNNotificationContent?
+    /// Asked again each time something is handed over, since the lock can be turned on while this waits.
+    var isLocked: @Sendable () -> Bool = { NotificationService.lockIsOn }
 
     override func didReceive(_ request: UNNotificationRequest,
                              withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+        let isLocked = isLocked
+        // First, so nothing else about it is shown, kept or handed to Siri, and running out of time can't show it either.
+        if isLocked() { return contentHandler(Self.hidden(Self.opened(request.content))) }
         deliver = contentHandler
         original = request.content
         let content = Self.withChoices(Self.opened(request.content))
+        if isLocked() { return contentHandler(Self.hidden(content)) }
         guard let profile = content.userInfo["profile"] as? String,
               let encoded = content.userInfo["avatar"] as? String,
               let data = Data(base64Encoded: encoded) else {
@@ -33,8 +39,32 @@ final class NotificationService: UNNotificationServiceExtension {
         let interaction = INInteraction(intent: intent, response: nil)
         interaction.direction = .incoming
         interaction.donate { _ in
-            contentHandler((try? content.updating(from: intent)) ?? content)
+            contentHandler(isLocked() ? Self.hidden(content) : (try? content.updating(from: intent)) ?? content)
         }
+    }
+
+    /// Whether Hermit's own lock is on: the app leaves an item in the shared keychain while it is (`WidgetLock`).
+    /// Before the phone's first unlock iOS won't read the item out, but still says it's there. Anything else, such
+    /// as no item, means the lock isn't known to be on.
+    private static var lockIsOn: Bool {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "hermes.api-key",
+                                    kSecAttrAccount as String: "hermit.locked", kSecReturnData as String: true]
+        var found: AnyObject?
+        return [errSecSuccess, errSecInteractionNotAllowed].contains(SecItemCopyMatching(query as CFDictionary, &found))
+    }
+
+    /// Only that Hermit has something: no bot, words, face or buttons. What a tap opens stays, and isn't shown.
+    private static func hidden(_ content: UNNotificationContent) -> UNNotificationContent {
+        let copy = content.mutableCopy() as? UNMutableNotificationContent ?? UNMutableNotificationContent()
+        copy.title = "Hermit"
+        copy.subtitle = ""
+        copy.body = "Something came in. Open Hermit to see it."
+        copy.categoryIdentifier = ""
+        // One pile, since a pile for each bot would say how many.
+        copy.threadIdentifier = "hermit"
+        copy.attachments = []
+        copy.userInfo = copy.userInfo.filter { ["profile", "session", "screen"].contains($0.key as? String) }
+        return copy
     }
 
     /// A push through the relay arrives sealed. Without the key, it stays a plain "New message".
@@ -90,6 +120,6 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     override func serviceExtensionTimeWillExpire() {
-        if let original { deliver?(original) }
+        if let original { deliver?(isLocked() ? Self.hidden(Self.opened(original)) : original) }
     }
 }

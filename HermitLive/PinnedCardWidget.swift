@@ -12,6 +12,7 @@ struct PinnedCardWidget: Widget {
         .configurationDisplayName("Pinned Card")
         .description("A card from a bot, kept up to date.")
         .supportedFamilies([.systemSmall, .systemMedium])
+        .notForCarPlay()
     }
 }
 

@@ -1176,6 +1176,7 @@ final class AppStore {
         }
         inboxChecked = .now
         noteAnswered(profile)
+        if deviceOwed { Task { await syncDevice() } }
         keepWaiting(WaitingList(states: items, bots: sortedBots, checked: asked))
         let latest = Dictionary(items.map { ($0.session, $0) }) { first, _ in first }
         // Most polls bring nothing new. Then nothing is written, so Home isn't redrawn every few seconds and
@@ -1448,22 +1449,40 @@ final class AppStore {
         set { defaults.set(newValue, forKey: "mutedUntil") }
     }
 
+    /// Something the Mac should know about this device hasn't reached it yet.
+    @ObservationIgnored private var deviceOwed = false
+    @ObservationIgnored private var sendingDevice = false
+
+    /// One at a time, and again after one that was out when something changed, so an older request never lands last
+    /// and undoes a newer choice, such as the lock. One that fails is owed until the inbox next gets an answer.
     private func syncDevice() async {
+        deviceOwed = true
+        guard !sendingDevice else { return }
+        sendingDevice = true
+        defer { sendingDevice = false }
+        while deviceOwed {
+            deviceOwed = false
+            do { try await sendDevice() } catch { deviceOwed = true; return }
+        }
+    }
+
+    private func sendDevice() async throws {
         // The demo has no Mac to send this device's push token to.
         guard !isDemo else { return }
         guard let token = defaults.string(forKey: "deviceToken"), let profile = pairedProfiles.first,
               let api = api(for: profile) else { return }
         let sandbox = PushEnvironment.isSandbox
-        try? await api.registerDevice(token: token, sandbox: sandbox,
+        try await api.registerDevice(token: token, sandbox: sandbox,
                                       muted: defaults.stringArray(forKey: "mutedProfiles") ?? [],
                                       mutedRoutines: defaults.stringArray(forKey: "mutedRoutines") ?? [],
                                       mutedUntil: mutedUntil, callToken: callToken, botsCanCall: botsCanCall,
                                       ringingRoutines: defaults.stringArray(forKey: "ringingRoutines") ?? [],
                                       loudRoutines: defaults.stringArray(forKey: "loudRoutines") ?? [],
-                                      liveToken: LiveActivities.startToken)
+                                      liveToken: LiveActivities.startToken, locked: AppLock.isOn)
     }
 
-    /// The token that lets the Mac start a Live Activity here, or its removal when they're switched off.
+    /// The token that lets the Mac start a Live Activity here, or its removal when they're switched off, and
+    /// whether that start may name the bot.
     func liveStartChanged() async { await syncDevice() }
 
     /// Reloads every row. A call made while one is running waits for it rather than starting a second, unless

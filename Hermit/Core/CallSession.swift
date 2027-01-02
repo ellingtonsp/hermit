@@ -593,8 +593,9 @@ final class CallSession: NSObject {
     func reportIncoming(_ call: IncomingCalls.Call, completion: @escaping () -> Void) {
         _ = provider
         let update = CXCallUpdate()
-        update.remoteHandle = CXHandle(type: .generic, value: call.name)
-        update.localizedCallerName = call.callerName
+        let shown = call.shown(locked: AppLock.isOn)
+        update.remoteHandle = CXHandle(type: .generic, value: shown.handle)
+        update.localizedCallerName = shown.name
         update.hasVideo = false
         update.supportsHolding = false
         update.supportsGrouping = false

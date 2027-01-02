@@ -34,6 +34,20 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import hermes_app_bridge as bridge
 import hermit_setup
 
+# No test may read or change this computer's own Hermes, its bots or the bridge's state, even when it forgets a stand-in:
+# every path the bridge made from them starts in an empty folder. Hermes' own source is still there to run against.
+REAL_HERMES = (pathlib.Path.home() / ".hermes").resolve()
+SCRATCH = pathlib.Path(tempfile.mkdtemp(prefix="hermit-tests-"))
+atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
+(SCRATCH / "app-bridge").mkdir()
+if (REAL_HERMES / "hermes-agent").exists():
+    (SCRATCH / "hermes-agent").symlink_to(REAL_HERMES / "hermes-agent")
+for module in (bridge, bridge.hermit_android):
+    for name, value in list(vars(module).items()):
+        if isinstance(value, pathlib.Path) and value.is_relative_to(pathlib.Path.home() / ".hermes"):
+            setattr(module, name, SCRATCH / value.relative_to(pathlib.Path.home() / ".hermes"))
+os.environ["HERMES_HOME"] = str(SCRATCH)
+
 # No test may start a real bot. One that needs Hermes puts its own stand-in here.
 bridge.hermes_binary = lambda: "/usr/bin/false"
 BUILD_PROJECT = bridge.build_project
@@ -47,7 +61,6 @@ bridge.device_notice = lambda title, text, data: None
 
 # Nor may one reach the real Hermes: its control socket, its service, or the people it lets in. This holds even when a test
 # forgets its stand-in.
-REAL_HERMES = (pathlib.Path.home() / ".hermes").resolve()
 FOLLOW_RESTART = bridge.follow_restart
 RUN_DETACHED = bridge.run_detached
 LOOK_AT_GATEWAY = bridge.look_at_gateway
@@ -4329,6 +4342,14 @@ class LiveActivityTests(unittest.TestCase):
         self.post.assert_not_called()
         self.assertEqual(bridge.live["s2"]["status"], "Looking that up")
 
+    def test_a_device_with_hermits_lock_on_gets_a_start_that_names_no_bot(self):
+        self.begin([{"token": "d1", "live_token": "aa", "locked": True}, {"token": "d2", "live_token": "bb"}])
+        alerts = {call.args[0]["token"]: call.args[1]["aps"]["alert"] for call in self.post.call_args_list}
+        # The second is an app from before this, or one with the lock off.
+        self.assertEqual(alerts, {"aa": {"title": "Hermit", "body": "Working"}, "bb": {"title": "Family", "body": "Thinking"}})
+        # The app needs the rest to open the right chat, and hides it as it draws.
+        self.assertEqual(self.post.call_args_list[0].args[1]["aps"]["attributes"]["session"], "s2")
+
     def test_the_app_starting_one_first_or_watching_the_chat_means_no_second(self):
         bridge.live["s2"] = {"token": "ab", "profile": "family"}
         self.begin([{"token": "d1", "live_token": "aa"}])
@@ -5518,6 +5539,13 @@ class StatusAndMiniAppTests(unittest.TestCase):
             patcher = mock.patch.object(bridge, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # The sandbox goes by real paths, and the Python these run on is in Hermes' own source.
+        profile = bridge.sandbox_profile
+
+        def real_profile(*args):
+            with mock.patch.object(bridge, "HOME", REAL_HERMES):
+                return profile(*args)
+        self.enterContext(mock.patch.object(bridge, "sandbox_profile", real_profile))
         self.addCleanup(lambda: [bridge.stop_server(*key) for key in list(bridge.running_servers)])
         self.addCleanup(bridge.server_notes.clear)
 
@@ -6975,6 +7003,106 @@ class ApnsOutcomeTests(unittest.TestCase):
                 self.assertEqual(bridge.load_devices(), [{"token": "live", "refused": 1}])
         logged = [call.args[0] for call in printed.call_args_list]
         self.assertIn("push family: 400 BadDeviceToken", logged)
+
+
+class LockedPushTests(unittest.TestCase):
+    """What leaves this computer for a phone with Hermit's own lock on, beside one without it."""
+    KEY = RelayTests.KEY
+    BLANK = {"alert": {"title": "Hermit", "body": "Something came in. Open Hermit to see it."}, "sound": "default", "badge": 3,
+             "thread-id": "hermit", "mutable-content": 1}
+    FACE = "RkFDRQ=="
+
+    def sent(self, relay, send):
+        """Every push as it goes out, by device token."""
+        out = {}
+        devices = [{"token": "locked", "locked": True, "push_key": self.KEY}, {"token": "open", "push_key": self.KEY},
+                   {"token": "older"}]
+
+        def curl(command, **_):
+            out[command[-1].rsplit("/", 1)[1]] = json.loads(command[command.index("-d") + 1])
+            return finished(0, "\n200")
+
+        def post(entry, kind, payload, priority=10):
+            out[entry["token"]] = json.loads(json.dumps(payload))
+            return "200"
+        config = mock.Mock(**{"read_text.return_value": '{"topic": "t"}', "exists.return_value": True})
+        with mock.patch.object(bridge, "use_relay", return_value=relay), mock.patch.object(bridge, "APNS_CONFIG", config), \
+                mock.patch.object(bridge, "apns_token", return_value="jwt"), mock.patch.object(bridge, "relay_send", side_effect=post), \
+                mock.patch.object(bridge.subprocess, "run", side_effect=curl), \
+                mock.patch.object(bridge, "homes", return_value={"sales": pathlib.Path("/nowhere")}), \
+                mock.patch.object(bridge, "bot_info", return_value={"title": "Sales"}), \
+                mock.patch.object(bridge, "small_avatar", return_value=self.FACE), mock.patch.object(bridge, "badge_count", return_value=3), \
+                mock.patch.object(bridge, "about_private", return_value=False), mock.patch.object(bridge, "keeps_running", return_value=False), \
+                mock.patch.object(bridge, "load_devices", return_value=devices), mock.patch.object(bridge, "settle_devices"), \
+                mock.patch.object(bridge, "LIVE_CARD_SECONDS", 0), mock.patch.object(bridge, "closed_cards", return_value=set()):
+            send()
+        return out
+
+    def opened(self, payload):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        raw = base64.b64decode(payload["enc"])
+        return json.loads(AESGCM(b"k" * 32).decrypt(raw[:12], raw[12:], None))
+
+    def kinds(self):
+        """Each kind of push the bridge sends, through the code that sends it where that's short: what to run, what a tap
+        needs, and the whole payload a phone without the lock gets, as it was before this."""
+        needs = [{"kind": "question", "title": "Send it to Dana?", "card": "7", "fresh": True,
+                  "options": [{"label": "Send", "message": "Send it"}]}]
+
+        def plain(body, title="Sales", category=None, subtitle=None, **data):
+            return {"aps": {"alert": {"title": title, "body": body, **({"subtitle": subtitle} if subtitle else {})}, "sound": "default",
+                            "badge": 3, "thread-id": "sales", "mutable-content": 1, **({"category": category} if category else {})},
+                    "profile": "sales", "avatar": self.FACE, **data}
+
+        def reply(counted, *args):
+            with mock.patch.object(bridge, "session_counts", return_value=(0, counted)):
+                bridge.reply_push("sales", "s1", *args)
+        approval = {"prompt_id": "p1", "description": "Run the export"}
+        chat = {"profile": "sales", "session": "s1"}
+        return {
+            "approval": (lambda: bridge.push("sales", "Needs your OK: Run the export", **bridge.approval_push("s1", approval, 7)), chat,
+                         plain("Needs your OK: Run the export", category="hermit.approval", kind="approval", session="s1", prompt="p1", generation=7)),
+            "jobs": (lambda: bridge.push("sales", "Needs your OK: Schedule 1 jobs", **bridge.approval_push("s1", {**approval, "jobs": JOBS}, 7)),
+                     chat, plain("Needs your OK: Schedule 1 jobs", session="s1")),
+            "question": (lambda: reply(needs, "Here it is"), chat,
+                         {**plain("Send it to Dana?", category="hermit.question", session="s1", card="7", options=needs[0]["options"]),
+                          "title": "Send it to Dana?"}),
+            "reply": (lambda: reply([], "The Acme deal closed"), chat, plain("The Acme deal closed", category="hermit.reply", session="s1")),
+            "brief": (lambda: reply([], "Two meetings", bridge.BRIEF_ROUTINE), chat,
+                      plain("Two meetings", category="hermit.brief", subtitle="Morning brief", session="s1")),
+            "tidings": (lambda: bridge.push("sales", "Dana replied", data={"screen": "tidings"}, title="Acme deal"),
+                        {"profile": "sales", "screen": "tidings"}, plain("Dana replied", title="Acme deal", screen="tidings")),
+            "watch guide": (lambda: bridge.push("sales", "Suggests watching for: refunds", data={"screen": "watch-guide"}),
+                            {"profile": "sales", "screen": "watch-guide"}, plain("Suggests watching for: refunds", screen="watch-guide")),
+            "security": (lambda: DEVICE_NOTICE("New device", "A phone can now use Hermit.", {"access": True}),
+                         {"profile": "sales"}, plain("A phone can now use Hermit.", title="New device", access=True)),
+        }
+
+    def test_apple_gets_only_blank_words_for_a_locked_phone_and_the_same_as_before_for_others(self):
+        for name, (send, tap, before) in self.kinds().items():
+            with self.subTest(name):
+                out = self.sent(False, send)
+                self.assertEqual(out["locked"], {"aps": self.BLANK, **tap})
+                self.assertEqual(out["open"], before)
+                self.assertEqual(out["older"], before)
+
+    def test_the_relay_gets_no_buttons_for_a_locked_phone_and_the_same_as_before_for_others(self):
+        for name, (send, tap, before) in self.kinds().items():
+            with self.subTest(name):
+                out = self.sent(True, send)
+                outer = {"alert": {"title": "Hermit", "body": "New message"}, "sound": "default", "badge": 3, "thread-id": "hermit",
+                         "mutable-content": 1}
+                self.assertEqual(out["locked"]["aps"], outer)
+                self.assertEqual(set(out["locked"]), {"aps", "enc"})
+                self.assertEqual(self.opened(out["locked"]), {**self.BLANK["alert"], "subtitle": None, "thread": "hermit", **tap})
+                aps = before["aps"]
+                with_buttons = {**outer, **({"category": aps["category"]} if "category" in aps else {})}
+                self.assertEqual(out["older"], {"aps": with_buttons})
+                self.assertEqual((out["open"]["aps"], out["open"]["avatar"]), (with_buttons, self.FACE))
+                # A question's own title is under the same name as the notification's, which wins.
+                inside = {k: v for k, v in before.items() if k not in ("aps", "avatar")}
+                self.assertEqual(self.opened(out["open"]), {**inside, "title": aps["alert"]["title"], "body": aps["alert"]["body"],
+                                                            "subtitle": aps["alert"].get("subtitle"), "thread": "sales"})
 
 
 class SingleBotTests(unittest.TestCase):
@@ -9692,6 +9820,7 @@ class LocalCallTests(unittest.TestCase):
         (self.root / ".env").write_text("TEST_OMLX_KEY=omlx-secret\n")
         self.write_config(self.CONFIG)
         for patcher in (mock.patch.object(bridge, "HOME", self.root),
+                        mock.patch.object(bridge, "ACCESS", self.root / "access.json"),
                         mock.patch.object(bridge, "INTEGRATIONS", self.root / "integrations.json"),
                         mock.patch.object(bridge, "VOICE_PREFS", self.root / "voice.json"),
                         mock.patch.object(bridge, "homes", return_value={"family": self.root / "family", "other": self.root / "other"}),
@@ -9969,6 +10098,7 @@ class DictationTests(unittest.TestCase):
         self.write_config({"stt": {"enabled": True, "provider": "local-parakeet"}})
         self.heard = []
         for patcher in (mock.patch.object(bridge, "HOME", self.root),
+                        mock.patch.object(bridge, "ACCESS", self.root / "access.json"),
                         mock.patch.object(bridge, "INTEGRATIONS", self.root / "integrations.json"),
                         mock.patch.object(bridge, "homes", return_value={"family": self.root / "family"}),
                         mock.patch.object(bridge, "api_key", side_effect=lambda home: f"key-{home.name}"),
@@ -13757,6 +13887,18 @@ class InformationCardTests(unittest.TestCase):
             return saved[0]["can"]
         self.assertEqual(registered(can=["copy", "Not This", 5]), ["copy"])
         self.assertEqual(registered(), [])  # an older app
+
+    def test_an_app_says_its_lock_is_on_when_it_registers(self):
+        def registered(**fields):
+            handler, saved = mock.Mock(), []
+            handler.body.return_value = json.dumps({"token": "a" * 64, **fields}).encode()
+            with mock.patch.object(bridge, "authorized", return_value=True), mock.patch.object(bridge, "load_devices", return_value=[]), \
+                    mock.patch.object(bridge, "save_devices", side_effect=saved.extend):
+                bridge.Handler.register_device(handler, "Bearer k")
+            return saved[0]
+        self.assertIs(registered(locked=True)["locked"], True)
+        for fields in ({}, {"locked": False}, {"locked": "yes"}):  # the first is an older app
+            self.assertNotIn("locked", registered(**fields))
 
     def test_a_page_to_type_into_waits_even_if_called_information(self):
         card = {"card": {"app": "Browser", "title": "Enter the code", "info": True, "browser": {"site": "https://example.com"}}}

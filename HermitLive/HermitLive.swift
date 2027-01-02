@@ -22,6 +22,16 @@ extension Color {
     }
 }
 
+extension WidgetConfiguration {
+    /// For a small widget that shows message words, or is mostly a way into the app, which can't open in a car. iPhone's
+    /// CarPlay settings then list it as not made for CarPlay. It can still be added there, words and all.
+    func notForCarPlay() -> some WidgetConfiguration {
+        var places: [WidgetLocation] = []
+        if #available(iOS 26.0, *) { places = [.carPlay] }
+        return disfavoredLocations(places, for: [.systemSmall])
+    }
+}
+
 /// A widget's own view, or only that Hermit is locked while its lock is on.
 struct UnlessLocked<Content: View>: View {
     @Environment(\.widgetFamily) private var family
@@ -281,6 +291,67 @@ private struct LockScreenView: View {
     }
 }
 
+/// The Lock Screen's view, or the small one a watch's Smart Stack and CarPlay's Dashboard both ask for.
+private struct ActivityView: View {
+    @Environment(\.activityFamily) private var family
+    let context: ActivityViewContext<BotActivityAttributes>
+
+    var body: some View {
+        if family == .small {
+            SmallActivityView(bot: context.attributes, state: context.state)
+        } else {
+            LockScreenView(context: context).activityBackgroundTint(nil)
+        }
+    }
+}
+
+/// On a wrist or in a car, and it can't tell which, so other people may be looking and a driver may be: who, one
+/// word or step, and how long. Never what was asked, and no Allow or Deny.
+struct SmallActivityView: View {
+    let bot: BotActivityAttributes
+    let state: BotActivityAttributes.ContentState
+
+    /// Only a step comes from the Mac. The rest are fixed, since a status can also say why an answer failed.
+    private var words: String {
+        switch state.phase {
+        case .working: state.shown.status
+        case .needs: "Needs you"
+        case .done: "Done"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(spacing: 3) {
+                ActivityFace(bot: bot, size: 32)
+                // Under the face, so the step has the room beside it.
+                if state.phase == .working {
+                    Text(timerInterval: bot.started...Date.distantFuture, countsDown: false)
+                        .font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 42)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(bot.shownName).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                HStack(spacing: 4) {
+                    // Also apart from each other without color.
+                    if state.phase != .working {
+                        Image(systemName: state.symbol).font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
+                    }
+                    Text(words).lineLimit(2).minimumScaleFactor(0.85)
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(state.phase == .needs ? Color.red : .secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 8)
+        .frame(maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct BotActivityWidget: Widget {
     /// The conversation it's about, which may not be the one the bot's chat is showing.
     private static func chat(_ bot: BotActivityAttributes) -> URL? {
@@ -289,8 +360,7 @@ struct BotActivityWidget: Widget {
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: BotActivityAttributes.self) { context in
-            LockScreenView(context: context)
-                .activityBackgroundTint(nil)
+            ActivityView(context: context)
                 .widgetURL(Self.chat(context.attributes))
         } dynamicIsland: { context in
             let color = context.attributes.shownColor, state = context.state.shown
@@ -336,5 +406,6 @@ struct BotActivityWidget: Widget {
             .widgetURL(Self.chat(context.attributes))
             .keylineTint(color)
         }
+        .supplementalActivityFamilies([.small])
     }
 }

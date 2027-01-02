@@ -523,8 +523,9 @@ Why things are built the way they are, and the traps already hit. Check here bef
   open, and treating that as seen cleared Live Activities and unread counts the moment a reply landed.
 - An approval can be answered on the activity and on the medium inbox widget, through `AnswerApprovalIntent`
   in `Shared/`. It's a `LiveActivityIntent`, so iOS runs it in the app, which holds the keys: the app sets its
-  `answer` closure at launch and the extension only builds the buttons. It requires an unlocked phone, like the
-  notification's Allow. The bridge sends `prompt` and `generation` only for an approval whose words can be
+  `answer` closure at launch and the extension only builds the buttons. It requires an unlocked device, like the
+  notification's Allow. For an App Intent that can be a watch: Apple says an unlocked Apple Watch is enough for
+  `.requiresAuthentication` while the iPhone stays locked. The bridge sends `prompt` and `generation` only for an approval whose words can be
   shown, so a question or something private has no buttons anywhere. Other decisions stay in notifications.
 - **Several jobs on one approval** (Hermes 1.1.0 and later). When a bot proposes more than one job in a turn, Hermes sends one
   approval with `jobs`, and refuses an Allow without `include`, the numbers to keep. Only the chat's card can show
@@ -570,8 +571,38 @@ Why things are built the way they are, and the traps already hit. Check here bef
   words come by push and pass through the system, so those are only hidden when drawn (`ContentState.shown`). Saved
   faces stay in the group, since the share sheet uses them. Siri and the share sheet still know the bots' names.
   After updating, widgets follow the lock only once Hermit has been opened, since the app is what writes `WidgetLock`.
-  The alert that starts a Live Activity is a notification like any other: it follows the phone's own notification preview
-  setting (Settings → Notifications → Show Previews), not Hermit's lock.
+- **Notifications follow it too, by a separate note.** The notification extension has the keychain group and no app group, and
+  giving it one means a capability and a new profile at Apple. So `lockChanged` leaves an item in the shared keychain
+  (`WidgetLock.hidesNotices`) and its being there is the message. `NotificationService` looks first and, with the lock on,
+  passes on a blank copy before donating anything to Siri, so running out of time can't show the original either.
+  - It hides only when the lock is known to be on: the item is there, or iOS says it's there and can't be read yet
+    (`errSecInteractionNotAllowed`, before the phone's first unlock). No item, or any other error, shows it as before.
+  - The note is compared with the lock on its own, not with the widgets' note. An update can find the lock already on, and a
+    keychain item outlives deleting the app.
+  - The lock can be turned on while a notification is being made ready, so the extension asks again each time it hands one over,
+    out of time included.
+  - **The bridge blanks the push too** (`blank_push`), since iOS shows a push as it was sent when it never runs the extension. A device
+    registered with `locked` gets the same blank words, no buttons, name, face, options or thread, and only the profile, session
+    and screen a tap needs, which stay inside the relay's seal. Every other device gets exactly what it got before.
+  - **Registrations go one at a time** (`syncDevice`). Each replaces the last whole, so an older one landing late would undo the lock, or
+    bring it back. A change during one sends again after it, and one that failed goes again when the inbox next gets an answer.
+  - **A call** goes straight to the app, which must show it at once, so `reportIncoming` gives the call screen "Hermit" and no reason.
+  - **Known limit: updated and never opened.** The app leaves the note and tells the bridge. Until it first runs after an update that
+    brings this, a phone whose lock was already on shows notifications as before.
+  - **Known limit: before the phone's first unlock** the key that opens a relayed push can't be read, and where a tap goes is inside
+    the seal. That notification opens Hermit and not its chat.
+  - **The start of a Live Activity** never passes through the extension. iOS gives its alert's words to a watch, and the bridge writes them. So
+    the app sends `locked` when it registers, and that device's alert says "Hermit" and "Working" (`live_start_payload`). An
+    older bridge ignores the field and still names the bot, and an older app doesn't send it. The bot's name still travels in the activity's
+    attributes, which the app needs, and is hidden as it's drawn.
+  - A failed answer's own note (`NotificationActions.note`) is made by the app, so it reads the setting itself.
+  - `HermitTests/NotificationService.swift` is a link to the extension's file, since a test can't load an extension.
+- **The small activity** (`SmallActivityView`) is one view for two places: `activityFamily` is `.small` on a watch and in a car,
+  and nothing says which. So it's drawn for the stricter one: fixed words for "needs" and "done", only a step's
+  phrase from the Mac, and no buttons. CarPlay turns buttons off anyway, and a watch would take them.
+- **Widgets in CarPlay:** a small widget is offered there without being asked (iOS 26). `notForCarPlay` marks Hermit, A Bot and Pinned
+  Card as disfavored, which only lists them apart and turns off their taps. Someone can still add one, and it then shows
+  message words in the car. A widget can't tell it's in a car, so it can't hide them.
 - A widget's mic and phone buttons are links (`hermit://dictate/<profile>`, `hermit://call/<profile>`). A
   control can't open a link, so `BotActionIntent` opens the app and leaves the request in the app group, which
   the app takes when it becomes active. The intent is in `Shared/` because it has to be in both targets.
@@ -1091,7 +1122,7 @@ nothing.
 - `existingBotChat` only looks. `botChat` makes a missing chat, which a question to Siri shouldn't.
 - `/api/jobs` leaves out routines that are off unless asked, so a paused brief looked like none.
 - Hermit's Face ID lock lives in the app's window, and Siri can't ask for it. With it on, nothing is read, not even a
-  count. The widgets do still show names and needs with the lock on, as they did before.
+  count.
 - `requiresLocalDeviceAuthentication`, so an unlocked watch or another device can't stand in for this phone.
 - A 401 or 403 from any bot stops every saved copy, since the device may have been removed. It's kept between launches
   (`refusedProfiles`) until that bot answers again or the device pairs again, and the saved list is deleted.

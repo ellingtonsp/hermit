@@ -110,7 +110,9 @@ system's own tab bar.
   Screen, with Allow and Deny beside an approval at medium size. **Bots** shows your bots as faces, each in a
   ring: red when it needs you, an open arc in its color while it works, a count when it has something new.
   **A Bot** is one bot you pick, with a microphone button that opens its chat already listening and a phone
-  button that calls it.
+  button that calls it. In CarPlay only **Bots** is offered as made for the car. The others show message words, or mostly
+  open the app, which can't open there. You can still add them in iPhone's CarPlay settings, and they then show what
+  they show on the Home Screen.
 - **Pinned cards:** touch and hold a card in a chat and choose **Pin to Home Screen**, then add the **Pinned
   Card** widget and pick it. The widget shows the card's heading, status, a progress bar and up to six values.
   When the bot sends a newer version of that card, the widget changes with it the next time Hermit loads that
@@ -118,8 +120,11 @@ system's own tab bar.
 - **Controls:** **Ask a Bot** and **Call a Bot** go in Control Center, on the Lock Screen's corners and on the
   Action button. Each is for a bot you pick, and opens its chat listening or calling.
 - **With Hermit's Face ID lock on,** the widgets say only that Hermit is locked, a Live Activity says that something is
-  working or needs you without who or what, and the controls lose their bot's name but still open it. Turning the lock
-  off brings it all back.
+  working or needs you without who or what, and the controls lose their bot's name but still open it. A notification says
+  only that something came in, with no bot, words or buttons, on the phone and so on a watch that mirrors it. Tapping it
+  still opens the right chat once Hermit is unlocked. Turning the lock on clears the notifications already showing, and
+  turning it off brings names and words back for new ones. A bot's call rings
+  as Hermit, and answering it reaches the right bot.
 
 ### Chat
 
@@ -210,6 +215,9 @@ When a bot needs your OK to run something, the activity shows what it wants to d
 on the Lock Screen and in the expanded Dynamic Island. The phone has to be unlocked for either to count. The
 medium inbox widget has the same two buttons beside a bot that's waiting on an approval. A question that needs
 typing, a list of jobs to choose from, or anything about a private project has no buttons and opens the chat.
+
+On an Apple Watch's Smart Stack, and on CarPlay's Dashboard with iOS 26 or later, the activity is small: the bot's face
+and name, one step or **Needs you** or **Done**, and the timer. It never shows what was asked, and has no Allow or Deny.
 
 A turn you start away from the open app gets one too: a reply typed on a notification, an answer from the Lock
 Screen, a shortcut. The Mac starts it by push, and only on devices where Live Activities are on. A routine's

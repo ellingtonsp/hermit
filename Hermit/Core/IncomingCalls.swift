@@ -35,6 +35,11 @@ final class IncomingCalls: NSObject {
 
         /// The call screen has one line for who's calling, so a reason goes after the name.
         var callerName: String { reason.isEmpty ? name : "\(name): \(reason)" }
+
+        /// What the call screen is given. With Hermit's lock on, that's Hermit calling, and not who or why.
+        func shown(locked: Bool) -> (handle: String, name: String) {
+            locked ? ("Hermit", "Hermit") : (name, callerName)
+        }
     }
 
     #if !targetEnvironment(macCatalyst) && !targetEnvironment(simulator)
