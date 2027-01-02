@@ -1160,6 +1160,9 @@ is everything the two say to each other.
 - A watch out of reach keeps its last copy until it next connects, so turning the lock on can't clear it at once.
 - The watch target's objects in the project file each have one line and an ID starting `99`. `scripts/watch-project.sh` drops
   those lines to build on a Mac without Xcode's watchOS platform. Keep to that when adding to it.
+- The watch face reads a copy the watch app saves in the watch's own app group (`WristGlance`), again with no request words. A
+  new copy from the iPhone wakes the watch app to save it. The iPhone only sends one while Hermit runs there, so with both apps
+  closed the face goes to a dash after 15 minutes, by design: an old number would read as current.
 - Installing a build on a simulated iPhone doesn't put its watch app on the watch, and removes one put there by hand. Install
   the iPhone app first, then `Hermit.app/Watch/HermitWatch.app` on the watch.
 

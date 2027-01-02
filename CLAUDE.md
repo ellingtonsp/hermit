@@ -189,8 +189,8 @@ once on a fresh clone, since `Vendor/` is gitignored and Xcode's package resolve
 - Bridge: HTTP 8650, UDP 8651, state in `~/.hermes/app-bridge/`.
 - The project file is hand-written and uses synchronized groups, so new files in a target folder are
   picked up without editing it. Targets: Hermit, HermitNotifications, HermitShare, HermitLive (iOS only),
-  HermitWatch (iOS only), HermitTests. `Shared/` is one group in both the app and HermitLive, and `WatchShared/` in
-  both the app and HermitWatch.
+  HermitWatch and its HermitWatchWidget (iOS only), HermitTests. `Shared/` is one group in both the app and HermitLive, and `WatchShared/` in
+  the app, HermitWatch and its widget.
 - Gateway features the bridge uses go through `gateway_rpc`, which takes a home for standalone profiles:
   groups, profiles, models, and connectors (`mcp.servers.*` and `mcp.catalog`).
 

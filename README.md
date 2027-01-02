@@ -923,6 +923,7 @@ shows the whole request, and with **Approve from Apple Watch** on in Settings, *
   answer to send later.
 - Questions, lists of jobs, very long requests and anything in a private project are answered on the iPhone.
 - With Hermit's Face ID lock on, the watch shows only that it's locked.
+- A watch face can show how many things need you, or the first of them. After 15 minutes without a check it shows a dash.
 
 ## Requirements
 
@@ -1465,6 +1466,7 @@ HermitNotifications/    Puts the bot's face on pushes
 HermitShare/            Share sheet extension
 HermitLive/             Live Activity and inbox widget extension
 HermitWatch/            Apple Watch app
+HermitWatchWidget/      What it puts on a watch face
 WatchShared/            What the iPhone and the watch say to each other, and the faces' shapes
 Shared/                 Code used by the app and extensions
 Config/                 Extension plists and entitlements

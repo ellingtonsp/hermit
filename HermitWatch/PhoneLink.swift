@@ -1,6 +1,7 @@
 import LocalAuthentication
 import WatchConnectivity
 import WatchKit
+import WidgetKit
 
 /// What the watch knows, and how it asks the iPhone. A bot's words live only here, in memory, while the app is open.
 @MainActor
@@ -17,7 +18,11 @@ final class PhoneLink {
     @ObservationIgnored private var facesAsked: Set<UUID> = []
     @ObservationIgnored private let line = PhoneLine()
 
-    func start() { line.start() }
+    func start() {
+        // Newer than what the iPhone last left here, when the watch itself was the last to ask.
+        summary = WristGlance.saved()
+        line.start()
+    }
 
     /// Takes a newer summary. The iPhone locking or disconnecting clears everything at once.
     func take(_ new: WristSummary, now: Date = .now) {
@@ -27,7 +32,11 @@ final class PhoneLink {
             faces = [:]
             facesAsked = []
         }
+        WristGlance.save(new)
+        WidgetCenter.shared.reloadAllTimelines()
     }
+
+    func takeWaiting() async { await line.takeWaiting() }
 
     /// What the iPhone last left here. It may be from before this launch, so it never clears a problem.
     func takeKept(_ kept: WristSummary) { take(kept) }
@@ -110,6 +119,13 @@ final class PhoneLine: NSObject, WCSessionDelegate, Sendable {
     var reaches: Bool { session.activationState == .activated && session.isReachable }
     /// True until it's known, since only an active session knows.
     var hasApp: Bool { session.activationState != .activated || session.isCompanionAppInstalled }
+
+    /// The watch woke the app for something from the iPhone, and puts it back to sleep once this returns.
+    func takeWaiting() async {
+        for _ in 0..<20 where session.activationState != .activated || session.hasContentPending {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
 
     func start() {
         session.delegate = self

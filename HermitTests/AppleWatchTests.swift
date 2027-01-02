@@ -87,6 +87,19 @@ import XCTest
         #expect(WristWire.read(WristAsk.self, from: [:]) == nil)
     }
 
+    @Test func aWatchFaceShowsANumberOnlyWhileItsRecent() {
+        func mark(_ summary: WristSummary?) -> WristGlance.Mark { WristGlance(summary, now: now).mark }
+        #expect(mark(ready([need()], secondsAgo: 899)) == .count(1))
+        #expect(mark(ready([need()], secondsAgo: 900)) == .unknown && mark(ready(secondsAgo: 900)) == .unknown)
+        #expect(mark(ready()) == .count(0))
+        #expect(mark(ready(missed: 1)) == .unknown, "A bot wasn't checked")
+        #expect(mark(ready([need()], missed: 1)) == .count(1))
+        #expect(mark(ready(secondsAgo: -3600)) == .unknown, "From a clock that was ahead")
+        #expect(mark(nil) == .unknown && mark(WristSummary(state: .signedOut, made: now)) == .unknown)
+        #expect(mark(WristSummary(state: .locked, made: now)) == .locked)
+        #expect(WristGlance(ready([need()], secondsAgo: 900), now: now).first == nil)
+    }
+
     @Test func agesReadPlainly() {
         func age(_ seconds: Double) -> String { WristWords.checked(now.addingTimeInterval(-seconds), now: now) }
         #expect([age(5), age(720), age(7200), age(90_000)] == ["Checked just now", "Checked 12 min ago", "Checked 2 hr ago", "Checked 1 day ago"])

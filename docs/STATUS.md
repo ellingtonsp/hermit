@@ -33,13 +33,16 @@ Last updated 2027-01-01. Update this when something is confirmed, breaks, or the
 - **Seen on a paired iPhone and watch simulator, with the demo's data:** the list, an approval in full, the switch appearing in Settings
   once the watch had Hermit, what the watch says with it off, an Allow, the iPhone's lock replacing what the watch showed, and a look
   from the watch starting the iPhone app after it was closed. The other screens, and four at a large text size, were looked at with made-up data.
+- **On a simulated watch face:** the count, the first need, the lock arriving with the watch app closed, and the dash before any check.
+  The change to a dash after 15 minutes is only tested as logic.
 - **Tested against a stand-in Mac:** an answer sent once, and nothing sent when the switch is off, the lock on, the answer late, the
   words, generation or project changed, jobs listed, or Hermes out of reach.
 - **Not tested:** any real watch or iPhone, a real bridge, and VoiceOver. A simulated watch has no passcode, so the wrist check was
   only seen refusing, and the Allow above skipped it.
 - **Only a real watch can show:** the wrist check passing and failing, looks with the iPhone locked in a pocket, how long they take,
   going out of reach in the middle of an answer, changing between two watches, the taps on the wrist, and what shows with the wrist down.
-- Before it can go on a device, the app IDs `<app ID>.watchkitapp` have to exist at Apple, for Hermit and for Hermit Dev.
+- Before it can go on a device, the app IDs `<app ID>.watchkitapp` and `<app ID>.watchkitapp.widget` have to exist at Apple, for Hermit and for
+  Hermit Dev, each with its app's group `group.<app ID>`.
 
 ## Build 61 (2027-01-01, needs bridge 0.75.73)
 

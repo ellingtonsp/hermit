@@ -13,6 +13,8 @@ struct HermitWatchApp: App {
 
     var body: some Scene {
         WindowGroup { NowView().environment(phone) }
+            // A newer check, or the lock, reaches the watch face without the app being opened.
+            .backgroundTask(.watchConnectivity) { await PhoneLink.shared.takeWaiting() }
     }
 }
 
