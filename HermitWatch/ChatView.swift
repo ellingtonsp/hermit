@@ -27,19 +27,27 @@ struct ChatView: View {
     private var chat: WristChat? { if case .open(let chat)? = reply { chat } else { nil } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
-                if let chat { open(chat) } else { closed }
+        Group {
+            // Two views, so the chat opens on its newest message whatever was there before it.
+            if let chat {
+                ScrollViewReader { scroll in
+                    page { open(chat) }.defaultScrollAnchor(.bottom)
+                        // A question is read before its answers, which alone would fill the screen.
+                        .onChange(of: chat.lines.first { $0.asks != nil }?.id, initial: true) { _, card in
+                            guard let card else { return }
+                            Task { scroll.scrollTo(card, anchor: .top) }
+                        }
+                }
+            } else {
+                page { closed }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
         }
-        .defaultScrollAnchor(.bottom)
         .navigationTitle(bot.name)
         .task {
             while !Task.isCancelled {
                 await load()
-                try? await Task.sleep(for: .seconds(chat?.step == nil ? 8 : 2.5))
+                // Sooner while it works, and after a miss: a watch that just woke can take a moment to find the iPhone.
+                try? await Task.sleep(for: .seconds(isStale || chat?.step != nil ? 2.5 : 8))
             }
         }
         .task(id: chat?.finished) {
@@ -47,6 +55,14 @@ struct ChatView: View {
             guard let chat, chat.finished != nil else { return }
             let found = await phone.suggestion(bot: bot.id, chat: chat.chat)
             if !Task.isCancelled { suggestion = found }
+        }
+    }
+
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 9, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
         }
     }
 
@@ -65,7 +81,7 @@ struct ChatView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(bot.name): \(line.text)\(line.isCut ? " The rest is on your iPhone." : "")")
-            case .card: card(line, in: chat)
+            case .card: card(line, in: chat).id(line.id)
             }
         }
         if let unsent { said(unsent.words, isCut: false).opacity(0.6) }
@@ -77,7 +93,7 @@ struct ChatView: View {
         if chat.needsOK { needsOK }
         if isStale { small("Your iPhone or Hermes didn't answer. This may be out of date.") }
         if let note { Label(note, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.orange) }
-        if !sending { replies(chat) }
+        if !sending { VStack(spacing: 6) { replies(chat) }.frame(maxWidth: .infinity) }
     }
 
     private func said(_ text: String, isCut: Bool) -> some View {
@@ -140,7 +156,7 @@ struct ChatView: View {
             .tint(Color(hex: bot.colorHex))
             .buttonStyle(.borderedProminent)
             .foregroundStyle(.black)
-            if let last = chat.finished {
+            if unsent == nil, let last = chat.finished {
                 if let suggestion {
                     Button { say(suggestion) } label: { Text(suggestion).font(.footnote).frame(maxWidth: .infinity, alignment: .leading) }
                         .accessibilityLabel("Send: \(suggestion)")
@@ -168,17 +184,19 @@ struct ChatView: View {
         if case .words(let words) = body { unsent = Unsent(id: id, words: words) }
         let message = WristMessage(id: id, bot: bot.id, chat: chat.chat, body: body, sent: .now)
         Task {
+            defer { sending = false }
             let heard = await phone.say(message)
             let said = heard ?? .unsure
-            sending = false
-            if said == .sent { unsent = nil } else {
+            WKInterfaceDevice.current().play(said == .sent ? .success : .failure)
+            if said != .sent {
                 note = said.words
                 // With no word back it keeps its id, so an iPhone that did get it says so and doesn't send it twice.
                 if let words = unsent?.words { unsent = Unsent(id: heard == nil ? id : UUID(), words: words, canSendAgain: said.canSendAgain) }
                 if !isShown(), phone.summary?.chats == true { phone.unsaid = "\(bot.name): \(said.words)" }
             }
-            WKInterfaceDevice.current().play(said == .sent ? .success : .failure)
+            // Until the chat has it, the message keeps its place and an answered card takes no second tap.
             if isShown() { await load() }
+            if said == .sent { unsent = nil }
         }
     }
 

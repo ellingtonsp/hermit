@@ -11,6 +11,8 @@ struct NowView: View {
     @Environment(PhoneLink.self) private var phone
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Stop] = []
+    /// Opened from the watch face to ask the last bot, which isn't open yet.
+    @State private var wantsLast = false
 
     private var isReady: Bool { phone.summary?.state == .ready }
     /// What's open is gone, or became private or hidden.
@@ -40,7 +42,10 @@ struct NowView: View {
         }
         .task(id: scenePhase) {
             // Away from the wrist, a request on screen is put away with its words.
-            if scenePhase == .background { path = [] }
+            if scenePhase == .background {
+                path = []
+                wantsLast = false
+            }
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
                 await phone.refresh()
@@ -50,7 +55,13 @@ struct NowView: View {
         .onChange(of: isReady) { if !isReady { path = [] } }
         .onChange(of: isWithdrawn) { if isWithdrawn { path = [] } }
         // From the watch face: the bot you last talked to, if it may still be.
-        .onOpenURL { _ in if let bot = phone.askable { path = [.chat(bot)] } }
+        .onOpenURL { _ in
+            path = []
+            wantsLast = true
+        }
+        // What the watch kept may not list it until the next check.
+        .onChange(of: wantsLast ? phone.askable : nil) { _, bot in if let bot { path = [.chat(bot)] } }
+        .onChange(of: path) { if !path.isEmpty { wantsLast = false } }
         #if DEBUG
         .onAppear { if let stop = WatchPreview.opens { path = [stop] } }
         #endif
