@@ -487,11 +487,12 @@ extension PairedMacTests {
         let model = store.chat(for: bot), id = UUID().uuidString
         await model.load()
         mac.answerOddly("/app/hermes/family/v1/runs", 504)
-        mac.hold("/messages")
+        mac.forget()
+        mac.hold("/messages?inline_images=false&order=latest&limit=60")
         let lost = await model.deliver("Call Dana", id: id, to: "chat-family")
         XCTAssertEqual(lost, .unsure)
         for _ in 0..<100 where mac.heldCount < 1 { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertEqual(mac.heldCount, 1, "The lost one reads the chat again")
+        XCTAssertEqual(mac.heldCount, 1, "The lost one reads the chat again: \(mac.requests.map(\.path))")
         mac.answerOddly("/app/hermes/family/v1/runs", nil)
         mac.hold("/v1/runs")
         let again = Task { await model.deliver("Call Dana", id: id, to: "chat-family", isRepeat: true) }
