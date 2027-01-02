@@ -22,8 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - run: pip install pyjwt cryptography pyyaml
@@ -36,11 +36,11 @@ jobs:
     runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.private_runner && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && fromJSON('["self-hosted","macOS","ARM64","xcode-27","hermit"]') || 'macos-26' }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Report hosted Xcode
         if: runner.environment == 'github-hosted'
         run: xcodebuild -version
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: Vendor
           key: webrtc-${{ hashFiles('scripts/fetch-webrtc.sh') }}
@@ -48,7 +48,7 @@ jobs:
       - run: scripts/run-ios-tests.sh --optimized
       - name: Preserve iOS diagnostics
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-diagnostics-${{ github.run_attempt }}
           path: |
