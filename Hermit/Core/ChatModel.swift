@@ -51,6 +51,11 @@ extension BusySend {
     /// What a spoken request does when the bot is already busy. Steer by default: in a call you can't
     /// long-press to change it, and what people say next is usually about the task in hand.
     static let voiceKey = "voiceBusySendMode"
+    /// What a typed message does, by Settings.
+    static let typedKey = "busySendMode"
+    static var forTyping: BusySend {
+        UserDefaults.standard.string(forKey: typedKey).flatMap(BusySend.init(rawValue:)) ?? .queue
+    }
     static var forVoice: BusySend {
         UserDefaults.standard.string(forKey: voiceKey).flatMap(BusySend.init(rawValue:)) ?? .steer
     }
@@ -226,6 +231,8 @@ final class ChatModel {
     @ObservationIgnored private var lateSteer: String?
     /// A tool is running and no words have come since. A steer sent now is read when it's done.
     @ObservationIgnored private var isInStep = false
+    /// Who waits to hear how a message went, by its id. Nil means the Mac has it.
+    @ObservationIgnored private var listeners: [String: (Delivery?) -> Void] = [:]
     /// The rows from before this turn.
     @ObservationIgnored private var rowsBefore: Set<String> = []
     /// The reply still in the live row after its turn ended, until the reload brings it as a row.
@@ -740,12 +747,11 @@ final class ChatModel {
     }
 
     /// `call` is for a button that runs a connector, once you've said yes to it. Nothing else may carry such a call.
-    func send(_ text: String, mode: BusySend = .queue, card: UnsavedLine.Card? = nil, call: String? = nil) {
+    func send(_ text: String, mode: BusySend = .queue, card: UnsavedLine.Card? = nil, call: String? = nil, id: String = UUID().uuidString) {
         let input = Self.withoutCalls(text.trimmingCharacters(in: .whitespacesAndNewlines)) + (call.map { "\n" + $0 } ?? "")
         guard !input.isEmpty else { return }
         // A dictated message just before this one is still waiting on its tidy, and goes first.
         if isRunning || !tidying.isEmpty {
-            let id = UUID().uuidString
             show(input, id: id, card: card)
             hold(id: id, input: input, mode: isRunning ? mode : .queue)
             return
@@ -761,11 +767,87 @@ final class ChatModel {
         }
         errorText = nil
         isRunning = true
-        let id = UUID().uuidString
         show(input, id: id, card: card)
         store?.updateSummary(bot, preview: Self.split(input).text, date: .now, read: isVisible)
         ShareSuggestions.donate(bot: bot)
         begin(id, input, api: api)
+    }
+
+    /// Sends a message from the Apple Watch the way one typed here goes, and waits to hear whether the Mac took it: nil
+    /// when it did. Nothing awaits before it's on its way, so what was checked just before the call still holds.
+    func deliver(_ text: String, card: UnsavedLine.Card? = nil, steers: Bool = false) async -> Delivery? {
+        let input = Self.withoutCalls(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if store?.isDemo == true {
+            mark(card)
+            send(input, card: card)
+            settle(card)
+            return nil
+        }
+        guard api != nil, bot.sessionId != nil, !input.isEmpty else { return .notSent }
+        // The same words, sent again by the person after they didn't go. Retry here mustn't send them once more.
+        for line in unsaved where line.place == .failed && line.input == input { removePending(line.id) }
+        mark(card)
+        if isRunning || !tidying.isEmpty {
+            return await give(input, card: card, mode: steers ? .steer : card == nil ? BusySend.forTyping : .queue)
+        }
+        let id = UUID().uuidString
+        return await withCheckedContinuation { heard in
+            listeners[id] = { heard.resume(returning: $0) }
+            send(input, card: card, id: id)
+        }
+    }
+
+    private func tell(_ id: String, _ delivery: Delivery?) { listeners.removeValue(forKey: id)?(delivery) }
+
+    /// From the watch while the bot works. iOS can suspend this app long before the turn ends, and a message waiting here
+    /// would go hours later or be lost, so Hermes gets it now: into the turn, or next in its own line, as a reply typed
+    /// on a notification does.
+    private func give(_ input: String, card: UnsavedLine.Card?, mode: BusySend) async -> Delivery? {
+        guard let api, let session = bot.sessionId else { return .notSent }
+        let id = UUID().uuidString, thisTurn = turn
+        show(input, id: id, card: card)
+        // Listed as being handed over, which keeps this chat on its session and the queue from sending it too.
+        queued.append(QueuedMessage(id: id, input: input))
+        correcting.insert(id)
+        change(id) {
+            $0.give(rows: rows)
+            $0.sawStep = isInStep
+        }
+        store?.updateSummary(bot, preview: Self.split(input).text, date: .now, read: isVisible)
+        var lost: Delivery?
+        do {
+            var taken = false
+            if mode != .queue, isRunning, canCorrect {
+                let status = try await api.correct(session: session, verb: mode == .steer ? "steer" : "redirect", text: input)
+                taken = status == "queued" || status == "redirected"
+                if taken, mode == .interrupt, thisTurn == turn, isRunning { cutOff(by: id) }
+            }
+            if !taken { _ = try await api.startRun(input: input, session: session) }
+        } catch {
+            // Its row has already come back, so only the answer was lost.
+            if unsaved.contains(where: { $0.id == id }) {
+                let problem = AppStore.friendly(error)
+                lost = Delivery(error)
+                change(id) {
+                    $0.place = .failed
+                    $0.problem = problem
+                }
+                if errorText == nil { errorText = problem }
+            }
+        }
+        correcting.remove(id)
+        queued.removeAll { $0.id == id }
+        if lost == nil { settle(card) } else { unmark(card) }
+        sendNextQueued(api: api)
+        return lost
+    }
+
+    /// A plain choice on a card, tapped on the watch: the same answer `perform` sends, for the same card.
+    func answer(_ action: RichCard.Action, on card: RichCard, id: String) async -> Delivery? {
+        guard let message = action.message, action.call == nil else { return .notSent }
+        let text = message + "\n" + Self.cardAnswerNote(title: card.title ?? card.app, choice: action.label)
+            + Self.decisionNote(token: card.decision?.token ?? id, choice: action.label)
+        return await deliver(text, card: .init(id: id, label: action.label), steers: isRunning && canCorrect && isFromRunningTurn(id))
     }
 
     private nonisolated static let noKey = "This bot has no API key. Pair it again in Settings."
@@ -1229,8 +1311,11 @@ final class ChatModel {
     }
 
     private func decisionAnswerNote(onCard id: String, choice: String) -> String {
-        guard let card = card(withID: id),
-              let data = try? JSONSerialization.data(withJSONObject: ["token": card.decision?.token ?? id, "label": choice]),
+        card(withID: id).map { Self.decisionNote(token: $0.decision?.token ?? id, choice: choice) } ?? ""
+    }
+
+    private nonisolated static func decisionNote(token: String, choice: String) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: ["token": token, "label": choice]),
               let json = String(data: data, encoding: .utf8) else { return "" }
         return "\n[Card decision: " + json + "]"
     }
@@ -1768,6 +1853,7 @@ final class ChatModel {
 
     private func run(_ message: String, input: String, api: HermesAPI) async {
         var finalText: String?
+        defer { tell(message, .unsure) }
         turn += 1
         let thisTurn = turn, card = unsaved.first { $0.id == message }?.card
         var live: Task<Void, Never>?
@@ -1788,6 +1874,7 @@ final class ChatModel {
             runId = id
             turnSubmitted = true
             settle(card)
+            tell(message, nil)
             // Clarify prompts only surface through run status, so poll alongside the stream.
             let watcher = Task { await watchControls(api: api, run: id, session: session) }
             defer { watcher.cancel() }
@@ -1810,6 +1897,7 @@ final class ChatModel {
                     $0.problem = problem
                 }
                 unmark(card)
+                tell(message, Delivery(error))
             }
         } catch {}
         // Left for another session. The turn goes on on the Mac, and this chat already shows something else.

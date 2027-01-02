@@ -113,6 +113,8 @@ enum DemoServer {
         var looked = false
         /// Chats whose waiting question has been answered.
         var answered: Set<String> = []
+        /// Cards answered or put away.
+        var closedCards: Set<String> = []
         var defaultModel = (model: "northwind-large", provider: "northwind")
         /// When a restart was asked for, or nil once that was cancelled.
         var restartAsked: Date?
@@ -359,12 +361,18 @@ enum DemoServer {
         case (false, "pair/new"):
             return ["bots": [Any](), "unready": [Any]()]
         case (false, "inbox/state"):
-            let answered = memory.answered
+            let answered = memory.answered, closed = memory.closedCards
             return ["items": DemoData.inbox.values.map { state in
                 var state = state
                 if answered.contains(state.session) { state.needs.removeAll { $0.kind == "approval" } }
+                state.needs.removeAll { $0.card.map(closed.contains) == true }
                 return inboxRow(state)
             }]
+        case (false, "inbox/close"):
+            if let card = call.text("card") { memory.closedCards.insert(card) }
+            return nil
+        case (false, "private-check"):
+            return ["private": false]
         case (true, "calls"):
             return ["calls": [Any]()]
         case (true, "faces"):

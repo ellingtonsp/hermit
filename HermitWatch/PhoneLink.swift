@@ -100,6 +100,43 @@ final class PhoneLink {
         return outcome
     }
 
+    // MARK: Chat
+
+    /// The bot you last opened, by its id alone, for the watch face.
+    var lastBot: UUID? {
+        get { UserDefaults.standard.string(forKey: "lastBot").flatMap(UUID.init) }
+        set { UserDefaults.standard.set(newValue?.uuidString, forKey: "lastBot") }
+    }
+    var askable: WristSummary.Bot? {
+        guard let summary, summary.chats else { return nil }
+        return summary.bots?.first { $0.id == lastBot }
+    }
+
+    /// Asked for each time, and never kept here. Nil when the iPhone didn't answer.
+    func chat(_ bot: UUID) async -> WristChatReply? {
+        #if DEBUG
+        if WatchPreview.isOn { return WatchPreview.chat }
+        #endif
+        guard case .chat(let reply)? = try? await line.ask(.chat(bot: bot), within: 25) else { return nil }
+        if case .closed(let summary) = reply { take(summary) }
+        return reply
+    }
+
+    /// Sent once. Nil when it left the watch and no word came back.
+    func say(_ message: WristMessage) async -> WristSaid? {
+        guard line.reaches else { return .notSent }
+        guard case .said(let said)? = try? await line.ask(.say(message), within: 45) else { return nil }
+        return said
+    }
+
+    func suggestion(bot: UUID, chat: String) async -> String? {
+        #if DEBUG
+        if WatchPreview.isOn { return WatchPreview.suggestion }
+        #endif
+        guard case .suggestion(let words)? = try? await line.ask(.suggestion(bot: bot, chat: chat), within: 30) else { return nil }
+        return words
+    }
+
     func loadFace(_ bot: UUID) async {
         guard facesAsked.insert(bot).inserted else { return }
         do {

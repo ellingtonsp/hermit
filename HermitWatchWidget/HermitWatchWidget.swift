@@ -2,6 +2,40 @@ import SwiftUI
 import WidgetKit
 
 @main
+struct HermitWatchWidgets: WidgetBundle {
+    var body: some Widget {
+        HermitWatchWidget()
+        AskWidget()
+    }
+}
+
+/// Opens the chat with the bot you last talked to. It says nothing about it, so there's nothing to keep fresh.
+struct AskWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "ask", provider: Still()) { _ in
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "mic.fill").font(.title3).widgetAccentable()
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Ask your last bot")
+            .widgetURL(URL(string: "hermit-watch://ask"))
+            .containerBackground(.clear, for: .widget)
+        }
+        .configurationDisplayName("Ask a Bot")
+        .description("Opens the bot you last talked to.")
+        .supportedFamilies([.accessoryCircular])
+    }
+
+    private struct Moment: TimelineEntry { let date = Date.now }
+
+    private struct Still: TimelineProvider {
+        func placeholder(in context: Context) -> Moment { Moment() }
+        func getSnapshot(in context: Context, completion: @escaping (Moment) -> Void) { completion(Moment()) }
+        func getTimeline(in context: Context, completion: @escaping (Timeline<Moment>) -> Void) { completion(Timeline(entries: [Moment()], policy: .never)) }
+    }
+}
+
 struct HermitWatchWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "needs", provider: Provider()) { entry in

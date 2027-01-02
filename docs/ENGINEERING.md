@@ -1172,6 +1172,29 @@ is everything the two say to each other.
 - Installing a build on a simulated iPhone doesn't put its watch app on the watch, and removes one put there by hand. Install
   the iPhone app first, then `Hermit.app/Watch/HermitWatch.app` on the watch.
 
+Chat from the watch (`WatchChat.swift`, `WristChat.swift`, `ChatView.swift` in `HermitWatch`):
+
+- **Private projects.** The inbox's `private` only looks at a chat with something waiting or unread, and at 600 characters of its
+  last reply, which is right for a widget and not for a chat's history. So the phone puts together what the watch would get, then
+  posts every word of it, uncut, to the bridge's `/private-check` (0.75.76), and sends that same copy only on a clear no. A message that
+  lands in between is neither judged nor shown. It covers both sides' messages, a reply still being written, the step, what's waiting,
+  the suggestion, and each card whole, its choices included. Markdown goes along both raw and as shown, since a link in the middle of a name hides it.
+- It fails closed. No answer, an error or an unreadable projects file shows no history, and a 404 is a bridge that needs its update.
+  `load_projects` reads a broken file as no projects, so `private_words` reads the files strictly first. A send asks the same again.
+- It can't catch a private project talked about without its name, unless the chat's only project cards in the last half hour were
+  about it. A name that's misspelled, in another script or split over two messages is missed too, and with Projects off nothing is private.
+- `try?` on a call that returns an optional flattens it, which made "too old to say" and "failed" the same. `wristVerdict` catches instead.
+- **Sending** is `ChatModel.deliver`, which is `send` with word of how it went. While the bot works, `send` keeps a message in the
+  app until the turn ends, and iOS may have suspended the app by then. So the watch's goes to Hermes at once: into the turn by the
+  person's own setting for a busy bot, or into Hermes's own line, as a reply typed on a notification does.
+- Each tap has an ID, and the phone remembers the last 30 and how they went, so one that arrives twice is sent once. With no word
+  back at all, Send again keeps the ID. After the phone's own "may not have", it's a new message. Retry on the iPhone goes away once the
+  same words are sent from the watch.
+- A card's choices are only offered when nothing on it does more than answer (`RichCard.wristChoices`), and the answer carries a mark of
+  the card's words, which the phone compares with the card as it is now.
+- `TextFieldLink` opens the system's text input. Which way it opens, by voice or keyboard, is the watch's choice. `WKInterfaceController`
+  has a call that once went straight to dictation, but it needs a controller that a SwiftUI app doesn't own.
+
 ## Contact names for Messages
 
 - `imsg` resolves names through the Contacts framework, and macOS only grants that to a process that can

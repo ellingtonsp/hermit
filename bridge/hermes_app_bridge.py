@@ -9959,6 +9959,25 @@ def private_preview(session_id: str, database: pathlib.Path, needs: list[dict], 
     return any(f" {n} " in said for n in names)
 
 
+MAX_PRIVATE_CHECK = 1_000_000
+
+
+def private_words(session_id: str, texts: list[str], titles: list[str]) -> bool:
+    """Whether what a phone is about to hand its watch is about a private project. The phone sends the very words, whole,
+    so one that arrives meanwhile is neither shown nor missed. `titles` are its cards', which name their project apart
+    from their words. Raises on a file that can't be read, where a notification would go on: the phone then shows nothing."""
+    for path in (INTEGRATIONS, PROJECTS, CARD_PROJECTS):
+        read_json(path)
+    if not integration_on("subjects") or not (names := private_names(load_projects())):
+        return False
+    if any(f" {n} " in said for said in map(spaced, texts + titles) for n in names):
+        return True
+    known = private_rows(time.time() - SUBJECT_DAYS * 86400, names)[1]
+    if any(title[:120] in known for title in titles):
+        return True
+    return private_rows(time.time() - FRESH_CARD_SECONDS, names)[0].get(session_id, False)
+
+
 OWNER_SAYS = {"wrong": "wrong", "done": "done", "behind": "not this", "skip": "this doesn't matter", "open": "not done yet"}
 OWNER_SAID_DAYS = 60
 
@@ -18631,6 +18650,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.live_register(header)
         if path == "/inbox/state" or path == "/inbox/read" or path == "/inbox/close" or path == "/inbox/move":
             return self.inbox(path, header)
+        if path == "/private-check":
+            data = self.body(MAX_PRIVATE_CHECK)
+            if len(data) > MAX_PRIVATE_CHECK:
+                return self.json(413, {"error": {"message": "That's too long to check."}})
+            try:
+                fields = json.loads(data)
+            except ValueError:
+                fields = None
+            fields = fields if isinstance(fields, dict) else {}
+            if not authorized(header, str(fields.get("profile") or "")):
+                return self.json(401, {"error": "unauthorized"})
+            session, texts, titles = (fields.get(name) for name in ("session", "texts", "titles"))
+            if not (isinstance(session, str) and session and all(isinstance(many, list) and all(isinstance(one, str) for one in many)
+                                                                 for many in (texts, titles))):
+                return self.json(400, {"error": {"message": "That request couldn't be read"}})
+            return self.guarded(lambda: {"private": private_words(session, texts, titles)})
         if path == "/voice/key":
             return self.save_voice_key(header)
         if path == "/voice/session":

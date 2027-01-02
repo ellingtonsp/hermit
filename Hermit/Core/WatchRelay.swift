@@ -15,6 +15,18 @@ final class WatchRelay {
     nonisolated static let approvesKey = "watchApprovals"
     nonisolated static var approves: Bool { UserDefaults.standard.bool(forKey: approvesKey) }
 
+    /// "Chat from Apple Watch" in Settings. On unless it's turned off, and on again for another server.
+    nonisolated static let chatsKey = "watchChat"
+    nonisolated static var chats: Bool { UserDefaults.standard.object(forKey: chatsKey) as? Bool ?? true }
+
+    nonisolated static func forgetChoices() {
+        UserDefaults.standard.removeObject(forKey: approvesKey)
+        UserDefaults.standard.removeObject(forKey: chatsKey)
+    }
+
+    /// Messages from the watch and how each went, so one that arrives twice is sent once. The latest few.
+    @ObservationIgnored var said: [(id: UUID, outcome: Task<WristSaid, Never>)] = []
+
     /// A paired watch has Hermit on it.
     var hasWatch = false
 
@@ -50,12 +62,15 @@ final class WatchRelay {
     func share(_ store: AppStore, clearing: Bool = false) {
         let state = store.wristState
         // Just launched, with nothing checked yet: what the watch has is better than nothing, unless it says locked.
-        if state == .ready, last == nil, !clearing, sent?.state == .ready, sent?.approves == Self.approves { return }
+        if state == .ready, last == nil, !clearing, let sent, sent.state == .ready, sent.approves == Self.approves,
+           sent.chats == Self.chats { return }
         var next = (state == .ready ? last : nil) ?? WristSummary(state: state, made: .now)
         if state == .ready, last == nil, !clearing, let sent, sent.state == .ready { next = sent }
         next = next.kept
         next.made = .now
         next.approves = Self.approves
+        // Turned back on, the names come with the next check.
+        if !Self.chats { next.bots = nil }
         next.isDemo = store.isDemo
         if let sent {
             var same = next
@@ -89,17 +104,19 @@ extension WristSummary {
         // What can be answered from the wrist comes first, and the rest keeps its order.
         needs = needs.filter { $0.prompt != nil } + needs.filter { $0.prompt == nil }
         self.init(state: .ready, needs: Array(needs.prefix(Self.most)), more: max(0, needs.count - Self.most), working: working,
-                  missed: missed, checked: checked, made: .now, approves: WatchRelay.approves, isDemo: store.isDemo)
+                  missed: missed, checked: checked, made: .now, approves: WatchRelay.approves, isDemo: store.isDemo,
+                  bots: WatchRelay.chats ? bots.filter { $0.hidden != true }.prefix(Self.mostBots).map { Bot($0) } : nil)
     }
 
     /// The same for the same need at every check, and unreadable: a card's mark can hold words of its own, and the watch
     /// saves this.
-    private static func opaque(_ mark: String) -> String {
+    static func opaque(_ mark: String) -> String {
         SHA256.hash(data: Data(mark.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     /// A message to the watch holds 64 KB, and nobody reads this many on a wrist.
     static let most = 40
+    static let mostBots = 60
 }
 
 extension WristSummary.Bot {
@@ -131,13 +148,13 @@ extension AppStore {
     }
 
     /// Locked or not connected, when nothing at all may be said. Asked before Hermes is and again after.
-    private var wristClosed: WristSummary? {
+    var wristClosed: WristSummary? {
         let state = wristState
         return state == .locked || state == .unpaired ? WristSummary(state: state, made: .now, isDemo: isDemo) : nil
     }
 
     /// Which Hermes this is, to notice it changing while an answer is on its way.
-    private var wristServer: String { isDemo ? "demo" : serverURL }
+    var wristServer: String { isDemo ? "demo" : serverURL }
 
     func answer(_ ask: WristAsk) async -> WristReply {
         switch ask {
@@ -145,6 +162,9 @@ extension AppStore {
         case .request(let bot, let prompt): await wristRequest(bot: bot, prompt: prompt)
         case .answer(let answer): .outcome(await wristAnswer(answer))
         case .face(let id): .face(wristFace(id))
+        case .chat(let bot): .chat(await wristChat(bot))
+        case .say(let message): .said(await wristSay(message))
+        case .suggestion(let bot, let chat): .suggestion(await wristSuggestion(bot: bot, chat: chat))
         }
     }
 
@@ -167,7 +187,7 @@ extension AppStore {
 
     /// Every chat, as the app itself asks, since the computer counts the badge from the chats last asked for.
     /// Nil when this iPhone was connected to another Hermes meanwhile.
-    private func wristInbox(_ api: HermesAPI) async throws -> [InboxState]? {
+    func wristInbox(_ api: HermesAPI) async throws -> [InboxState]? {
         let server = wristServer, sessions = inboxSessions, asked = Date.now
         do {
             let states = try await SiriAnswers.within(Self.wristPatience) { try await api.inbox(sessions) }
@@ -338,7 +358,12 @@ final class WatchLine: NSObject, WCSessionDelegate, Sendable {
             turn.ending = { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
             turn.say(WristWire.pack(await AppStore.shared.answer(ask)))
             // Home, the widgets and the watch's own copy, now that it's answered.
-            if case .answer = ask { await AppStore.shared.refreshInbox() }
+            switch ask {
+            case .answer, .say: await AppStore.shared.refreshInbox()
+            // Read from disk and caught up once, so the first message sent doesn't wait on it.
+            case .chat(let id): await AppStore.shared.warmForWrist(id)
+            default: break
+            }
             turn.end()
         }
     }

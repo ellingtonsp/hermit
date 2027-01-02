@@ -490,6 +490,17 @@ struct HermesAPI: Sendable {
         return try JSONDecoder().decode(ChatRecap.self, from: await send(request))
     }
 
+    /// Whether words about to go to the Apple Watch are about a private project. Nil from a bridge too old to say.
+    func isPrivate(session: String, texts: [String], titles: [String]) async throws -> Bool? {
+        struct Answer: Decodable { let `private`: Bool }
+        let fields: [String: Any] = ["profile": profile, "session": session, "texts": texts, "titles": titles]
+        do {
+            return try JSONDecoder().decode(Answer.self, from: await bridgePost("/private-check", body: JSONSerialization.data(withJSONObject: fields))).private
+        } catch let error as APIError where error.status == 404 {
+            return nil
+        }
+    }
+
     /// What you might send next, or nothing when the Mac has no good one.
     func nextMessage(session: String) async throws -> NextMessage.Answer {
         var request = try bridgeRequest("/next-message?profile=\(profile)&session=\(session)")

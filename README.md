@@ -918,12 +918,24 @@ says when it last checked. It never says you're caught up after a check that fai
 shows the whole request, and with **Approve from Apple Watch** on in Settings, **Allow** and **Deny** under it.
 
 - The switch is off until you turn it on, and shows once a paired watch has Hermit on it.
-- The watch needs a passcode and Wrist Detection, and checks that it's unlocked on your wrist for every answer.
+- To approve, the watch needs a passcode and Wrist Detection, and checks that it's unlocked on your wrist for every answer.
 - Everything goes through the iPhone, which has to be in reach. The watch holds no key and no address, and never keeps an
   answer to send later.
-- Questions, lists of jobs, changes to files, very long requests and anything in a private project are answered on the iPhone.
+- Lists of jobs, changes to files, very long requests and anything in a private project are answered on the iPhone.
 - With Hermit's Face ID lock on, the watch shows only that it's locked.
 - A watch face can show how many things need you, or the first of them. After 15 minutes without a check it shows a dash.
+
+**Chat from Apple Watch** is on from the start, beside that switch. Pick a bot to see its last few messages, and what it's doing
+while it works. **Say something** opens the watch's own screen for dictating, writing or typing, and the words go when you accept them
+there. The suggested next message and, under a yes-or-no question, **Yes** and **No** send with a tap.
+
+- A question card with plain choices is answered on the watch. One that sends mail, invites, runs something or has a field to fill in
+  is answered on the iPhone.
+- Your computer checks every word for private projects before any reaches the watch. A chat that names one stays on the iPhone, and
+  so does every chat if the check can't be made. It needs Hermit's plugin 0.75.76 or later.
+- A message is sent once. If no answer comes back, the watch says it may not have gone through and keeps your words while the chat is open.
+- Long messages are cut short, with the rest on the iPhone. Lowering your wrist puts the chat away, and the watch never saves it.
+- A second watch face button, **Ask a Bot**, opens the bot you last talked to.
 
 ## Requirements
 
@@ -1543,7 +1555,7 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
   sheets included. While it's on, widgets and Live Activities show no names, requests or cards, and the copy they read
   holds none.
 - **Apple Watch:** it asks the iPhone and holds no key. Between looks it keeps the bots' names and what kind of thing each
-  needs, never a request's words. With the Face ID lock on, the iPhone replaces that copy with a lock.
+  needs, never a request's words or a chat's. With the Face ID lock on, the iPhone replaces that copy with a lock.
 - **This repo:** never commit `.env` files, `.p8` keys or pairing codes. `.gitignore` covers `.env` and
   `.p8`.
 

@@ -30,7 +30,7 @@ struct ChatView: View {
     /// Pinned to the newest text. Only the person dragging away turns this off.
     @State private var following = true
     @State private var scroller = TranscriptScroller()
-    @AppStorage("busySendMode") private var busySendMode = BusySend.queue
+    @AppStorage(BusySend.typedKey) private var busySendMode = BusySend.queue
     @State private var selecting: String?
     @AppStorage("chatTextSize") private var textSize = 17.0
     @State private var rowContext = TranscriptContext()
