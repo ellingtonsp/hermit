@@ -1,6 +1,25 @@
 # Status
 
-Last updated 2027-01-01. Update this when something is confirmed, breaks, or the plan changes.
+Last updated 2027-01-02. Update this when something is confirmed, breaks, or the plan changes.
+
+## Chat from Apple Watch (2027-01-02, needs bridge 0.75.76, not released)
+
+- The watch lists your other bots under what needs you and who is working. A bot's screen shows its last messages and the step it's on,
+  sends what you say, offers the suggested next message, and answers a question card that only asks for a choice. Anything else a card
+  does stays on the iPhone. **Chat from Apple Watch** is on by default, and **Ask a Bot** on the watch face opens the last bot's chat.
+- The Mac checks every word for a private project before the iPhone shows a chat to the watch. With an older bridge the watch shows no
+  messages and says the Hermit plugin needs its update. Widgets, Siri and alerts mark private things as before.
+- **Seen on a paired iPhone and watch simulator, with the demo's data:** the list, a chat opening at its newest message, words typed
+  with the watch's own keyboard and sent, the reply arriving, a question answered and gone from the list, the switch turned off with
+  a chat open, and Ask a Bot on a watch face. Each screen was also looked at with made-up data, some at a large text size.
+- **Tested against a stand-in Mac:** a message sent once however often it arrives; nothing sent when it's late, the switch is off,
+  the lock is on, or the chat, card or project changed; a busy bot; no word back; and nothing shown after a failed or missing check.
+  Most of these rules were broken on purpose to see their test fail. Bridge tests cover a private name in an old message, past 600
+  characters, in your own words and in a card.
+- **Not tested:** any real watch or iPhone, a real bridge or bot, dictation, and VoiceOver. In the simulator the text input opened on the
+  keyboard, showed the words and sent them on Done. A chat took up to about 10 seconds to open there, nearly all of it the
+  simulators' own link, so the real wait isn't known.
+- **The private check can't catch** a project talked about without its name, a misspelled name, or one split between two messages.
 
 ## Small Live Activity, CarPlay widgets and private notifications (2027-01-01, bridge 0.75.74, not released)
 
