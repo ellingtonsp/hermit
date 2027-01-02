@@ -155,7 +155,8 @@ Bot browser on; `HERMES_BROWSER_PIP=out` also sends it to the system's picture i
 `HERMES_SCREEN=android-setup` opens the Android phone's setup, `android-phone` its live view and `android-pip` its small
 picture, and `HERMES_ANDROID=new|getting|failed|ready` shows the setup in that state (see `docs/ANDROID-PHONE.md`).
 On a watch simulator `HERMES_WATCH=needs` shows that screen of the watch app with no iPhone (others: `old`, `partly`, `then`,
-`checking`, `phone`, `noapp`, `locked`, `unpaired`, `signedout`, `question`, `caught`), and `HERMES_WATCH_UNLOCKED=1`
+`checking`, `phone`, `noapp`, `locked`, `unpaired`, `signedout`, `question`, `caught`, `bots`, `chat`, `chatworking`, `chatcard`, `chatphone`, `chatask`, `chatcut`, `chatprivate`,
+`chatold`, `chatunchecked`), and `HERMES_WATCH_UNLOCKED=1`
 passes its wrist check.
 `HERMES_SIDEWAYS=1` turns an iPhone simulator on its side as any live view opens.
 `HERMES_TERMINAL=1` shows the terminal button without a
@@ -179,7 +180,7 @@ Card designs (kinds) live in each bot's `hermit/cards/` and in `~/.hermes/hermit
 a card button's `call` runs inside the bot's own turn through the plugin's `pre_llm_call`. A bot deep in a long
 session can hold a stale description of `hermes_card`; the phone guidance tells it to look the tool up again.
 
-Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.75). Run `scripts/fetch-webrtc.sh`
+Bump `version` in `plugin/hermes-cards/plugin.yaml` when the plugin or the bridge changes, since the bridge update is offered by this number (now 0.75.76). Run `scripts/fetch-webrtc.sh`
 once on a fresh clone, since `Vendor/` is gitignored and Xcode's package resolver hung on WebRTC.
 
 ## Connection facts

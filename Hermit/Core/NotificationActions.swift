@@ -89,7 +89,7 @@ enum NotificationActions {
         default:
             guard action.hasPrefix("option."), let index = Int(action.dropFirst(7)), info.options.indices.contains(index) else { return }
             let label = info.labels.indices.contains(index) ? info.labels[index] : info.options[index]
-            let input = info.options[index] + "\n" + ChatModel.cardAnswerNote(title: info.title, choice: label)
+            let input = ChatModel.withoutDecisions(info.options[index]) + "\n" + ChatModel.cardAnswerNote(title: info.title, choice: label)
             if let lost = await start(input, session: session, api: api) { return await say(.choice(label, lost), info: info) }
             // Only now: a card closed before its answer arrived left nothing to answer again.
             if let card = info.card { try? await api?.closeCard(session: session, card: card, dismissed: false) }

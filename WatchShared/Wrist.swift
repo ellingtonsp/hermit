@@ -49,6 +49,19 @@ struct WristSummary: Codable, Equatable, Sendable {
     /// Whether "Approve from Apple Watch" is on.
     var approves = false
     var isDemo = false
+    /// Every bot that isn't hidden, in Home's order. Nil with "Chat from Apple Watch" off, and from an older iPhone app.
+    var bots: [Bot]?
+
+    var chats: Bool { state == .ready && bots != nil }
+
+    /// Those with nothing waiting and nothing under way, which have rows of their own.
+    var others: [Bot] {
+        let shown = Set(needs.compactMap(\.bot?.id) + working.map(\.id))
+        return (bots ?? []).filter { !shown.contains($0.id) }
+    }
+
+    /// Whether a bot's chat may be open: chatting is on, and the bot isn't hidden or gone.
+    func offersChat(with bot: UUID) -> Bool { chats && bots?.contains { $0.id == bot } == true }
 
     var count: Int { needs.count + more }
 
@@ -187,6 +200,11 @@ enum WristAsk: Codable, Equatable, Sendable {
     case request(bot: UUID, prompt: String)
     case answer(WristAnswer)
     case face(bot: UUID)
+    /// A bot's last few messages.
+    case chat(bot: UUID)
+    case say(WristMessage)
+    /// The message Hermit suggests next.
+    case suggestion(bot: UUID, chat: String)
 }
 
 /// An approval as the watch shows it, in full. Held in memory while it's on screen and never saved.
@@ -282,6 +300,9 @@ enum WristReply: Codable, Equatable, Sendable {
     case request(WristRequest, WristSummary?)
     case outcome(WristOutcome)
     case face(WristFace?)
+    case chat(WristChatReply)
+    case said(WristSaid)
+    case suggestion(String?)
 }
 
 /// Property lists are all a message can hold, so each goes as JSON under one key.

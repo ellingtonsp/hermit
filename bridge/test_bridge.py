@@ -3460,13 +3460,109 @@ class MorningTests(DecisionTests):
         self.assertTrue(bridge.about_private("**Knee rehab** is Friday"))
         self.assertTrue(bridge.about_private("Moved knee-rehab 2026 to 3"))
         self.assertFalse(bridge.about_private("Dana replied on terms"))
-        rows = lambda *subjects: mock.patch.object(bridge, "subject_cards", side_effect=lambda since: iter(
+        rows = lambda *subjects: mock.patch.object(bridge, "subject_cards", side_effect=lambda since, strict=False: iter(
             [("p", "s1", str(i), {"title": f"T{i}", "subject": s}, time.time()) for i, s in enumerate(subjects)]))
         with rows("Knee Rehab 2026"):
             self.assertTrue(bridge.about_private("Your appointment moved", "s1"))
             self.assertFalse(bridge.about_private("Your appointment moved", "s2"))
         with rows("Knee Rehab 2026", "Acme"):
             self.assertFalse(bridge.about_private("Two things came in", "s1"))
+
+    def check(self, texts=(), titles=(), session="s1", cards=()):
+        rows = [("p", chat, str(i), {"title": title, "subject": subject}, time.time() - days * 86400)
+                for i, (chat, title, subject, days) in enumerate(cards)]
+        with mock.patch.object(bridge, "subject_cards", side_effect=lambda since, strict=False: (row for row in rows if row[4] > since)):
+            return bridge.private_words(session, list(texts), list(titles))
+
+    def test_every_word_for_the_watch_is_judged(self):
+        bridge.change_project({"name": self.project("My knee", "Knee rehab 2026"), "private": True})
+        self.project("The Acme deal", "Acme")
+        long = "Dana replied on terms. " * 60
+        self.assertGreater(len(long), 600)
+        self.assertFalse(self.check([long, "Acme wants 40 seats"], ["Which terms?"]))
+        # An old reply that was read long ago, past where a widget looks, and in the person's own words.
+        self.assertTrue(self.check([long + "**Knee** rehab is Friday", "Fine"]))
+        self.assertTrue(self.check(["Fine", "Move my knee-rehab to 3?", "Done"]))
+        # A card that says it, and one only its project gives away, weeks later and in any chat.
+        self.assertTrue(self.check(["Book it?", "Yes, the Knee Rehab slot"], ["Book it?"]))
+        card = ("s1", "Move Friday to 3?", "Knee rehab 2026", 20)
+        self.assertTrue(self.check(["Move Friday to 3?"], ["Move Friday to 3?"], cards=[card]))
+        self.assertFalse(self.check(["Which terms?"], ["Which terms?"], cards=[card]))
+        # Nothing named, in a chat whose only cards just now were about it.
+        self.assertTrue(self.check(["It moved to 3"], cards=[("s1", "T", "Knee rehab 2026", 0)]))
+        self.assertFalse(self.check(["It moved to 3"], session="s2", cards=[("s1", "T", "Knee rehab 2026", 0)]))
+
+    def test_a_check_that_cant_be_made_says_so(self):
+        bridge.change_project({"name": self.project("My knee", "Knee rehab"), "private": True})
+        for path in (bridge.PROJECTS, bridge.CARD_PROJECTS, bridge.INTEGRATIONS):
+            before = path.read_text() if path.exists() else None
+            path.write_text("{not json")
+            with self.assertRaises(ValueError):
+                self.check(["Knee rehab is Friday"])
+            path.unlink() if before is None else path.write_text(before)
+        self.assertTrue(self.check(["Knee rehab is Friday"]))
+
+    def test_a_check_isnt_made_from_files_of_the_wrong_shape(self):
+        bridge.change_project({"name": self.project("My knee", "Knee rehab"), "private": True})
+        wrong = ((bridge.PROJECTS, "[]"), (bridge.PROJECTS, '{"projects": []}'), (bridge.PROJECTS, '{"projects": {"knee rehab": "private"}}'),
+                 (bridge.CARD_PROJECTS, "[]"), (bridge.CARD_PROJECTS, '{"assigned": ["Knee rehab"]}'),
+                 (bridge.INTEGRATIONS, "[]"), (bridge.INTEGRATIONS, '{"subjects": "no"}'))
+        for path, text in wrong:
+            before = path.read_text() if path.exists() else None
+            path.write_text(text)
+            with self.assertRaises(ValueError, msg=text):
+                self.check(["Fine"])
+            path.unlink() if before is None else path.write_text(before)
+        self.assertFalse(self.check(["Fine"]))
+
+    def test_a_chat_that_cant_be_read_fails_the_check_and_nothing_else(self):
+        bridge.change_project({"name": self.project("My knee", "Knee rehab"), "private": True})
+        with tempfile.TemporaryDirectory() as folder:
+            home = pathlib.Path(folder)
+            (home / "state.db").write_bytes(b"not a database, and long enough to be read as one" * 40)
+            with mock.patch.object(bridge, "homes", return_value={"family": home}):
+                with self.assertRaises(sqlite3.Error):
+                    bridge.private_words("s1", ["Fine"], ["Book it?"])
+                self.assertEqual(bridge.recent_cards(0), [])
+                self.assertFalse(bridge.about_private("Fine", "s1"))
+
+    def test_the_watchs_check_takes_the_keys_a_chat_does(self):
+        def ask(body, key="family-key"):
+            handler = mock.Mock(spec=bridge.Handler)
+            handler.guarded = lambda work: bridge.Handler.guarded(handler, work)
+            handler.body.side_effect = lambda limit=0: body[:limit + 1]
+            handler.path, handler.headers = "/private-check", {"Authorization": f"Bearer {key}"}
+            bridge.Handler.do_POST(handler)
+            return handler.json.call_args[0]
+        good = {"profile": "family", "session": "s1", "texts": ["Hi"], "titles": []}
+        send = lambda key="family-key", **more: ask(json.dumps(good | more).encode(), key)
+        homes = {"family": pathlib.Path("/nowhere/family"), "default": pathlib.Path("/nowhere/default")}
+        with mock.patch.object(bridge, "homes", return_value=homes), \
+                mock.patch.object(bridge, "api_key", side_effect=lambda home: f"{home.name}-key"), \
+                mock.patch.object(bridge, "load_access", return_value={"only": False}) as access, \
+                mock.patch.object(bridge, "session_title", side_effect=lambda home, session: {("family", "s1"): "Bot Chat",
+                                  ("family", "side"): "Side", ("default", "s9"): "Bot Chat"}.get((home.name, session))), \
+                mock.patch.object(bridge, "private_words", return_value=True) as judged:
+            self.assertEqual(send(), (200, {"private": True}))
+            judged.assert_called_once_with("s1", ["Hi"], [])
+            self.assertEqual(send(key="wrong")[0], 401)
+            self.assertEqual(send(profile="default")[0], 401)
+            self.assertEqual(send(profile="")[0], 401)
+            # Another bot's chat, or none: refused, and never as a 404, which means a bridge without this.
+            for other in ("s9", "nowhere"):
+                self.assertEqual(send(session=other)[0], 409)
+            self.assertEqual(judged.call_count, 1)
+            self.assertEqual(send(session="side")[0], 200, "A side chat is the bot's too")
+            judged.reset_mock()
+            for bad in ({"texts": "Hi"}, {"texts": [5]}, {"titles": None}, {"session": ""}):
+                self.assertEqual(send(**bad)[0], 400)
+            self.assertEqual(send(texts=["a" * bridge.MAX_PRIVATE_CHECK])[0], 413, "Never judged by half of it")
+            access.return_value = {"only": True}
+            self.assertEqual(send()[0], 401)
+            self.assertEqual(judged.call_count, 0)
+            access.return_value = {"only": False}
+            judged.side_effect = ValueError("unreadable")
+            self.assertEqual(send()[0], 502)
 
     def test_a_private_name_anywhere_in_an_approval_marks_its_chat(self):
         bridge.change_project({"name": self.project("My knee", "Knee rehab"), "private": True})

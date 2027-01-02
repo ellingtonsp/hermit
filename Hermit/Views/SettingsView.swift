@@ -26,7 +26,7 @@ struct SettingsView: View {
     @AppStorage("typingHaptics") private var typingHaptics = true
     @AppStorage("haptics") private var haptics = true
     @AppStorage("returnSends") private var returnSends = Device.isMac
-    @AppStorage("busySendMode") private var busySendMode = BusySend.queue
+    @AppStorage(BusySend.typedKey) private var busySendMode = BusySend.queue
     @AppStorage("appLock") private var appLock = false
     @AppStorage(ScrollMeter.key) private var scrollStats = AppIdentity.isDev
     @AppStorage("appearance") private var appearance = Appearance.system
@@ -83,6 +83,7 @@ struct SettingsView: View {
                                       subtitle: Device.isMac ? "Before Hermit shows your chats" : "Before Hermit shows your chats. Also hides them in the app switcher.",
                                       isOn: $appLock)
                             WatchApprovalsRow()
+                            WatchChatRow()
                         }
                         scope("For this \(Device.name).")
 

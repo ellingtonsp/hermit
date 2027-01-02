@@ -1,16 +1,29 @@
 import SwiftUI
 
-/// What needs you, then who's working, and always when that was last checked.
+/// What can be open over the list.
+enum Stop: Hashable {
+    case need(WristSummary.Need)
+    case chat(WristSummary.Bot)
+}
+
+/// What needs you, then who's working, then your other bots, and always when that was last checked.
 struct NowView: View {
     @Environment(PhoneLink.self) private var phone
     @Environment(\.scenePhase) private var scenePhase
-    @State private var path: [WristSummary.Need] = []
+    @State private var path: [Stop] = []
+    /// Opened from the watch face to ask the last bot, which isn't open yet.
+    @State private var wantsLast = false
 
     private var isReady: Bool { phone.summary?.state == .ready }
     /// What's open is gone, or became private or hidden.
     private var isWithdrawn: Bool {
-        guard let need = path.last, let summary = phone.summary, !phone.answering else { return false }
-        return !summary.stillShows(need)
+        guard let summary = phone.summary, !phone.answering else { return false }
+        return path.contains {
+            switch $0 {
+            case .need(let need): !summary.stillShows(need)
+            case .chat(let bot): !summary.offersChat(with: bot.id)
+            }
+        }
     }
 
     var body: some View {
@@ -20,13 +33,19 @@ struct NowView: View {
                 list(now: max(time.date, .now))
             }
             .navigationTitle("Hermit")
-            .navigationDestination(for: WristSummary.Need.self) { need in
-                NeedView(need: need, isShown: { path.last == need }, done: { path = [] })
+            .navigationDestination(for: Stop.self) { stop in
+                switch stop {
+                case .need(let need): NeedView(need: need, isShown: { path.last == stop }, done: { path = [] })
+                case .chat(let bot): ChatView(bot: bot, isShown: { path.contains(stop) }).onAppear { phone.lastBot = bot.id }
+                }
             }
         }
         .task(id: scenePhase) {
             // Away from the wrist, a request on screen is put away with its words.
-            if scenePhase == .background { path = [] }
+            if scenePhase == .background {
+                path = []
+                wantsLast = false
+            }
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
                 await phone.refresh()
@@ -35,8 +54,16 @@ struct NowView: View {
         }
         .onChange(of: isReady) { if !isReady { path = [] } }
         .onChange(of: isWithdrawn) { if isWithdrawn { path = [] } }
+        // From the watch face: the bot you last talked to, if it may still be.
+        .onOpenURL { _ in
+            path = []
+            wantsLast = true
+        }
+        // What the watch kept may not list it until the next check.
+        .onChange(of: wantsLast ? phone.askable : nil) { _, bot in if let bot { path = [.chat(bot)] } }
+        .onChange(of: path) { if !path.isEmpty { wantsLast = false } }
         #if DEBUG
-        .onAppear { if let need = WatchPreview.opens { path = [need] } }
+        .onAppear { if let stop = WatchPreview.opens { path = [stop] } }
         #endif
     }
 
@@ -54,7 +81,7 @@ struct NowView: View {
                 if !summary.needs.isEmpty {
                     Section {
                         ForEach(summary.needs) { need in
-                            NavigationLink(value: need) { NeedRow(need: need) }
+                            NavigationLink(value: stop(for: need, in: summary)) { NeedRow(need: need) }
                         }
                         if summary.more > 0 {
                             Text("And \(summary.more) more in Hermit on your iPhone").font(.footnote).foregroundStyle(.secondary)
@@ -69,15 +96,36 @@ struct NowView: View {
                 }
                 if !summary.working.isEmpty {
                     Section {
-                        ForEach(summary.working, id: \.id) { WorkingRow(bot: $0) }
+                        ForEach(summary.working, id: \.id) { bot in
+                            if summary.chats { NavigationLink(value: Stop.chat(bot)) { WorkingRow(bot: bot) } } else { WorkingRow(bot: bot) }
+                        }
                     } header: {
                         Text(phone.problem == nil && WristHeadline.isFresh(summary.checked, now: now) ? "Working" : "Was working")
+                    }
+                }
+            }
+            if isReady, let others = phone.summary?.others, !others.isEmpty {
+                Section("Chat") {
+                    ForEach(others, id: \.id) { bot in
+                        NavigationLink(value: Stop.chat(bot)) {
+                            HStack(spacing: 9) {
+                                WristBotFace(bot: bot, size: 26)
+                                Text(bot.name).lineLimit(2)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
                     }
                 }
             }
             foot(headline, now: now)
         }
         .refreshable { await phone.refresh() }
+    }
+
+    /// A question is answered in its chat. An approval has a screen of its own.
+    private func stop(for need: WristSummary.Need, in summary: WristSummary) -> Stop {
+        guard need.kind != "approval", !need.isPrivate, let bot = need.bot, summary.offersChat(with: bot.id) else { return .need(need) }
+        return .chat(bot)
     }
 
     @ViewBuilder

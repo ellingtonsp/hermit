@@ -206,6 +206,24 @@ struct WatchApprovalsRow: View {
     }
 }
 
+/// Beside the approval switch, and its own: answering a bot in words allows nothing on the computer.
+struct WatchChatRow: View {
+    @Environment(AppStore.self) private var store
+    @AppStorage(WatchRelay.chatsKey) private var chats = true
+    @AppStorage("appLock") private var locked = false
+
+    var body: some View {
+        if store.wrist.hasWatch {
+            CardDivider()
+            ToggleRow(title: "Chat from Apple Watch",
+                      subtitle: locked ? "Not while Hermit asks for \(SettingsView.unlockName). The watch shows only a lock."
+                          : "Read your bots' latest messages and write back. Chats about private projects stay on this iPhone.",
+                      isOn: $chats)
+                .onChange(of: chats) { store.wrist.share(store) }
+        }
+    }
+}
+
 /// Live Activities, beside the other ways Hermit gets your attention. Not on the Mac, which has none.
 struct LiveActivitiesRow: View {
     @AppStorage(Integrations.liveActivities) private var liveActivities = true
