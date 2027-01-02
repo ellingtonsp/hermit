@@ -911,6 +911,20 @@ for you before sending the pairing code there.
 Proxy-based code-free pairing still requires HTTPS. App authentication is required for both transports.
 No bridge update is needed.
 
+### Apple Watch
+
+Hermit has a watch app, which comes with the iPhone one. It opens on what needs you, then which bots are working, and
+says when it last checked. It never says you're caught up after a check that failed or missed a bot. Opening an approval
+shows the whole request, and with **Approve from Apple Watch** on in Settings, **Allow** and **Deny** under it.
+
+- The switch is off until you turn it on, and shows once a paired watch has Hermit on it.
+- The watch needs a passcode and Wrist Detection, and checks that it's unlocked on your wrist for every answer.
+- Everything goes through the iPhone, which has to be in reach. The watch holds no key and no address, and never keeps an
+  answer to send later.
+- Questions, lists of jobs, changes to files, very long requests and anything in a private project are answered on the iPhone.
+- With Hermit's Face ID lock on, the watch shows only that it's locked.
+- A watch face can show how many things need you, or the first of them. After 15 minutes without a check it shows a dash.
+
 ## Requirements
 
 **Linux:** the bridge and setup also run on a Linux machine or VPS with systemd, where the bridge is a
@@ -931,6 +945,8 @@ and Calendar, and `~/.hermes/scripts/gog_env.sh` to unlock its keyring.
 **iPhone and iPad:** iOS 18 or later and Tailscale. Streaming status lines need Apple Intelligence, and voice
 needs microphone and speech access. Calls carried by the device itself need iOS 26 and Apple Intelligence.
 
+**Apple Watch:** watchOS 11 or later, with a passcode and Wrist Detection on to answer approvals.
+
 **Calls on the Mac:** Hermes's speech-to-text and text-to-speech set up and working, and an
 OpenAI-compatible provider in Hermes's `custom_providers` that lists its models, such as oMLX or Ollama.
 ffmpeg turns a voice that makes Ogg into something the phone plays.
@@ -939,7 +955,8 @@ ffmpeg turns a voice that makes Ogg into something the phone plays.
 
 **Development:** Xcode 27 and an Apple Developer team. Mac releases also need a Developer ID certificate,
 which Xcode creates in the cloud on first export, and TestFlight uploads need an App Store Connect key in
-`~/.appstoreconnect/hermit.env`.
+`~/.appstoreconnect/hermit.env`. The watch app needs Xcode's watchOS platform (`xcodebuild -downloadPlatform watchOS`).
+Without it `scripts/dev.sh` and the tests leave the watch app out, and a TestFlight release stops.
 
 ## Setup
 
@@ -1448,6 +1465,9 @@ Hermit/Views/           SwiftUI screens and components
 HermitNotifications/    Puts the bot's face on pushes
 HermitShare/            Share sheet extension
 HermitLive/             Live Activity and inbox widget extension
+HermitWatch/            Apple Watch app
+HermitWatchWidget/      What it puts on a watch face
+WatchShared/            What the iPhone and the watch say to each other, and the faces' shapes
 Shared/                 Code used by the app and extensions
 Config/                 Extension plists and entitlements
 bridge/                 Mac bridge, face renderer, launchd service, installer
@@ -1522,6 +1542,8 @@ literal colors. Text sizes go through `scaled(_:)`, so they follow the app's Tex
 - **Face ID:** the optional lock hides chats in the app switcher, and on iPhone and iPad covers every screen,
   sheets included. While it's on, widgets and Live Activities show no names, requests or cards, and the copy they read
   holds none.
+- **Apple Watch:** it asks the iPhone and holds no key. Between looks it keeps the bots' names and what kind of thing each
+  needs, never a request's words. With the Face ID lock on, the iPhone replaces that copy with a lock.
 - **This repo:** never commit `.env` files, `.p8` keys or pairing codes. `.gitignore` covers `.env` and
   `.p8`.
 

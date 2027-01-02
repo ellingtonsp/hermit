@@ -3468,6 +3468,17 @@ class MorningTests(DecisionTests):
         with rows("Knee Rehab 2026", "Acme"):
             self.assertFalse(bridge.about_private("Two things came in", "s1"))
 
+    def test_a_private_name_anywhere_in_an_approval_marks_its_chat(self):
+        bridge.change_project({"name": self.project("My knee", "Knee rehab"), "private": True})
+        def private(**prompt):
+            watch = mock.Mock(running=True, generation=4, pending={"p1": {"kind": "approval", "prompt_id": "p1", **prompt}})
+            with mock.patch.dict(bridge.watchers, {"s1": watch}), mock.patch.object(bridge, "session_cards", return_value=(0, [])), \
+                    mock.patch.object(bridge, "homes", return_value={"family": bridge.PROJECTS.parent}):
+                return bridge.inbox_item("family", "s1", {"read": {}, "marked": []}).get("private", False)
+        self.assertTrue(private(description="Write a file", command="cat > notes/knee-rehab.md"))
+        self.assertTrue(private(description="Write a file. " * 12 + "It is about Knee rehab.", command="cat"))
+        self.assertFalse(private(description="Write a file", command="cat > notes/acme.md"))
+
     def pushed(self, *args, **kwargs):
         sent = []
         with mock.patch.object(bridge, "use_relay", return_value=False), mock.patch.object(bridge, "apns_token", return_value="jwt"), \

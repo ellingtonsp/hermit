@@ -9,6 +9,8 @@ if [ "${1:-}" = "--optimized" ]; then
     build=(-configuration Release ENABLE_TESTABILITY=YES ONLY_ACTIVE_ARCH=YES "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG")
 fi
 scripts/fetch-webrtc.sh
+# Without Xcode's watchOS platform, as on some CI machines, the tests still run, on a copy with no watch app.
+project=$(scripts/watch-project.sh)
 echo "Using $(xcodebuild -version | tr '\n' ' ')"
 # A private simulator, so this can't collide with other projects' jobs on the same Mac.
 read -r type runtime < <(xcrun simctl list devices available -j | python3 -c '
@@ -24,7 +26,7 @@ xcrun simctl bootstatus "$device" -b >/dev/null
 mkdir -p build/tests
 set +e
 # Keep full diagnostics and stream progress live instead of hiding results until Xcode exits.
-xcodebuild test -project Hermit.xcodeproj -scheme Hermit -destination "id=$device" -derivedDataPath build/tests \
+xcodebuild test -project "$project" -scheme Hermit -destination "id=$device" -derivedDataPath build/tests \
     -onlyUsePackageVersionsFromResolvedFile \
     ${build[@]+"${build[@]}"} CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= 2>&1 |
     tee build/tests/xcodebuild.log |

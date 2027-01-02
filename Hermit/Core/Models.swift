@@ -852,6 +852,9 @@ struct PendingControl: Decodable, Identifiable, Equatable, Sendable {
     let jobs: [ProposedJob]
     /// It lists jobs this build can't read, so they can't be shown and mustn't be allowed.
     let jobsUnreadable: Bool
+    /// Its words leave something out: a field this build can't read or doesn't show, or a preview Hermes cut short.
+    /// Nothing that can't show the rest may offer Allow.
+    let isIncomplete: Bool
 
     var id: String { promptId }
 
@@ -874,6 +877,18 @@ struct PendingControl: Decodable, Identifiable, Equatable, Sendable {
         self.multiSelect = multiSelect
         self.jobs = jobs
         jobsUnreadable = false
+        isIncomplete = Self.isCut(command, description)
+    }
+
+    /// Hermes's own mark on a long file write, in its `files/guards.py`.
+    private static func isCut(_ words: String?...) -> Bool { words.contains { $0?.contains("partial preview:") == true } }
+
+    private struct AnyKey: CodingKey {
+        let stringValue: String
+        let intValue: Int? = nil
+        init(_ name: String) { stringValue = name }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
     }
 
     init(from decoder: Decoder) throws {
@@ -892,6 +907,10 @@ struct PendingControl: Decodable, Identifiable, Equatable, Sendable {
         let readable = found.map { Set($0.map(\.index)).count == $0.count } ?? false
         jobs = readable ? found ?? [] : []
         jobsUnreadable = !readable
+        let all = try decoder.container(keyedBy: AnyKey.self)
+        func holds(_ name: String) -> Bool { all.contains(AnyKey(name)) && (try? all.decodeNil(forKey: AnyKey(name))) != true }
+        isIncomplete = Self.isCut(command, description) || (holds("command") && command == nil) || (holds("description") && description == nil)
+            || ["file_diff", "edit", "effect"].contains(where: holds)
     }
 }
 

@@ -12,6 +12,8 @@ final class AppStore {
     private(set) var summaries: [UUID: BotSummary] = [:]
     /// What working bots are doing, and summaries of long replies, for the inbox rows.
     let rowLines = RowLines()
+    /// What the Apple Watch is told, and whether there is one.
+    let wrist = WatchRelay()
     /// Who can be called and what the call may know, by profile. The Mac holds the real setting and enforces it.
     private(set) var voicePrefs: [String: VoicePrefs] = [:]
     /// Bots whose suggested messages are switched off.
@@ -514,6 +516,8 @@ final class AppStore {
         let code = PairingCode(url: code.url, bots: ready)
         let first = isDemo || !isPaired
         if isDemo { disconnect() }
+        // A yes given in the demo, which closing the app there leaves behind, isn't one for this computer.
+        if first { defaults.removeObject(forKey: WatchRelay.approvesKey) }
         let moved = !serverURL.isEmpty && !Self.isSameServer(serverURL, url)
         let held = hasDeviceKey ? bridgeAPI : nil, heldID = defaults.string(forKey: "deviceKeyID")
         // This device's own key is used before any profile key, so one from an earlier pairing stays only if
@@ -732,6 +736,7 @@ final class AppStore {
         userName = "Alex Rivera"
         // The first thing to try is the thing to see: decisions from several bots, answered in one place.
         pendingScreen = "waiting"
+        wrist.forget(self)
     }
 
     func disconnect() {
@@ -813,6 +818,7 @@ final class AppStore {
         heldSwitches = [:]
         Self.deviceSourcesOn = []
         defaults.removeObject(forKey: Self.deviceSharedKey)
+        defaults.removeObject(forKey: WatchRelay.approvesKey)
         Places.shared.pending = []
     }
 
@@ -835,6 +841,7 @@ final class AppStore {
         center.removeAllDeliveredNotifications()
         center.setBadgeCount(0)
         badge = nil
+        wrist.forget(self)
     }
 
     /// Saved settings that hold something from a chat, most of them one for each session or bot.
@@ -1151,6 +1158,7 @@ final class AppStore {
     func noteRefused(_ profile: String) {
         refusedProfiles.insert(profile)
         forgetWaiting()
+        wrist.forget(self)
     }
 
     func noteAnswered(_ profile: String) { if refusedProfiles.contains(profile) { refusedProfiles.remove(profile) } }
@@ -1160,8 +1168,11 @@ final class AppStore {
 
     private func checkInbox() async {
         guard !isDemo, let profile = pairedProfiles.first, let api = api(for: profile) else {
-            // The demo's rows still reach the widgets, once.
+            // The demo's rows still reach the widgets, once, and the watch, which can answer one.
             if !snapshotPublished { publishSnapshot(); snapshotPublished = true }
+            if isDemo, wrist.hasWatch, let states = try? await bridgeAPI?.inbox(inboxSessions), isDemo {
+                wrist.note(states, checked: .now, store: self)
+            }
             return
         }
         let server = serverURL, asked = Date.now
@@ -1178,6 +1189,7 @@ final class AppStore {
         noteAnswered(profile)
         if deviceOwed { Task { await syncDevice() } }
         keepWaiting(WaitingList(states: items, bots: sortedBots, checked: asked))
+        wrist.note(items, checked: asked, store: self)
         let latest = Dictionary(items.map { ($0.session, $0) }) { first, _ in first }
         // Most polls bring nothing new. Then nothing is written, so Home isn't redrawn every few seconds and
         // the widgets' copy in the app group isn't read back and compared.

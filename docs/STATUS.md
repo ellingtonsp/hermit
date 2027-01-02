@@ -26,6 +26,27 @@ Last updated 2027-01-01. Update this when something is confirmed, breaks, or the
 - **Known limits:** a phone updated and never opened shows notifications as before, and a relayed push that comes before the phone's first
   unlock opens Hermit and not its chat.
 
+## Apple Watch app (2027-01-01, bridge 0.75.75, not released)
+
+- A watch app that shows what needs you and which bots are working, and answers one-tap approvals through the iPhone. Approving
+  is off until **Approve from Apple Watch** is turned on. It works with an older bridge, which misses a private project named only in
+  the command or late in the description.
+- An approval's notification lists Deny first, for a watch's Double Tap. Whether the alert on a real watch behaves that way, and what its
+  buttons need there, hasn't been tested.
+- **Seen on a paired iPhone and watch simulator, with the demo's data:** the list, an approval in full, the switch appearing in Settings
+  once the watch had Hermit, what the watch says with it off, an Allow, the iPhone's lock replacing what the watch showed, and a look
+  from the watch starting the iPhone app after it was closed. The other screens, and four at a large text size, were looked at with made-up data.
+- **On a simulated watch face:** the count, the first need, the lock arriving with the watch app closed, and the dash before any check.
+  The change to a dash after 15 minutes is only tested as logic.
+- **Tested against a stand-in Mac:** an answer sent once, and nothing sent when the switch is off, the lock on, the answer late, the
+  words, generation or project changed, jobs or a file's changes listed, the bot hidden or moved to another chat, or Hermes out of reach.
+- **Not tested:** any real watch or iPhone, a real bridge, and VoiceOver. A simulated watch has no passcode, so the wrist check was
+  only seen refusing, and the Allow above skipped it.
+- **Only a real watch can show:** the wrist check passing and failing, looks with the iPhone locked in a pocket, how long they take,
+  going out of reach in the middle of an answer, changing between two watches, the taps on the wrist, and what shows with the wrist down.
+- Before it can go on a device, the app IDs `<app ID>.watchkitapp` and `<app ID>.watchkitapp.widget` have to exist at Apple, for Hermit and for
+  Hermit Dev, each with its app's group `group.<app ID>`.
+
 ## Build 61 (2027-01-01, needs bridge 0.75.73)
 
 - Released 2027-01-01 to internal TestFlight and as the Mac update, not to outside testers or the App Store.

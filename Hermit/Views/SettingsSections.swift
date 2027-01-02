@@ -188,6 +188,24 @@ struct VoiceSettingsCard: View {
     }
 }
 
+/// Shown once Hermit is on a paired watch. The iPhone checks the switch again at every answer.
+struct WatchApprovalsRow: View {
+    @Environment(AppStore.self) private var store
+    @AppStorage(WatchRelay.approvesKey) private var approves = false
+    @AppStorage("appLock") private var locked = false
+
+    var body: some View {
+        if store.wrist.hasWatch {
+            CardDivider()
+            ToggleRow(title: "Approve from Apple Watch",
+                      subtitle: locked ? "Not while Hermit asks for \(SettingsView.unlockName). The watch shows only a lock."
+                          : "Allow or Deny what a bot asks, such as running a command on your \(Host.name). The watch has to be unlocked and on your wrist.",
+                      isOn: $approves)
+                .onChange(of: approves) { store.wrist.share(store) }
+        }
+    }
+}
+
 /// Live Activities, beside the other ways Hermit gets your attention. Not on the Mac, which has none.
 struct LiveActivitiesRow: View {
     @AppStorage(Integrations.liveActivities) private var liveActivities = true
