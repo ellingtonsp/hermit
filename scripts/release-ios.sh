@@ -23,6 +23,7 @@ grep -q 'supportEmail = "support@example.com"' Hermit/Core/Diagnostics.swift &&
     { print "Set the real support address in Hermit/Core/Diagnostics.swift first."; exit 1; }
 grep -q "Release(build: $build," Hermit/Core/WhatsNew.swift ||
     { print "Add what build $build adds to Hermit/Core/WhatsNew.swift first."; exit 1; }
+scripts/watch-project.sh --required >/dev/null
 scripts/check-bridge-published.sh
 scripts/fetch-webrtc.sh >/dev/null
 out=build/release
@@ -39,6 +40,8 @@ plist=$out/Hermit.xcarchive/Products/Applications/Hermit.app/Info.plist
 [[ -r $plist ]] || { print "The archive failed."; exit 1; }
 [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' $plist)" == com.ellington.hermit ]] ||
     { print "The archive has the wrong app ID, so not uploading."; exit 1; }
+[[ "$(/usr/libexec/PlistBuddy -c 'Print WKCompanionAppBundleIdentifier' ${plist:h}/Watch/HermitWatch.app/Info.plist)" == com.ellington.hermit ]] ||
+    { print "The archive has no watch app for this app ID, so not uploading."; exit 1; }
 xcodebuild -exportArchive -archivePath $out/Hermit.xcarchive -exportOptionsPlist $out/ios.plist -exportPath $out/out $auth 2>&1 |
     grep -E ' error:|EXPORT|Upload succeeded' | sort -u | cut -c1-200
 [[ ${pipestatus[1]} == 0 ]] || { print "The upload failed."; exit 1; }

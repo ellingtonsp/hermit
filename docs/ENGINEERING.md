@@ -1138,6 +1138,31 @@ nothing.
 - Pairing with another server clears everything kept from the old one's chats and each bot's session. Names, looks,
   order and which chats show session pills stay. Before, bots of the same name kept the old server's chats.
 
+## Apple Watch
+
+`HermitWatch` asks the iPhone (`PhoneLink`), which asks the bridge as the app does (`WatchRelay`). `WatchShared/Wrist.swift`
+is everything the two say to each other.
+
+- Only `sendMessage` with a reply is used. It wakes Hermit on the iPhone and fails at once out of reach. The transfers that
+  queue would deliver an Allow hours later. `updateApplicationContext` keeps one copy of the last check, each replacing the one
+  before, and it holds no request words (`WristSummary.kept`).
+- The reply and error closures must be `@Sendable`. Otherwise Swift takes them for the main actor's, and the app crashes when
+  WatchConnectivity calls them from its own thread. It compiled without a warning.
+- The inbox's `title` for an approval is cut at 120 characters and leaves out the command, so nobody should approve from it.
+  The phone reads `/controls` for the whole request, and sends one over 4,000 characters to the iPhone.
+- An answer carries what was on the watch's screen. The phone refuses it if it's over 20 seconds old, if the switch is off or
+  the lock on, or if the prompt, its generation or any of its words have changed. It checks the lock, switch and server again after
+  asking Hermes. Then `ApprovalAnswer` sends it once, as for the Lock Screen.
+- Once an answer has left the watch, any error or silence is "may not have gone through". Only the phone's own word settles it.
+- The wrist check (`deviceOwnerAuthenticationWithWristDetection`) runs on the watch, and the phone can't confirm it did. A
+  simulated watch has no passcode, so a debug build there takes `HERMES_WATCH_UNLOCKED=1`.
+- Every look asks about `inboxSessions`, all of them, for the badge's sake, as Siri's answers do.
+- A watch out of reach keeps its last copy until it next connects, so turning the lock on can't clear it at once.
+- The watch target's objects in the project file each have one line and an ID starting `99`. `scripts/watch-project.sh` drops
+  those lines to build on a Mac without Xcode's watchOS platform. Keep to that when adding to it.
+- Installing a build on a simulated iPhone doesn't put its watch app on the watch, and removes one put there by hand. Install
+  the iPhone app first, then `Hermit.app/Watch/HermitWatch.app` on the watch.
+
 ## Contact names for Messages
 
 - `imsg` resolves names through the Contacts framework, and macOS only grants that to a process that can

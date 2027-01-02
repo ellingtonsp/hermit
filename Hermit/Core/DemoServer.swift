@@ -359,7 +359,12 @@ enum DemoServer {
         case (false, "pair/new"):
             return ["bots": [Any](), "unready": [Any]()]
         case (false, "inbox/state"):
-            return ["items": DemoData.inbox.values.map(inboxRow)]
+            let answered = memory.answered
+            return ["items": DemoData.inbox.values.map { state in
+                var state = state
+                if answered.contains(state.session) { state.needs.removeAll { $0.kind == "approval" } }
+                return inboxRow(state)
+            }]
         case (true, "calls"):
             return ["calls": [Any]()]
         case (true, "faces"):
@@ -610,6 +615,8 @@ enum DemoServer {
                                       var entry: [String: Any] = ["kind": need.kind, "title": need.title]
                                       entry["card"] = need.card
                                       entry["due"] = need.due
+                                      entry["prompt"] = need.prompt
+                                      entry["generation"] = need.generation
                                       return entry
                                   }]
         row["upcoming"] = (state.upcoming ?? []).map { need -> [String: Any] in

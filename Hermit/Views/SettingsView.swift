@@ -82,6 +82,7 @@ struct SettingsView: View {
                             ToggleRow(title: "Require \(Self.unlockName)",
                                       subtitle: Device.isMac ? "Before Hermit shows your chats" : "Before Hermit shows your chats. Also hides them in the app switcher.",
                                       isOn: $appLock)
+                            WatchApprovalsRow()
                         }
                         scope("For this \(Device.name).")
 

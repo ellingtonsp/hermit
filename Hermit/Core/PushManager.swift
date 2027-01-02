@@ -15,6 +15,10 @@ final class PushManager: UIResponder, UIApplicationDelegate, UNUserNotificationC
         NotificationActions.register()
         // First, so a bot's call that woke the app is delivered.
         IncomingCalls.shared.start()
+        #if !targetEnvironment(macCatalyst)
+        // At once too, since a message from the watch can be what woke the app.
+        WatchLine.shared.start()
+        #endif
         Task { @MainActor in
             LiveActivities.listen()
             BotActionIntent.arrived = { AppStore.shared.takeBotAction() }

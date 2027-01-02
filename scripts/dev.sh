@@ -38,7 +38,9 @@ configuration=Release
 [[ "${1:-}" == --debug ]] && configuration=Debug
 start=$SECONDS
 scripts/fetch-webrtc.sh >/dev/null
-xcodebuild -project Hermit.xcodeproj -scheme Hermit -configuration $configuration -destination "id=$device" \
+# Its watch app goes along inside it, when this Mac can build that.
+project=$(scripts/watch-project.sh)
+xcodebuild -project $project -scheme Hermit -configuration $configuration -destination "id=$device" \
     -derivedDataPath build/dev -allowProvisioningUpdates \
     HERMIT_ID=$id HERMIT_NAME="Hermit Dev" HERMIT_ICON=AppIconDev build 2>&1 |
     grep -E ' error:|warning: .*[Pp]rovision|\*\* BUILD' | sort -u | cut -c1-220

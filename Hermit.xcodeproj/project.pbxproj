@@ -5,6 +5,20 @@
 	};
 	objectVersion = 77;
 	objects = {
+		990000000000000000000001 /* HermitWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HermitWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		990000000000000000000002 /* HermitWatch */ = {isa = PBXFileSystemSynchronizedRootGroup; path = HermitWatch; sourceTree = "<group>"; };
+		F1000000000000000000000F /* WatchShared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = WatchShared; sourceTree = "<group>"; };
+		990000000000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		990000000000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		990000000000000000000005 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		990000000000000000000006 /* HermitWatch */ = {isa = PBXNativeTarget; buildConfigurationList = 990000000000000000000007; buildPhases = (990000000000000000000004, 990000000000000000000003, 990000000000000000000005); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (990000000000000000000002, F1000000000000000000000F); name = HermitWatch; productName = HermitWatch; productReference = 990000000000000000000001; productType = "com.apple.product-type.application"; };
+		990000000000000000000007 = {isa = XCConfigurationList; buildConfigurations = (990000000000000000000008, 990000000000000000000009); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		990000000000000000000008 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 61; DEVELOPMENT_TEAM = 625KS7SUF9; ENABLE_PREVIEWS = YES; GENERATE_INFOPLIST_FILE = YES; HERMIT_ICON = AppIcon; ASSETCATALOG_COMPILER_APPICON_NAME = "$(HERMIT_ICON)"; HERMIT_NAME = Hermit; INFOPLIST_KEY_CFBundleDisplayName = "$(HERMIT_NAME)"; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown"; INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(HERMIT_ID)"; INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; MARKETING_VERSION = 1.5; HERMIT_ID = com.ellington.hermit; PRODUCT_BUNDLE_IDENTIFIER = "$(HERMIT_ID).watchkitapp"; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = watchos; SKIP_INSTALL = YES; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = 4; WATCHOS_DEPLOYMENT_TARGET = 11.0; }; name = Debug; };
+		990000000000000000000009 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 61; DEVELOPMENT_TEAM = 625KS7SUF9; ENABLE_PREVIEWS = YES; GENERATE_INFOPLIST_FILE = YES; HERMIT_ICON = AppIcon; ASSETCATALOG_COMPILER_APPICON_NAME = "$(HERMIT_ICON)"; HERMIT_NAME = Hermit; INFOPLIST_KEY_CFBundleDisplayName = "$(HERMIT_NAME)"; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown"; INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(HERMIT_ID)"; INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; MARKETING_VERSION = 1.5; HERMIT_ID = com.ellington.hermit; PRODUCT_BUNDLE_IDENTIFIER = "$(HERMIT_ID).watchkitapp"; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = watchos; SKIP_INSTALL = YES; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = 4; WATCHOS_DEPLOYMENT_TARGET = 11.0; }; name = Release; };
+		99000000000000000000000A /* HermitWatch.app in Embed */ = {isa = PBXBuildFile; fileRef = 990000000000000000000001; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		99000000000000000000000B /* Embed Watch Content */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = "$(CONTENTS_FOLDER_PATH)/Watch"; dstSubfolderSpec = 16; files = (99000000000000000000000A); name = "Embed Watch Content"; runOnlyForDeploymentPostprocessing = 0; };
+		99000000000000000000000C = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000009; proxyType = 1; remoteGlobalIDString = 990000000000000000000006; remoteInfo = HermitWatch; };
+		99000000000000000000000D = {isa = PBXTargetDependency; platformFilters = (ios, ); target = 990000000000000000000006; targetProxy = 99000000000000000000000C; };
 		F10000000000000000000001 /* HermitLive.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HermitLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		F10000000000000000000002 /* HermitLive */ = {isa = PBXFileSystemSynchronizedRootGroup; path = HermitLive; sourceTree = "<group>"; };
 		F10000000000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -113,15 +127,15 @@
 		A10000000000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (D10000000000000000000005, D20000000000000000000003, D20000000000000000000006); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000005 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		A10000000000000000000006 = {isa = PBXGroup; children = (A10000000000000000000002, B10000000000000000000002, C10000000000000000000002, E10000000000000000000002, F10000000000000000000002, F1000000000000000000000E, D10000000000000000000004, A10000000000000000000007); sourceTree = "<group>"; };
-		A10000000000000000000007 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000001, B10000000000000000000001, C10000000000000000000001, E10000000000000000000001, F10000000000000000000001); name = Products; sourceTree = "<group>"; };
+		A10000000000000000000006 = {isa = PBXGroup; children = (A10000000000000000000002, B10000000000000000000002, C10000000000000000000002, E10000000000000000000002, F10000000000000000000002, F1000000000000000000000E, F1000000000000000000000F, 990000000000000000000002, D10000000000000000000004, A10000000000000000000007); sourceTree = "<group>"; };
+		A10000000000000000000007 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000001, B10000000000000000000001, C10000000000000000000001, E10000000000000000000001, F10000000000000000000001, 990000000000000000000001); name = Products; sourceTree = "<group>"; };
 		A10000000000000000000008 /* Hermit */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A1000000000000000000000B;
-			buildPhases = (A10000000000000000000004, A10000000000000000000003, A10000000000000000000005, B1000000000000000000000B, D10000000000000000000007);
+			buildPhases = (A10000000000000000000004, A10000000000000000000003, A10000000000000000000005, B1000000000000000000000B, D10000000000000000000007, 99000000000000000000000B);
 			buildRules = ();
-			dependencies = (B1000000000000000000000D, C1000000000000000000000D, F1000000000000000000000D);
-			fileSystemSynchronizedGroups = (A10000000000000000000002, F1000000000000000000000E);
+			dependencies = (B1000000000000000000000D, C1000000000000000000000D, F1000000000000000000000D, 99000000000000000000000D);
+			fileSystemSynchronizedGroups = (A10000000000000000000002, F1000000000000000000000E, F1000000000000000000000F);
 			name = Hermit;
 			packageProductDependencies = (D20000000000000000000002, D20000000000000000000005);
 			productName = Hermit;
@@ -142,7 +156,7 @@
 			productRefGroup = A10000000000000000000007;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A10000000000000000000008, B10000000000000000000006, C10000000000000000000006, E10000000000000000000006, F10000000000000000000006);
+			targets = (A10000000000000000000008, B10000000000000000000006, C10000000000000000000006, E10000000000000000000006, F10000000000000000000006, 990000000000000000000006);
 		};
 		A1000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000C, A1000000000000000000000D); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A1000000000000000000000B = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000E, A1000000000000000000000F); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };

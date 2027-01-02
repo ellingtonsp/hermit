@@ -154,6 +154,9 @@ Bot browser on; `HERMES_BROWSER_PIP=out` also sends it to the system's picture i
 `docs/MAC-SCREEN.md`); a test bridge needs `integration_on("macScreen")` swapped on.
 `HERMES_SCREEN=android-setup` opens the Android phone's setup, `android-phone` its live view and `android-pip` its small
 picture, and `HERMES_ANDROID=new|getting|failed|ready` shows the setup in that state (see `docs/ANDROID-PHONE.md`).
+On a watch simulator `HERMES_WATCH=needs` shows that screen of the watch app with no iPhone (others: `old`, `partly`, `then`,
+`checking`, `phone`, `noapp`, `locked`, `unpaired`, `signedout`, `question`, `caught`), and `HERMES_WATCH_UNLOCKED=1`
+passes its wrist check.
 `HERMES_SIDEWAYS=1` turns an iPhone simulator on its side as any live view opens.
 `HERMES_TERMINAL=1` shows the terminal button without a
 device key; the bridge still needs one, so a test bridge has to swap `terminal_allowed` and point
@@ -186,7 +189,8 @@ once on a fresh clone, since `Vendor/` is gitignored and Xcode's package resolve
 - Bridge: HTTP 8650, UDP 8651, state in `~/.hermes/app-bridge/`.
 - The project file is hand-written and uses synchronized groups, so new files in a target folder are
   picked up without editing it. Targets: Hermit, HermitNotifications, HermitShare, HermitLive (iOS only),
-  HermitTests. `Shared/` is one group in both the app and HermitLive.
+  HermitWatch (iOS only), HermitTests. `Shared/` is one group in both the app and HermitLive, and `WatchShared/` in
+  both the app and HermitWatch.
 - Gateway features the bridge uses go through `gateway_rpc`, which takes a home for standalone profiles:
   groups, profiles, models, and connectors (`mcp.servers.*` and `mcp.catalog`).
 

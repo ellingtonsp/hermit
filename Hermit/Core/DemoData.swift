@@ -179,6 +179,9 @@ enum DemoData {
             return (session, InboxState(session: session, unread: unread, working: working, needs: need.map { [$0] } ?? [],
                                         upcoming: upcoming))
         }
+        var rollback = InboxState.Need(kind: "approval", title: "Roll back checkout")
+        rollback.prompt = "a"
+        rollback.generation = 1
         func day(_ days: Double) -> String { CardDay.string(Date(timeIntervalSinceNow: days * 86_400)) }
         return Dictionary(uniqueKeysWithValues: [
             state("default", unread: 1, need: .init(kind: "draft", title: "Re: Contoso renewal terms", card: "106", due: day(0)),
@@ -190,7 +193,7 @@ enum DemoData {
                                 .init(label: "Send", style: "primary", message: "Send the draft.")]), due: day(12))]),
             state("family", unread: 2, need: .init(kind: "question", title: "Book the airport transfer for Friday?", card: "206")),
             state("research", working: true),
-            state("devops", need: .init(kind: "approval", title: "Roll back checkout")),
+            state("devops", need: rollback),
             state("product", upcoming: [.init(kind: "question", title: "Which features go in the spring release?", card: "590", full: RichCard(
                 app: "Question", title: "Which features go in the spring release?",
                 actions: [.init(label: "Search first", style: "option", message: "Search first."),

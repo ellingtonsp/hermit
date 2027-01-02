@@ -62,7 +62,10 @@ struct HermitApp: App {
                 if !Device.isMac, lock.isLocked { LockWindows.shared.show(true, lock: lock) }
                 if asks { Task { await lock.ask() } }
             }
-            .onChange(of: lockOn, initial: true) { store.lockChanged() }
+            .onChange(of: lockOn, initial: true) {
+                store.lockChanged()
+                store.wrist.lockChanged(store)
+            }
             .task { lock.lock() }
             .task { MacDesktop.setUp() }
             .macUpdates()

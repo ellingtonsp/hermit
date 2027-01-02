@@ -26,6 +26,21 @@ Last updated 2027-01-01. Update this when something is confirmed, breaks, or the
 - **Known limits:** a phone updated and never opened shows notifications as before, and a relayed push that comes before the phone's first
   unlock opens Hermit and not its chat.
 
+## Apple Watch app (2027-01-01, app only, not released)
+
+- A watch app that shows what needs you and which bots are working, and answers one-tap approvals through the iPhone. Approving
+  is off until **Approve from Apple Watch** is turned on. No bridge change.
+- **Seen on a paired iPhone and watch simulator, with the demo's data:** the list, an approval in full, the switch appearing in Settings
+  once the watch had Hermit, what the watch says with it off, an Allow, the iPhone's lock replacing what the watch showed, and a look
+  from the watch starting the iPhone app after it was closed. The other screens, and four at a large text size, were looked at with made-up data.
+- **Tested against a stand-in Mac:** an answer sent once, and nothing sent when the switch is off, the lock on, the answer late, the
+  words, generation or project changed, jobs listed, or Hermes out of reach.
+- **Not tested:** any real watch or iPhone, a real bridge, and VoiceOver. A simulated watch has no passcode, so the wrist check was
+  only seen refusing, and the Allow above skipped it.
+- **Only a real watch can show:** the wrist check passing and failing, looks with the iPhone locked in a pocket, how long they take,
+  going out of reach in the middle of an answer, changing between two watches, the taps on the wrist, and what shows with the wrist down.
+- Before it can go on a device, the app IDs `<app ID>.watchkitapp` have to exist at Apple, for Hermit and for Hermit Dev.
+
 ## Build 61 (2027-01-01, needs bridge 0.75.73)
 
 - Released 2027-01-01 to internal TestFlight and as the Mac update, not to outside testers or the App Store.
