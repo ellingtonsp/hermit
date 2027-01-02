@@ -1064,7 +1064,8 @@ struct HermesAPI: Sendable {
 
     func registerDevice(token: String, sandbox: Bool, muted: [String], mutedRoutines: [String] = [],
                         mutedUntil: [String: Double] = [:], callToken: String? = nil, botsCanCall: Bool = false,
-                        ringingRoutines: [String] = [], loudRoutines: [String] = [], liveToken: String? = nil) async throws {
+                        ringingRoutines: [String] = [], loudRoutines: [String] = [], liveToken: String? = nil,
+                        locked: Bool = false) async throws {
         var request = try bridgeRequest("/devices")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1074,6 +1075,8 @@ struct HermesAPI: Sendable {
                                      "loud_routines": loudRoutines, "can": CardCopy.appCan]
         if let callToken { fields["voip_token"] = callToken }
         if let liveToken { fields["live_token"] = liveToken }
+        // Hermit's lock is on here, so a Live Activity's start mustn't name the bot. An older bridge ignores it.
+        if locked { fields["locked"] = true }
         request.httpBody = try JSONSerialization.data(withJSONObject: fields)
         _ = try await send(request)
     }

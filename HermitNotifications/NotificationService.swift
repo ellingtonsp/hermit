@@ -11,6 +11,8 @@ final class NotificationService: UNNotificationServiceExtension {
 
     override func didReceive(_ request: UNNotificationRequest,
                              withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+        // First, so nothing else about it is shown, kept or handed to Siri, and running out of time can't show it either.
+        if Self.lockIsOn { return contentHandler(Self.hidden(Self.opened(request.content))) }
         deliver = contentHandler
         original = request.content
         let content = Self.withChoices(Self.opened(request.content))
@@ -35,6 +37,30 @@ final class NotificationService: UNNotificationServiceExtension {
         interaction.donate { _ in
             contentHandler((try? content.updating(from: intent)) ?? content)
         }
+    }
+
+    /// Whether Hermit's own lock is on: the app leaves an item in the shared keychain while it is (`WidgetLock`).
+    /// Before the phone's first unlock iOS won't read the item out, but still says it's there. Anything else, such
+    /// as no item, means the lock isn't known to be on.
+    private static var lockIsOn: Bool {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "hermes.api-key",
+                                    kSecAttrAccount as String: "hermit.locked", kSecReturnData as String: true]
+        var found: AnyObject?
+        return [errSecSuccess, errSecInteractionNotAllowed].contains(SecItemCopyMatching(query as CFDictionary, &found))
+    }
+
+    /// Only that Hermit has something: no bot, words, face or buttons. What a tap opens stays, and isn't shown.
+    private static func hidden(_ content: UNNotificationContent) -> UNNotificationContent {
+        let copy = content.mutableCopy() as? UNMutableNotificationContent ?? UNMutableNotificationContent()
+        copy.title = "Hermit"
+        copy.subtitle = ""
+        copy.body = "Something came in. Open Hermit to see it."
+        copy.categoryIdentifier = ""
+        // One pile, since a pile for each bot would say how many.
+        copy.threadIdentifier = "hermit"
+        copy.attachments = []
+        copy.userInfo = copy.userInfo.filter { ["profile", "session", "screen"].contains($0.key as? String) }
+        return copy
     }
 
     /// A push through the relay arrives sealed. Without the key, it stays a plain "New message".

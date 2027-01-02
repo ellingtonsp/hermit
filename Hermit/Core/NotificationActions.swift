@@ -111,14 +111,26 @@ enum NotificationActions {
     /// and the app may be closed. A tap opens that chat, with a typed reply back in its composer.
     @MainActor
     private static func say(_ lost: Lost, info: Info) async {
+        let bot = AppStore.shared.bots.first { $0.profile == info.profile && $0.usesBotChat }?.name
+        let content = note(lost, info: info, bot: bot, locked: AppLock.isOn)
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    static func note(_ lost: Lost, info: Info, bot: String?, locked: Bool) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-        content.title = AppStore.shared.bots.first { $0.profile == info.profile && $0.usesBotChat }?.name ?? "Hermit"
-        content.body = body(lost, words: info.words, host: Host.name)
         content.sound = .default
         content.userInfo = userInfo(lost, info: info)
+        // With Hermit's lock on, the same words as any other notification then (`NotificationService`), and no buttons.
+        guard !locked else {
+            content.title = "Hermit"
+            content.body = "Something came in. Open Hermit to see it."
+            return content
+        }
+        content.title = bot ?? "Hermit"
+        content.body = body(lost, words: info.words, host: Host.name)
         // The buttons again, for an approval that still waits. Answering one twice does nothing more.
         if case .approval(_, .failed) = lost { content.categoryIdentifier = approval }
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        return content
     }
 
     static func userInfo(_ lost: Lost, info: Info) -> [String: Any] {

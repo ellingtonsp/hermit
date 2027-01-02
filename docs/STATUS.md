@@ -2,6 +2,27 @@
 
 Last updated 2027-01-01. Update this when something is confirmed, breaks, or the plan changes.
 
+## Small Live Activity, CarPlay widgets and private notifications (2027-01-01, bridge 0.75.74, not released)
+
+- A Live Activity has a small view for a watch's Smart Stack and CarPlay's Dashboard: face, name, one step, a timer, **Needs you** and
+  **Done**. It never shows a request and has no buttons.
+- Hermit, A Bot and Pinned Card are marked as not made for CarPlay. They can still be added there, words and all.
+- With Hermit's Face ID lock on, a notification says only that something came in, with no buttons, and so does the note about an answer
+  that failed. The alert that starts a Live Activity says "Hermit" and "Working", which needs the new bridge.
+- **Tested:** iOS tests of the extension's own code with the lock on and off, for an approval, a question, a reply, the brief and a
+  sealed push it can't open; the lock found already on after an update, and left behind by a deleted app; what the app tells the
+  Mac; and a failed answer's note. Bridge tests of the start alert and of an app that doesn't send the lock. The bridge's whole
+  test run passes with an empty home folder. On a Mac whose live bridge has Only these devices on, nine older dictation and call
+  tests read that setting and fail, with or without this change.
+- **Seen on a simulator:** turning the lock on leaves the note in the shared keychain group and turning it off removes it, and a
+  notification with the blank words opened the right chat after Face ID. `simctl push` doesn't run the extension, so the real
+  hiding of a real push hasn't been seen anywhere.
+- **Looked at:** the small view drawn to pictures in each state, at Apple's sizes for a watch (152, 165 and 184 points wide) and CarPlay
+  (170 and 240), light and dark, with the lock on and off. Plain circles stood in for faces.
+- **Not tested:** a real iPhone, a real Apple Watch, CarPlay or its simulator, the margins each adds around the small view, a real push
+  through the relay or from Apple, and a push before the phone's first unlock.
+- **Not covered by the lock:** a bot's call still shows its name, and sometimes its reason, on the call screen.
+
 ## Build 61 (2027-01-01, needs bridge 0.75.73)
 
 - Released 2027-01-01 to internal TestFlight and as the Mac update, not to outside testers or the App Store.

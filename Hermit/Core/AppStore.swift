@@ -1460,10 +1460,11 @@ final class AppStore {
                                       mutedUntil: mutedUntil, callToken: callToken, botsCanCall: botsCanCall,
                                       ringingRoutines: defaults.stringArray(forKey: "ringingRoutines") ?? [],
                                       loudRoutines: defaults.stringArray(forKey: "loudRoutines") ?? [],
-                                      liveToken: LiveActivities.startToken)
+                                      liveToken: LiveActivities.startToken, locked: AppLock.isOn)
     }
 
-    /// The token that lets the Mac start a Live Activity here, or its removal when they're switched off.
+    /// The token that lets the Mac start a Live Activity here, or its removal when they're switched off, and
+    /// whether that start may name the bot.
     func liveStartChanged() async { await syncDevice() }
 
     /// Reloads every row. A call made while one is running waits for it rather than starting a second, unless

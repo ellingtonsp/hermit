@@ -8,4 +8,14 @@ enum WidgetLock {
     static var isOn: Bool { UserDefaults(suiteName: AppIdentity.group)?.bool(forKey: key) ?? false }
 
     static func set(_ on: Bool) { UserDefaults(suiteName: AppIdentity.group)?.set(on, forKey: key) }
+
+    /// The same for notifications. Their extension has the keychain group and not the app's, so it looks for this
+    /// item, whose being there is the whole message. `NotificationService` spells the same name.
+    private static let noticeAccount = "hermit.locked"
+
+    static var hidesNotices: Bool { Keychain.read(account: noticeAccount) != nil }
+
+    static func setHidesNotices(_ on: Bool) {
+        if on { Keychain.save("on", account: noticeAccount) } else { Keychain.delete(account: noticeAccount) }
+    }
 }

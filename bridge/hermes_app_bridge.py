@@ -2785,14 +2785,16 @@ LIVE_START_SECONDS = 3
 APPLE_EPOCH = 978307200  # ActivityKit reads a date as seconds since 2001
 
 
-def live_start_payload(profile: str, session_id: str, name: str, state: dict) -> dict:
+def live_start_payload(profile: str, session_id: str, name: str, state: dict, locked: bool = False) -> dict:
+    """`locked` is a device with Hermit's own lock on. Its alert names no bot and no step; the app hides the rest when
+    it draws the activity."""
     now = int(time.time())
     return {"aps": {"timestamp": now, "event": "start", "content-state": state,
                     "attributes-type": "BotActivityAttributes",
                     # No color: the phone knows the bot's own.
                     "attributes": {"profile": profile, "session": session_id, "botName": name, "colorHex": "",
                                    "started": now - APPLE_EPOCH},
-                    "alert": {"title": name, "body": state["status"]}}}
+                    "alert": {"title": "Hermit", "body": "Working"} if locked else {"title": name, "body": state["status"]}}}
 
 
 def live_begin(session_id: str) -> None:
@@ -2815,10 +2817,9 @@ def live_begin(session_id: str) -> None:
                                     "icon": live_icon(step.get("tool")), "app": live_app(profile, step.get("tool")) or page_site(step.get("tool"), step.get("detail"))}
         state = live_working(entry)
     name = bot_info(profile, homes()[profile])["title"] or profile.replace("-", " ").title()
-    payload = live_start_payload(profile, session_id, name, state)
     for device in devices:
         live_post({"token": device["live_token"], "sandbox": device.get("sandbox"), "topic": device.get("topic")},
-                  payload, 10)
+                  live_start_payload(profile, session_id, name, state, locked=device.get("locked") is True), 10)
 
 
 def approval_push(session_id: str, payload: dict, generation: int | None) -> dict:
@@ -19116,6 +19117,8 @@ class Handler(BaseHTTPRequestHandler):
                  "muted_routines": muted_routines, "muted_until": muted_until,
                  "rings": bool(body.get("rings")), "ringing_routines": ringing,
                  **({"loud_routines": [str(name)[:200] for name in loud][:200]} if isinstance(loud, list) else {}),
+                 # Hermit's own lock is on there, so what's written here for its Lock Screen names no bot.
+                 **({"locked": True} if body.get("locked") is True else {}),
                  # What this version of the app can do, which the plugin reads before a card relies on it.
                  "can": [name for name in (body.get("can") or [])[:20] if isinstance(name, str) and re.fullmatch(r"[a-z-]{1,24}", name)],
                  **({"voip_token": voip_token} if re.fullmatch(r"[0-9a-f]{32,200}", voip_token) else {}),

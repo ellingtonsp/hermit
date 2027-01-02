@@ -4329,6 +4329,14 @@ class LiveActivityTests(unittest.TestCase):
         self.post.assert_not_called()
         self.assertEqual(bridge.live["s2"]["status"], "Looking that up")
 
+    def test_a_device_with_hermits_lock_on_gets_a_start_that_names_no_bot(self):
+        self.begin([{"token": "d1", "live_token": "aa", "locked": True}, {"token": "d2", "live_token": "bb"}])
+        alerts = {call.args[0]["token"]: call.args[1]["aps"]["alert"] for call in self.post.call_args_list}
+        # The second is an app from before this, or one with the lock off.
+        self.assertEqual(alerts, {"aa": {"title": "Hermit", "body": "Working"}, "bb": {"title": "Family", "body": "Thinking"}})
+        # The app needs the rest to open the right chat, and hides it as it draws.
+        self.assertEqual(self.post.call_args_list[0].args[1]["aps"]["attributes"]["session"], "s2")
+
     def test_the_app_starting_one_first_or_watching_the_chat_means_no_second(self):
         bridge.live["s2"] = {"token": "ab", "profile": "family"}
         self.begin([{"token": "d1", "live_token": "aa"}])
@@ -13757,6 +13765,18 @@ class InformationCardTests(unittest.TestCase):
             return saved[0]["can"]
         self.assertEqual(registered(can=["copy", "Not This", 5]), ["copy"])
         self.assertEqual(registered(), [])  # an older app
+
+    def test_an_app_says_its_lock_is_on_when_it_registers(self):
+        def registered(**fields):
+            handler, saved = mock.Mock(), []
+            handler.body.return_value = json.dumps({"token": "a" * 64, **fields}).encode()
+            with mock.patch.object(bridge, "authorized", return_value=True), mock.patch.object(bridge, "load_devices", return_value=[]), \
+                    mock.patch.object(bridge, "save_devices", side_effect=saved.extend):
+                bridge.Handler.register_device(handler, "Bearer k")
+            return saved[0]
+        self.assertIs(registered(locked=True)["locked"], True)
+        for fields in ({}, {"locked": False}, {"locked": "yes"}):  # the first is an older app
+            self.assertNotIn("locked", registered(**fields))
 
     def test_a_page_to_type_into_waits_even_if_called_information(self):
         card = {"card": {"app": "Browser", "title": "Enter the code", "info": True, "browser": {"site": "https://example.com"}}}

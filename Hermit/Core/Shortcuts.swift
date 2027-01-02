@@ -1,5 +1,6 @@
 import AppIntents
 import SwiftUI
+import UserNotifications
 #if canImport(WidgetKit)
 import WidgetKit
 #endif
@@ -27,12 +28,24 @@ extension AppStore {
 
     /// The lock was turned on or off, or this is the first launch since widgets followed it.
     func lockChanged() {
+        noticesFollowLock()
         guard WidgetLock.isOn != AppLock.isOn else { return }
         WidgetLock.set(AppLock.isOn)
         Pins.share()
         publishSnapshot()
         Self.redrawWidgets()
         LiveActivities.redraw()
+    }
+
+    /// Checked on its own, not with the widgets' note: an update can find the lock already on, and a note in the
+    /// keychain outlives deleting the app.
+    private func noticesFollowLock() {
+        guard WidgetLock.hidesNotices != AppLock.isOn else { return }
+        WidgetLock.setHidesNotices(AppLock.isOn)
+        // Those already showing have names, words and buttons.
+        if AppLock.isOn { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
+        // The Mac writes the alert that starts a Live Activity, so it has to be told.
+        Task { await liveStartChanged() }
     }
 
     private static func redrawWidgets() {
