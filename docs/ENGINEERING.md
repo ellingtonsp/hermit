@@ -1149,10 +1149,16 @@ is everything the two say to each other.
 - The reply and error closures must be `@Sendable`. Otherwise Swift takes them for the main actor's, and the app crashes when
   WatchConnectivity calls them from its own thread. It compiled without a warning.
 - The inbox's `title` for an approval is cut at 120 characters and leaves out the command, so nobody should approve from it.
-  The phone reads `/controls` for the whole request, and sends one over 4,000 characters to the iPhone.
+  The phone reads `/controls` for the whole request. One the watch can't show whole is answered on the iPhone: over 4,000
+  characters, a field that can't be read, a file's changes (`file_diff`, `edit`), an `effect`, or Hermes's own "partial preview"
+  of a long write (`PendingControl.isIncomplete`).
+- The bridge looks for a private project's name in an approval's whole description and command (0.75.75). Before, only in the
+  first 120 characters of the description, and the watch shows all of both.
+- On an approval's alert Deny comes first and isn't marked destructive, so it isn't red. Double Tap on a watch takes the first
+  action that isn't destructive, which was Allow.
 - An answer carries what was on the watch's screen. The phone refuses it if it's over 20 seconds old, if the switch is off or
-  the lock on, or if the prompt, its generation or any of its words have changed. It checks the lock, switch and server again after
-  asking Hermes. Then `ApprovalAnswer` sends it once, as for the Lock Screen.
+  the lock on, or if the prompt, its generation or any of its words have changed. After asking Hermes it checks the lock, switch and
+  server again, and that the bot is still there, not hidden and in the same chat. Then `ApprovalAnswer` sends it once, as for the Lock Screen.
 - Once an answer has left the watch, any error or silence is "may not have gone through". Only the phone's own word settles it.
 - The wrist check (`deviceOwnerAuthenticationWithWristDetection`) runs on the watch, and the phone can't confirm it did. A
   simulated watch has no passcode, so a debug build there takes `HERMES_WATCH_UNLOCKED=1`.

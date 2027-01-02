@@ -1,3 +1,4 @@
+import CryptoKit
 import Observation
 import SwiftUI
 import UIKit
@@ -26,6 +27,8 @@ final class WatchRelay {
 
     /// An answer from Hermes, at every poll. An older one than the last is left out.
     func note(_ states: [InboxState], checked: Date, store: AppStore) {
+        // Every poll of Home's comes through here, mostly with no watch to tell, and never one on a Mac.
+        guard hasWatch else { return }
         guard store.wristState == .ready else { return share(store) }
         if let last, let before = last.checked, before > checked, before <= .now { return }
         last = WristSummary(states: states, bots: store.sortedBots, checked: checked, store: store)
@@ -78,7 +81,7 @@ extension WristSummary {
             let shown = isHidden ? nil : Bot(bot)
             for (index, need) in state.needs.enumerated() {
                 let mark = need.prompt ?? need.card ?? "\(need.kind)-\(index)"
-                needs.append(Need(id: "\(bot.id)/\(mark)", bot: shown, kind: need.kind, title: isPrivate || isHidden ? "" : need.title,
+                needs.append(Need(id: Self.opaque("\(bot.id)/\(mark)"), bot: shown, kind: need.kind, title: isPrivate || isHidden ? "" : need.title,
                                   isPrivate: isPrivate, prompt: isHidden ? nil : bot.oneTap(need, in: state)?.prompt))
             }
             if state.working, state.needs.isEmpty, let shown { working.append(shown) }
@@ -87,6 +90,12 @@ extension WristSummary {
         needs = needs.filter { $0.prompt != nil } + needs.filter { $0.prompt == nil }
         self.init(state: .ready, needs: Array(needs.prefix(Self.most)), more: max(0, needs.count - Self.most), working: working,
                   missed: missed, checked: checked, made: .now, approves: WatchRelay.approves, isDemo: store.isDemo)
+    }
+
+    /// The same for the same need at every check, and unreadable: a card's mark can hold words of its own, and the watch
+    /// saves this.
+    private static func opaque(_ mark: String) -> String {
+        SHA256.hash(data: Data(mark.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     /// A message to the watch holds 64 KB, and nobody reads this many on a wrist.
@@ -190,9 +199,13 @@ extension AppStore {
         async let controls = SiriAnswers.within(Self.wristPatience) { try await api.controls(session: session) }
         guard let states = try? await inbox, let pending = try? await controls.pending,
               let state = states.first(where: { $0.session == session }) else { return (.unreachable, session, nil) }
+        // The bot can be hidden, removed or moved to another chat while Hermes is asked. Nothing waits after this.
+        guard let bot = bots.first(where: { $0.id == id }), bot.sessionId == session else { return (.gone, session, nil) }
+        if bot.hidden == true { return (.elsewhere(.hidden), session, nil) }
         guard let control = pending.first(where: { $0.promptId == prompt }) else { return (.gone, session, nil) }
         let need = state.needs.first { $0.prompt == prompt }
         if state.private == true { return (.elsewhere(.privateProject), session, nil) }
+        if control.isIncomplete { return (.elsewhere(.long), session, nil) }
         guard control.kind == "approval", !control.choosesJobs, let need, let oneTap = bot.oneTap(need, in: state),
               oneTap.generation == control.executionGeneration else { return (.elsewhere(.choose), session, nil) }
         let approval = WristApproval(bot: id, prompt: prompt, generation: oneTap.generation,
@@ -255,6 +268,27 @@ extension WristOutcome {
 
 // MARK: - The connection
 
+/// One message's reply and background time, each used once, whether the work finishes or iOS calls time first.
+@MainActor
+final class WristTurn {
+    private var reply: (([String: Any]) -> Void)?
+    var ending: (() -> Void)?
+
+    init(reply: @escaping ([String: Any]) -> Void) { self.reply = reply }
+
+    func say(_ message: [String: Any]) {
+        reply?(message)
+        reply = nil
+    }
+
+    /// With nothing said yet, an empty reply, which the watch takes as no word of how it went.
+    func end() {
+        say([:])
+        ending?()
+        ending = nil
+    }
+}
+
 #if !targetEnvironment(macCatalyst)
 /// The iPhone's end of WatchConnectivity. Only messages that wait for a reply are taken, so nothing can be queued.
 final class WatchLine: NSObject, WCSessionDelegate, Sendable {
@@ -299,13 +333,13 @@ final class WatchLine: NSObject, WCSessionDelegate, Sendable {
         nonisolated(unsafe) let reply = replyHandler
         Task { @MainActor in
             // The message may have woken the app, which iOS would put back to sleep in the middle of asking Hermes.
-            var task = UIBackgroundTaskIdentifier.invalid
-            task = UIApplication.shared.beginBackgroundTask(withName: "Apple Watch") { UIApplication.shared.endBackgroundTask(task) }
-            let answer = await AppStore.shared.answer(ask)
-            reply(WristWire.pack(answer))
+            let turn = WristTurn(reply: reply)
+            let task = UIApplication.shared.beginBackgroundTask(withName: "Apple Watch") { turn.end() }
+            turn.ending = { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+            turn.say(WristWire.pack(await AppStore.shared.answer(ask)))
             // Home, the widgets and the watch's own copy, now that it's answered.
             if case .answer = ask { await AppStore.shared.refreshInbox() }
-            UIApplication.shared.endBackgroundTask(task)
+            turn.end()
         }
     }
 }

@@ -11,7 +11,8 @@ struct WristGlance: Equatable, Sendable {
     /// How long a check may stand on a watch face.
     static let lasts: TimeInterval = 15 * 60
 
-    init(_ summary: WristSummary?, now: Date) {
+    /// `failed` is when a check last didn't work.
+    init(_ summary: WristSummary?, failed: Date? = nil, now: Date) {
         mark = .unknown
         guard let summary else { return }
         if summary.state == .locked { mark = .locked }
@@ -19,6 +20,8 @@ struct WristGlance: Equatable, Sendable {
               checked.timeIntervalSince(now) < 60 else { return }
         // Nothing found in a check that missed a bot isn't nothing.
         if summary.count == 0, summary.missed > 0 { return }
+        // Nor is nothing found before one that failed.
+        if summary.count == 0, let failed, failed > checked { return }
         mark = .count(summary.count)
         first = summary.needs.first
     }
@@ -41,6 +44,11 @@ struct WristGlance: Equatable, Sendable {
     }
 
     static func save(_ summary: WristSummary) { store?.set(try? JSONEncoder().encode(summary.kept), forKey: "summary") }
+
+    static func saveFailure(at date: Date = .now) { store?.set(date, forKey: "failed") }
+
+    /// What a watch face shows at `now`, from what's saved.
+    static func current(_ now: Date) -> WristGlance { WristGlance(saved(), failed: store?.object(forKey: "failed") as? Date, now: now) }
 
     static func saved() -> WristSummary? {
         store?.data(forKey: "summary").flatMap { try? JSONDecoder().decode(WristSummary.self, from: $0) }

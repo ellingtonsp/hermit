@@ -15,6 +15,8 @@ final class PhoneLink {
     private(set) var faces: [UUID: WristFace] = [:]
     /// An answer that didn't go through, or may not have, after its request had left the screen.
     var unsaid: String?
+    /// Allow or Deny was tapped on the request on screen, which stays until it's known how that went.
+    var answering = false
     @ObservationIgnored private var facesAsked: Set<UUID> = []
     @ObservationIgnored private let line = PhoneLine()
 
@@ -31,6 +33,7 @@ final class PhoneLink {
         if new.state != .ready {
             faces = [:]
             facesAsked = []
+            unsaid = nil
         }
         WristGlance.save(new)
         WidgetCenter.shared.reloadAllTimelines()
@@ -54,11 +57,17 @@ final class PhoneLink {
                 take(new)
                 problem = nil
             } else {
-                problem = .hermes
+                fail(.hermes)
             }
         } catch {
-            problem = line.hasApp ? .phone : .noApp
+            fail(line.hasApp ? .phone : .noApp)
         }
+    }
+
+    private func fail(_ why: WristProblem) {
+        problem = why
+        WristGlance.saveFailure()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// The whole request, asked for each time it's opened. Nil when the iPhone didn't answer.

@@ -98,6 +98,58 @@ import XCTest
         #expect(mark(nil) == .unknown && mark(WristSummary(state: .signedOut, made: now)) == .unknown)
         #expect(mark(WristSummary(state: .locked, made: now)) == .locked)
         #expect(WristGlance(ready([need()], secondsAgo: 900), now: now).first == nil)
+        // A check that failed since leaves what was waiting, and takes back "caught up".
+        let before = ready(secondsAgo: 60), some = ready([need()], secondsAgo: 60)
+        #expect(WristGlance(before, failed: now, now: now).mark == .unknown)
+        #expect(WristGlance(some, failed: now, now: now).mark == .count(1))
+        #expect(WristGlance(before, failed: now.addingTimeInterval(-120), now: now).mark == .count(0))
+    }
+
+    @Test func whatsOpenGoesOnceItsGonePrivateOrHidden() {
+        let open = need("Export the Acme deal list")
+        #expect(ready([open]).stillShows(open) && ready([open]).kept.stillShows(open))
+        #expect(!ready().stillShows(open))
+        #expect(!WristSummary(state: .locked, made: now).stillShows(open))
+        var changed = open
+        changed.isPrivate = true
+        #expect(!ready([changed]).stillShows(open))
+        changed = open
+        changed.bot = nil
+        #expect(!ready([changed]).stillShows(open))
+    }
+
+    @Test @MainActor func aMessageIsRepliedToAndEndedOnce() {
+        var replies: [Int] = [], ends = 0
+        let late = WristTurn { replies.append($0.count) }
+        late.ending = { ends += 1 }
+        late.end()
+        late.say(["hermit": 1])
+        late.end()
+        #expect(replies == [0] && ends == 1, "iOS called time before the answer")
+        replies = []
+        let usual = WristTurn { replies.append($0.count) }
+        usual.say(["hermit": 1])
+        usual.end()
+        #expect(replies == [1])
+    }
+
+    @Test func aWatchsDoubleTapOnAnApprovalIsNeverAllow() throws {
+        let category = try #require(NotificationActions.categories.first { $0.identifier == NotificationActions.approval })
+        #expect(category.actions.first { !$0.options.contains(.destructive) }?.identifier == "deny")
+        #expect(category.actions.map(\.identifier) == ["deny", "allow"])
+        #expect(category.actions.allSatisfy { $0.options.contains(.authenticationRequired) })
+    }
+
+    @Test func aRequestMissingSomethingIsKnownToBe() throws {
+        func incomplete(_ more: String) throws -> Bool {
+            try JSONDecoder().decode(PendingControl.self, from: Data(#"{"kind": "approval", "prompt_id": "p", "execution_generation": 1\#(more)}"#.utf8)).isIncomplete
+        }
+        #expect(try !incomplete(#", "description": "a", "command": "b""#))
+        #expect(try !incomplete(#", "description": "a", "command": null, "file_diff": null"#))
+        #expect(try incomplete(#", "description": "a", "command": {"b": 1}"#))
+        #expect(try incomplete(#", "description": 5, "command": "b""#))
+        #expect(try incomplete(#", "description": "a", "command": "b", "file_diff": {"path": "c"}"#))
+        #expect(try incomplete(#", "description": "a", "command": "b\n⚠ partial preview: 2,000 characters not shown, check the size"#+"\""))
     }
 
     @Test func agesReadPlainly() {
@@ -120,6 +172,7 @@ extension PairedMacTests {
         let store = AppStore()
         try await pair(store, mac, device: "hd_one")
         UserDefaults.standard.set(true, forKey: WatchRelay.approvesKey)
+        store.wrist.hasWatch = true
         waits(on: mac)
         mac.forget()
         return (store, mac, try XCTUnwrap(store.bots.first { $0.profile == "family" }))
@@ -188,6 +241,8 @@ extension PairedMacTests {
         await refused(.choose, why: "It's about a private project now")
         waits(on: mac, more: #", "jobs": [{"index": 1, "name": "A", "summary": "a"}]"#)
         await refused(.choose, why: "It lists jobs")
+        waits(on: mac, more: #", "file_diff": {"path": "notes.md", "partial": true, "diff": "+a"}"#)
+        await refused(.choose, why: "The watch doesn't show the change to the file")
         inbox(mac, needs: [])
         mac.wait(on: #"{"running": false, "generation": 4, "pending": []}"#)
         await refused(.gone, why: "It's no longer waiting")
@@ -219,6 +274,54 @@ extension PairedMacTests {
             UserDefaults.standard.set(!value, forKey: key)
         }
         XCTAssertTrue(mac.sent("/controls/respond").isEmpty)
+    }
+
+    func testTheBotChangingWhileHermesIsAskedStopsTheAnswer() async throws {
+        let (store, mac, bot) = try await wristStore()
+        for (change, expected) in [({ $0.hidden = true }, WristOutcome.choose), ({ $0.sessionId = "chat-other" }, .gone)] as [((inout Bot) -> Void, WristOutcome)] {
+            store.upsert(bot)
+            mac.hold("/inbox/state")
+            let ask = WristAsk.answer(.init(approval: approval(bot), allow: true, sent: .now))
+            let answering = Task { await store.answer(ask) }
+            for _ in 0..<60 where mac.heldCount == 0 { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(mac.heldCount, 1)
+            var changed = bot
+            change(&changed)
+            store.upsert(changed)
+            mac.letGo()
+            let said = await answering.value
+            XCTAssertEqual(said, .outcome(expected))
+        }
+        XCTAssertTrue(mac.sent("/controls/respond").isEmpty)
+    }
+
+    func testAYesLeftByTheDemoIsNotOneForTheFirstComputer() async throws {
+        let mac = try await mac(keys: ["hd_one"])
+        let store = AppStore()
+        UserDefaults.standard.set(true, forKey: WatchRelay.approvesKey)
+        try await pair(store, mac, device: "hd_one")
+        XCTAssertFalse(WatchRelay.approves)
+    }
+
+    func testWhatTheWatchSavesCantBeReadInItsMarks() async throws {
+        let (store, mac, _) = try await wristStore()
+        inbox(mac, needs: [["kind": "question", "title": "Which price?", "card": "acme-acquisition"]], isPrivate: true)
+        guard case .now(let one?) = await store.answer(.now), case .now(let two?) = await store.answer(.now) else { return XCTFail("No summary") }
+        let text = String(decoding: try JSONEncoder().encode(one.kept), as: UTF8.self)
+        XCTAssertFalse(text.contains("acme"), text)
+        XCTAssertEqual(one.needs.map(\.id), two.needs.map(\.id))
+    }
+
+    func testWithoutAWatchAPollMakesNothingForOne() async throws {
+        let (store, _, _) = try await wristStore()
+        var given = 0
+        store.wrist.send = { _ in given += 1; return true }
+        store.wrist.hasWatch = false
+        store.wrist.note([], checked: .now, store: store)
+        XCTAssertEqual(given, 0)
+        store.wrist.hasWatch = true
+        store.wrist.note([], checked: .now, store: store)
+        XCTAssertEqual(given, 1)
     }
 
     func testAnAnswerWithNoWordBackIsNeitherAndIsSentOnce() async throws {

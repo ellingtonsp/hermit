@@ -13,20 +13,23 @@ enum NotificationActions {
     /// Marks this phone's own note that an answer didn't go through.
     static let failedKey = "failed"
 
-    static func register() {
+    static func register() { UNUserNotificationCenter.current().setNotificationCategories(categories) }
+
+    static var categories: Set<UNNotificationCategory> {
         let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [],
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
         // Approving can run a command on the Mac, so the phone must be unlocked first.
         let allow = UNNotificationAction(identifier: "allow", title: "Allow", options: [.authenticationRequired])
-        let deny = UNNotificationAction(identifier: "deny", title: "Deny", options: [.authenticationRequired, .destructive])
-        UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(identifier: approval, actions: [allow, deny], intentIdentifiers: []),
+        // First, and not marked destructive: Double Tap on a watch takes the first action that isn't.
+        let deny = UNNotificationAction(identifier: "deny", title: "Deny", options: [.authenticationRequired])
+        return [
+            UNNotificationCategory(identifier: approval, actions: [deny, allow], intentIdentifiers: []),
             UNNotificationCategory(identifier: self.reply, actions: [reply], intentIdentifiers: []),
             UNNotificationCategory(identifier: brief, actions: [
                 UNNotificationAction(identifier: "call", title: "Call", options: [.foreground], icon: UNNotificationActionIcon(systemImageName: "phone.fill")),
                 reply,
             ], intentIdentifiers: []),
-        ])
+        ]
     }
 
     /// What a push carried, read before leaving the delegate's thread.

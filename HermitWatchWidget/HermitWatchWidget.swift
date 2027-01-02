@@ -22,15 +22,15 @@ private struct Provider: TimelineProvider {
     func placeholder(in context: Context) -> Entry { Entry(date: .now, glance: WristGlance(nil, now: .now)) }
 
     func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-        completion(Entry(date: .now, glance: WristGlance(WristGlance.saved(), now: .now)))
+        completion(Entry(date: .now, glance: WristGlance.current(.now)))
     }
 
     /// What the last check said, then a dash when it's too old. The watch app reloads this after each new one.
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
         let summary = WristGlance.saved(), now = Date.now
-        var entries = [Entry(date: now, glance: WristGlance(summary, now: now))]
+        var entries = [Entry(date: now, glance: .current(now))]
         if let ends = summary?.checked?.addingTimeInterval(WristGlance.lasts), ends > now {
-            entries.append(Entry(date: ends, glance: WristGlance(summary, now: ends)))
+            entries.append(Entry(date: ends, glance: .current(ends)))
         }
         completion(Timeline(entries: entries, policy: .never))
     }

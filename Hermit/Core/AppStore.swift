@@ -516,6 +516,8 @@ final class AppStore {
         let code = PairingCode(url: code.url, bots: ready)
         let first = isDemo || !isPaired
         if isDemo { disconnect() }
+        // A yes given in the demo, which closing the app there leaves behind, isn't one for this computer.
+        if first { defaults.removeObject(forKey: WatchRelay.approvesKey) }
         let moved = !serverURL.isEmpty && !Self.isSameServer(serverURL, url)
         let held = hasDeviceKey ? bridgeAPI : nil, heldID = defaults.string(forKey: "deviceKeyID")
         // This device's own key is used before any profile key, so one from an earlier pairing stays only if

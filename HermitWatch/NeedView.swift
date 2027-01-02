@@ -13,6 +13,10 @@ struct NeedView: View {
     @State private var busy = false
     @State private var note: String?
 
+    /// As the last check has it. Nil once it's no longer waiting.
+    private var current: WristSummary.Need? { phone.summary?.needs.first { $0.id == need.id } }
+    private var name: String { (current ?? need).name }
+
     enum Stage: Equatable {
         case loading, silent
         case found(WristRequest)
@@ -23,8 +27,8 @@ struct NeedView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    WristBotFace(bot: need.bot, size: 28)
-                    Text(need.name).font(.headline).lineLimit(2)
+                    WristBotFace(bot: (current ?? need).bot, size: 28)
+                    Text(name).font(.headline).lineLimit(2)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
@@ -39,6 +43,7 @@ struct NeedView: View {
             .padding(.horizontal, 4)
         }
         .task { if need.prompt != nil, stage == .loading { await load() } }
+        .onDisappear { phone.answering = false }
     }
 
     @ViewBuilder private var approval: some View {
@@ -48,7 +53,11 @@ struct NeedView: View {
         case .silent:
             small("Your iPhone didn't answer.")
             again
-        case .found(.ready(let approval)): ready(approval)
+        case .found(.ready(let approval)):
+            // Only reached while an answer is on its way, or after one: otherwise the screen is put away.
+            if phone.summary?.stillShows(need) == true { ready(approval) } else if busy { sending } else {
+                small(current?.elsewhere ?? WristOutcome.gone.words(allow: true))
+            }
         case .found(.elsewhere(let why)): small(why.words)
         case .found(.gone): small(WristOutcome.gone.words(allow: true))
         case .found(.unreachable):
@@ -79,7 +88,7 @@ struct NeedView: View {
         if phone.summary?.approves == true {
             if let note { small(note) }
             if busy {
-                HStack(spacing: 8) { ProgressView().frame(width: 22, height: 22); small("Sending…") }.frame(maxWidth: .infinity)
+                sending
             } else {
                 VStack(spacing: 6) {
                     Button { answer(approval, allow: true) } label: { Text("Allow").frame(maxWidth: .infinity) }.tint(.green)
@@ -90,6 +99,10 @@ struct NeedView: View {
         } else {
             small(WristOutcome.turnOn)
         }
+    }
+
+    private var sending: some View {
+        HStack(spacing: 8) { ProgressView().frame(width: 22, height: 22); small("Sending…") }.frame(maxWidth: .infinity)
     }
 
     private var again: some View {
@@ -112,12 +125,16 @@ struct NeedView: View {
     private func answer(_ approval: WristApproval, allow: Bool) {
         guard !busy else { return }
         busy = true
+        phone.answering = true
         note = nil
         Task {
             defer { busy = false }
             switch await PhoneLink.check() {
-            case .cancelled: return note = "Nothing was sent. Unlock your watch to answer."
+            case .cancelled:
+                phone.answering = false
+                return note = "Nothing was sent. Unlock your watch to answer."
             case .unavailable:
+                phone.answering = false
                 return note = "To answer here, give this watch a passcode and turn on Wrist Detection, in the Watch app on your iPhone."
             case .passed: break
             }
@@ -125,7 +142,7 @@ struct NeedView: View {
             stage = .answered(outcome, allow: allow)
             WKInterfaceDevice.current().play(outcome.settled ? .success : .failure)
             if !outcome.settled {
-                if !isShown() { phone.unsaid = "\(need.name): \(outcome.words(allow: allow))" }
+                if !isShown(), phone.summary?.state == .ready { phone.unsaid = "\(name): \(outcome.words(allow: allow))" }
                 return
             }
             await phone.refresh()

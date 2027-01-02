@@ -921,7 +921,7 @@ shows the whole request, and with **Approve from Apple Watch** on in Settings, *
 - The watch needs a passcode and Wrist Detection, and checks that it's unlocked on your wrist for every answer.
 - Everything goes through the iPhone, which has to be in reach. The watch holds no key and no address, and never keeps an
   answer to send later.
-- Questions, lists of jobs, very long requests and anything in a private project are answered on the iPhone.
+- Questions, lists of jobs, changes to files, very long requests and anything in a private project are answered on the iPhone.
 - With Hermit's Face ID lock on, the watch shows only that it's locked.
 - A watch face can show how many things need you, or the first of them. After 15 minutes without a check it shows a dash.
 

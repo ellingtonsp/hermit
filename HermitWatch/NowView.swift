@@ -7,6 +7,11 @@ struct NowView: View {
     @State private var path: [WristSummary.Need] = []
 
     private var isReady: Bool { phone.summary?.state == .ready }
+    /// What's open is gone, or became private or hidden.
+    private var isWithdrawn: Bool {
+        guard let need = path.last, let summary = phone.summary, !phone.answering else { return false }
+        return !summary.stillShows(need)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -29,6 +34,7 @@ struct NowView: View {
             }
         }
         .onChange(of: isReady) { if !isReady { path = [] } }
+        .onChange(of: isWithdrawn) { if isWithdrawn { path = [] } }
         #if DEBUG
         .onAppear { if let need = WatchPreview.opens { path = [need] } }
         #endif

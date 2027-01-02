@@ -71,6 +71,12 @@ struct WristSummary: Codable, Equatable, Sendable {
         return copy
     }
 
+    /// Whether a need opened earlier may stay on screen: still waiting, and not hidden or made private since.
+    func stillShows(_ need: Need) -> Bool {
+        guard state == .ready, let now = needs.first(where: { $0.id == need.id }) else { return false }
+        return now.bot?.id == need.bot?.id && now.isPrivate == need.isPrivate
+    }
+
     /// Whether this should take the place of `old`. A date ahead of now came from a clock that has since been set back.
     func replaces(_ old: WristSummary?, now: Date) -> Bool {
         guard let old, old.made <= now.addingTimeInterval(60) else { return true }
@@ -217,7 +223,7 @@ enum WristRequest: Codable, Equatable, Sendable {
             case .choose: "This one has choices to make. Answer it in Hermit on your iPhone."
             case .privateProject: "This is about a private project. Answer it in Hermit on your iPhone."
             case .hidden: "This is from a bot you've hidden. Answer it in Hermit on your iPhone."
-            case .long: "This request is too long to read here. Answer it in Hermit on your iPhone."
+            case .long: "This request can't be shown in full here. Answer it in Hermit on your iPhone."
             }
         }
     }
