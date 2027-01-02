@@ -35,7 +35,9 @@ extension AppStore {
 
     func wristChat(_ id: UUID) async -> WristChatReply {
         func refusal() -> WristChatReply? {
-            if let closed = wristClosed { return .closed(closed) }
+            // Signed out counts too: what's on the watch must go, and not stay as a look that failed.
+            let state = wristState
+            if state != .ready { return .closed(WristSummary(state: state, made: .now, isDemo: isDemo)) }
             return WatchRelay.chats ? nil : .switchedOff
         }
         if let refusal = refusal() { return refusal }
@@ -61,17 +63,20 @@ extension AppStore {
     }
 
     private func wristDraft(_ look: Look, bot: Bot, mark: String) -> (WristChat, WristWords.Heard) {
-        let model = chat(for: bot)
-        let answered = Decisions.answered(in: look.lines).union(model.answeredCards.keys)
+        let held = chat(for: bot)
+        // The app can still hold the bot's last chat, whose reply and step aren't this one's.
+        let model = held.bot.sessionId == bot.sessionId ? held : nil
+        let answered = Decisions.answered(in: look.lines).union(model?.answeredCards.keys.map { $0 } ?? [])
         // Its turn may have ended while iOS had this app suspended. Then the reply is already in the chat.
         let waitsForReply = look.lines.last { if case .time = $0.kind { false } else { true } }.map { if case .user = $0.kind { true } else { false } } ?? false
-        let isWorking = look.state.working || model.isRunning && (waitsForReply || isDemo)
+        let isRunning = model?.isRunning == true
+        let isWorking = look.state.working || isRunning && (waitsForReply || isDemo)
         var step: String?
         if isWorking {
-            step = look.state.tool.map { ActivityNarrator.fallback(forTool: $0) } ?? (model.isRunning ? model.liveStatus : "Working on it")
+            step = look.state.tool.map { ActivityNarrator.fallback(forTool: $0) } ?? (isRunning ? model?.liveStatus : nil) ?? "Working on it"
         }
         return WristChat.draft(bot: .init(bot), chat: mark, lines: look.lines, needs: look.state.needs, answered: answered,
-                               streaming: isWorking && model.isRunning ? model.streamingText : "", step: step)
+                               streaming: isWorking && isRunning ? model?.streamingText ?? "" : "", step: step)
     }
 
     /// The chat's newest messages and what the Mac says of it, asked for together. Nil when either can't be had.
@@ -88,7 +93,18 @@ extension AppStore {
         return Look(state: state, lines: UnsavedLine.merge(waiting, into: ChatModel.buildLines(rows), rows: rows).lines)
     }
 
-    func warmForWrist(_ id: UUID) async {
+    /// What's worth doing once the watch has its answer: Home, the widgets and the watch's own copy after something was
+    /// said, and a chat that opened there read and caught up, so the first message sent doesn't wait on it.
+    func followUp(_ ask: WristAsk, _ reply: WristReply) async {
+        switch (ask, reply) {
+        case (.answer, _), (.say, _): await refreshInbox()
+        // One that the watch wasn't shown isn't read any further on its account.
+        case (.chat(let id), .chat(.open)): await warmForWrist(id)
+        default: break
+        }
+    }
+
+    private func warmForWrist(_ id: UUID) async {
         guard wristState == .ready, WatchRelay.chats, let bot = wristBot(id) else { return }
         await chat(for: bot).load()
     }
@@ -114,44 +130,67 @@ extension AppStore {
     // MARK: Saying something
 
     func wristSay(_ message: WristMessage) async -> WristSaid {
-        if let known = wrist.said.first(where: { $0.id == message.id }) { return await known.outcome.value }
+        // The same message again is only heard once. Send again has the same ID and a later time, and goes unless it had arrived.
+        while let known = wrist.said.first(where: { $0.id == message.id }) {
+            let outcome = await known.outcome.value
+            if outcome == .sent || known.sent == message.sent { return outcome }
+            wrist.said.removeAll { $0.id == known.id && $0.sent == known.sent }
+        }
         let work = Task { await wristSend(message) }
-        wrist.said = wrist.said.suffix(30) + [(message.id, work)]
+        wrist.said = wrist.said.suffix(30) + [(message.id, message.sent, work)]
         return await work.value
     }
 
     private func wristSend(_ message: WristMessage) async -> WristSaid {
         func refusal() -> WristSaid? {
             if message.isLate(now: .now) { return .late }
-            if wristClosed != nil { return .locked }
+            switch wristState {
+            case .ready: break
+            case .locked: return .locked
+            case .unpaired, .signedOut: return .notSent
+            }
             if !WatchRelay.chats { return .switchedOff }
             guard let bot = bots.first(where: { $0.id == message.bot }), wristMark(bot) == message.chat else { return .moved }
             return bot.hidden == true ? .elsewhere : nil
         }
         if let refusal = refusal() { return refusal }
-        if case .words(let text) = message.body, text.count > WristMessage.limit { return .tooLong }
+        if case .words(let text) = message.body, text.utf8.count > WristMessage.limit { return .tooLong }
         guard let bot = wristBot(message.bot), let session = bot.sessionId, let api = api(for: bot.profile) else { return .elsewhere }
         // Loaded, so the message is matched to its own row later and not to an older one with the same words.
-        async let loaded: Void = chat(for: bot).load()
+        let model = chat(for: bot)
+        async let loaded: Void = model.load()
         let look = await wristLook(bot)
         await loaded
+        // Hermes can have moved the bot to a new chat since the app last had it open. Opening it there catches up the same way.
+        if model.bot.sessionId != session, !model.isRunning { await model.load(force: true) }
         if let refusal = refusal() { return refusal }
         guard let look else { return .notSent }
         if look.state.private == true { return .privateChat }
-        let verdict = await wristVerdict(wristDraft(look, bot: bot, mark: message.chat).1, session: session, api: api)
+        let (shown, words) = wristDraft(look, bot: bot, mark: message.chat)
+        let verdict = await wristVerdict(words, session: session, api: api)
         // Anything can have changed while Hermes was asked. Nothing waits between this and the sending.
         if let refusal = refusal() { return refusal }
         if verdict != .open { return verdict == .privateChat ? .privateChat : .notSent }
-        let model = chat(for: bot)
+        guard model.bot.sessionId == session else { return .moved }
+        let id = message.id.uuidString, isRepeat = message.isRepeat == true
+        var stopped: WristSaid?
+        func mayGoOn() -> Bool {
+            stopped = refusal()
+            return stopped == nil
+        }
         switch message.body {
         case .words(let text):
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .notSent }
-            return WristSaid(await model.deliver(text))
-        case .choice(let id, let mark, let label):
-            guard let card = WristChat.waiting(look.lines, needs: look.state.needs).first(where: { $0.id == id })?.card,
-                  card.wristMark == mark, model.answeredCards[id] == nil, !Decisions.answered(in: look.lines).contains(id) else { return .changed }
-            guard let action = card.wristChoices.first(where: { $0.label == label }) else { return .elsewhere }
-            return WristSaid(await model.answer(action, on: card, id: id))
+            let lost = await model.deliver(ChatModel.withoutDecisions(text), id: id, to: session, isRepeat: isRepeat, mayGoOn: mayGoOn)
+            return stopped ?? WristSaid(lost)
+        case .choice(let asked, let mark, let label):
+            guard let card = WristChat.waiting(look.lines, needs: look.state.needs).first(where: { $0.id == asked })?.card,
+                  card.wristMark == mark, model.answeredCards[asked] == nil, !Decisions.answered(in: look.lines).contains(asked) else { return .changed }
+            // Only from a card whose words were just judged, which an older one behind newer cards wasn't.
+            guard shown.lines.contains(where: { $0.id == asked && $0.asks?.mark == mark }),
+                  let action = card.wristChoices.first(where: { $0.label == label }) else { return .elsewhere }
+            let lost = await model.answer(action, on: card, id: asked, as: id, to: session, isRepeat: isRepeat, mayGoOn: mayGoOn)
+            return stopped ?? WristSaid(lost)
         }
     }
 }
@@ -208,11 +247,16 @@ extension WristChat {
         for line in all where shown.contains(line.id) {
             switch line.kind {
             case .user(let text), .assistant(let text): heard.texts.append(text)
-            case .card(let card): heard.take(card)
+            case .card(let card):
+                heard.take(card)
+                heard.texts.append(Self.words(of: card, waits: false).shown)
             default: break
             }
         }
-        waiting.forEach { heard.take($0.card) }
+        for one in waiting {
+            heard.take(one.card)
+            heard.texts.append(Self.words(of: one.card, waits: true).shown)
+        }
 
         for index in found.indices {
             let (text, isCut) = WristText.cut(found[index].text, to: index == found.indices.last ? Self.long : Self.short)
@@ -221,7 +265,7 @@ extension WristChat {
         }
         // Under the messages, as the chat's own tray of waiting cards is.
         let chat = WristChat(bot: bot, chat: chat, lines: found + waiting.map { Self.card($0.card, id: $0.id, waits: true) },
-                             hasEarlier: hasEarlier, step: step, needsOK: needs.contains { $0.kind == "approval" })
+                             hasEarlier: hasEarlier, step: step.map { WristText.cut($0, to: 200).text }, needsOK: needs.contains { $0.kind == "approval" })
         return (chat.fitted(), heard)
     }
 
@@ -240,12 +284,19 @@ extension WristChat {
         }
     }
 
+    /// What the watch writes on a card, before any is cut. Its parts can make a name together that none of them has alone.
+    private static func words(of card: RichCard, waits: Bool) -> (title: String, detail: String, shown: String) {
+        let title = WristText.plain(card.title ?? card.app ?? "A card")
+        let parts = ([card.subtitle, card.body].compactMap { $0 }.map(WristText.plain) + (card.fields ?? []).map { "\($0.label): \($0.value)" })
+            .filter { !$0.isEmpty }
+        let detail = waits ? parts.joined(separator: "\n") : parts.first?.replacing(/\s+/, with: " ") ?? ""
+        return (title, detail, ([title, detail] + (waits ? card.wristChoices.map(\.label) : [])).joined(separator: "\n"))
+    }
+
     /// A card's title and a short line. One that waits has more of its words, since it's answered from them.
     private static func card(_ card: RichCard, id: String, waits: Bool) -> Line {
-        let title = WristText.cut(WristText.plain(card.title ?? card.app ?? "A card"), to: 200)
-        let words = [card.subtitle, card.body].compactMap { $0 }.map(WristText.plain) + (card.fields ?? []).map { "\($0.label): \($0.value)" }
-        let parts = words.filter { !$0.isEmpty }
-        let detail = WristText.cut(waits ? parts.joined(separator: "\n") : parts.first?.replacing(/\s+/, with: " ") ?? "", to: waits ? 900 : 140)
+        let words = Self.words(of: card, waits: waits)
+        let title = WristText.cut(words.title, to: 200), detail = WristText.cut(words.detail, to: waits ? 900 : 140)
         return Line(id: id, kind: .card, text: title.text, detail: detail.text,
                     isCut: title.isCut || (waits && (detail.isCut || card.blocks?.isEmpty == false)),
                     asks: waits ? Asks(mark: card.wristMark, choices: card.wristChoices.map(\.label)) : nil)

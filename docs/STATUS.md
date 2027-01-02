@@ -14,12 +14,15 @@ Last updated 2027-01-02. Update this when something is confirmed, breaks, or the
   list, Ask a Bot on a watch face, and an open chat put away by the switch, by the iPhone's lock and by leaving the app. Each screen was also looked at with made-up data, some at a large text size.
 - **Tested against a stand-in Mac:** a message sent once however often it arrives; nothing sent when it's late, the switch is off,
   the lock is on, or the chat, card or project changed; a busy bot; no word back; and nothing shown after a failed or missing check.
-  Most of these rules were broken on purpose to see their test fail. Bridge tests cover a private name in an old message, past 600
+  Also Send again after the iPhone app was closed, a bot moved to another chat, a phone that was signed out, and a button that tries to
+  answer another card. Most of these rules were broken on purpose to see their test fail. Bridge tests cover a private name in an old message, past 600
   characters, in your own words and in a card.
 - **Not tested:** any real watch or iPhone, a real bridge or bot, dictation, and VoiceOver. In the simulator the text input opened on the
   keyboard, showed the words and sent them on Done. A chat took up to about 10 seconds to open there, nearly all of it the
   simulators' own link, so the real wait isn't known.
 - **The private check can't catch** a project talked about without its name, a misspelled name, or one split between two messages.
+- **Known limits:** the names of bots and side chats you haven't hidden show on the watch whatever they say, as on widgets. Words that
+  had arrived and are sent again can show twice on the iPhone for a while, though Hermes runs them once.
 
 ## Small Live Activity, CarPlay widgets and private notifications (2027-01-01, bridge 0.75.74, not released)
 

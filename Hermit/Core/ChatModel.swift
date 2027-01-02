@@ -231,8 +231,8 @@ final class ChatModel {
     @ObservationIgnored private var lateSteer: String?
     /// A tool is running and no words have come since. A steer sent now is read when it's done.
     @ObservationIgnored private var isInStep = false
-    /// Who waits to hear how a message went, by its id. Nil means the Mac has it.
-    @ObservationIgnored private var listeners: [String: (Delivery?) -> Void] = [:]
+    /// Who waits to hear how a message from the watch went, by its id, and the chat it's for. Nil means the Mac has it.
+    @ObservationIgnored private var listeners: [String: (session: String, hear: (Delivery?) -> Void)] = [:]
     /// The rows from before this turn.
     @ObservationIgnored private var rowsBefore: Set<String> = []
     /// The reply still in the live row after its turn ended, until the reload brings it as a row.
@@ -775,7 +775,10 @@ final class ChatModel {
 
     /// Sends a message from the Apple Watch the way one typed here goes, and waits to hear whether the Mac took it: nil
     /// when it did. Nothing awaits before it's on its way, so what was checked just before the call still holds.
-    func deliver(_ text: String, card: UnsavedLine.Card? = nil, steers: Bool = false) async -> Delivery? {
+    /// `isRepeat` is for one that may have arrived before: it goes under the same `id`, where Hermes knows it again, and
+    /// never into a turn, where it wouldn't. `mayGoOn` is asked before a second way of sending is tried.
+    func deliver(_ text: String, id: String = UUID().uuidString, to session: String, card: UnsavedLine.Card? = nil, steers: Bool = false,
+                 isRepeat: Bool = false, mayGoOn: () -> Bool = { true }) async -> Delivery? {
         let input = Self.withoutCalls(text.trimmingCharacters(in: .whitespacesAndNewlines))
         if store?.isDemo == true {
             mark(card)
@@ -783,28 +786,28 @@ final class ChatModel {
             settle(card)
             return nil
         }
-        guard api != nil, bot.sessionId != nil, !input.isEmpty else { return .notSent }
+        guard api != nil, bot.sessionId == session, !input.isEmpty else { return .notSent }
         // The same words, sent again by the person after they didn't go. Retry here mustn't send them once more.
         for line in unsaved where line.place == .failed && line.input == input { removePending(line.id) }
         mark(card)
         if isRunning || !tidying.isEmpty {
-            return await give(input, card: card, mode: steers ? .steer : card == nil ? BusySend.forTyping : .queue)
+            return await give(input, id: id, to: session, card: card, mode: isRepeat ? .queue : steers ? .steer : card == nil ? BusySend.forTyping : .queue,
+                              mayGoOn: mayGoOn)
         }
-        let id = UUID().uuidString
         return await withCheckedContinuation { heard in
-            listeners[id] = { heard.resume(returning: $0) }
+            listeners[id] = (session, { heard.resume(returning: $0) })
             send(input, card: card, id: id)
         }
     }
 
-    private func tell(_ id: String, _ delivery: Delivery?) { listeners.removeValue(forKey: id)?(delivery) }
+    private func tell(_ id: String, _ delivery: Delivery?) { listeners.removeValue(forKey: id)?.hear(delivery) }
 
     /// From the watch while the bot works. iOS can suspend this app long before the turn ends, and a message waiting here
     /// would go hours later or be lost, so Hermes gets it now: into the turn, or next in its own line, as a reply typed
     /// on a notification does.
-    private func give(_ input: String, card: UnsavedLine.Card?, mode: BusySend) async -> Delivery? {
-        guard let api, let session = bot.sessionId else { return .notSent }
-        let id = UUID().uuidString, thisTurn = turn
+    private func give(_ input: String, id: String, to session: String, card: UnsavedLine.Card?, mode: BusySend, mayGoOn: () -> Bool) async -> Delivery? {
+        guard let api else { return .notSent }
+        let thisTurn = turn
         show(input, id: id, card: card)
         // Listed as being handed over, which keeps this chat on its session and the queue from sending it too.
         queued.append(QueuedMessage(id: id, input: input))
@@ -816,13 +819,21 @@ final class ChatModel {
         store?.updateSummary(bot, preview: Self.split(input).text, date: .now, read: isVisible)
         var lost: Delivery?
         do {
-            var taken = false
+            var runs = true
             if mode != .queue, isRunning, canCorrect {
-                let status = try await api.correct(session: session, verb: mode == .steer ? "steer" : "redirect", text: input)
-                taken = status == "queued" || status == "redirected"
-                if taken, mode == .interrupt, thisTurn == turn, isRunning { cutOff(by: id) }
+                let answer = try await api.correct(session: session, verb: mode == .steer ? "steer" : "redirect", text: input)
+                if answer.isTaken, mode == .interrupt, thisTurn == turn, isRunning { cutOff(by: id) }
+                // Anything else may have reached the bot, and would be said twice.
+                guard answer.isTaken || answer.neverArrived else { throw URLError(.badServerResponse) }
+                runs = !answer.isTaken
+                // The lock, the switch or the chat can have changed while Hermes answered.
+                if runs, bot.sessionId != session || !mayGoOn() {
+                    lost = .notSent
+                    runs = false
+                    takeAway(id)
+                }
             }
-            if !taken { _ = try await api.startRun(input: input, session: session) }
+            if runs { _ = try await api.startRun(input: input, session: session, key: id) }
         } catch {
             // Its row has already come back, so only the answer was lost.
             if unsaved.contains(where: { $0.id == id }) {
@@ -843,11 +854,13 @@ final class ChatModel {
     }
 
     /// A plain choice on a card, tapped on the watch: the same answer `perform` sends, for the same card.
-    func answer(_ action: RichCard.Action, on card: RichCard, id: String) async -> Delivery? {
-        guard let message = action.message, action.call == nil else { return .notSent }
-        let text = message + "\n" + Self.cardAnswerNote(title: card.title ?? card.app, choice: action.label)
+    func answer(_ action: RichCard.Action, on card: RichCard, id: String, as message: String, to session: String, isRepeat: Bool,
+                mayGoOn: () -> Bool) async -> Delivery? {
+        guard let words = action.message, action.call == nil else { return .notSent }
+        let text = Self.withoutDecisions(words) + "\n" + Self.cardAnswerNote(title: card.title ?? card.app, choice: action.label)
             + Self.decisionNote(token: card.decision?.token ?? id, choice: action.label)
-        return await deliver(text, card: .init(id: id, label: action.label), steers: isRunning && canCorrect && isFromRunningTurn(id))
+        return await deliver(text, id: message, to: session, card: .init(id: id, label: action.label),
+                             steers: isRunning && canCorrect && isFromRunningTurn(id), isRepeat: isRepeat, mayGoOn: mayGoOn)
     }
 
     private nonisolated static let noKey = "This bot has no API key. Pair it again in Settings."
@@ -1013,11 +1026,11 @@ final class ChatModel {
         mark(answer)
         // The card may be far back in the chat, so say which one this answers.
         let title = card(withID: id).flatMap { $0.title ?? $0.app }
-        message += "\n" + Self.cardAnswerNote(title: title, choice: action.label)
+        message = Self.withoutDecisions(message) + "\n" + Self.cardAnswerNote(title: title, choice: action.label)
         message += decisionAnswerNote(onCard: id, choice: action.label)
         if let final {
             editedCards[id] = final
-            message += "\n" + Self.finalDraftMarker + "\n" + Self.describe(final)
+            message += "\n" + Self.finalDraftMarker + "\n" + Self.withoutDecisions(Self.describe(final))
         }
         if let session = bot.sessionId {
             UserDefaults.standard.set(try? JSONEncoder().encode(editedCards), forKey: "editedCards.\(session)")
@@ -1038,7 +1051,7 @@ final class ChatModel {
         mark(answer)
         let title = card(withID: id).flatMap { $0.title ?? $0.app }
         Haptics.tap()
-        send(message + "\n" + Self.cardAnswerNote(title: title, choice: action.label)
+        send(Self.withoutDecisions(message) + "\n" + Self.cardAnswerNote(title: title, choice: action.label)
              + decisionAnswerNote(onCard: id, choice: action.label), mode: mode, card: answer)
     }
 
@@ -1113,7 +1126,7 @@ final class ChatModel {
         var said = job.worked ? "From my card, you did this: \(job.result ?? job.label)." : "This didn't work: \(job.problem ?? job.label)."
         if let link = job.link, !link.isEmpty { said += " \(link)" }
         if let needs = job.needsYou { said += " Still needs me: \(needs)." }
-        send("Let's talk about this. " + said + "\n" + Self.cardAnswerNote(title: title, choice: "Talk about this"))
+        send("Let's talk about this. " + Self.withoutDecisions(said) + "\n" + Self.cardAnswerNote(title: title, choice: "Talk about this"))
     }
 
     /// A button that runs a connector tool. The turn carries only which button on which card; the Mac's plugin
@@ -1144,6 +1157,14 @@ final class ChatModel {
     /// a call in there would run with nobody asked.
     nonisolated static func withoutCalls(_ text: String) -> String {
         text.replacingOccurrences(of: cardCallPrefix, with: "(Card call:")
+    }
+
+    nonisolated static let cardDecisionPrefix = "[Card decision:"
+
+    /// A card's own words with any decision line in them made plain. The plugin takes the first one it finds as the
+    /// answer, so one that a bot wrote into a button would answer another card than the one tapped.
+    nonisolated static func withoutDecisions(_ text: String) -> String {
+        text.replacingOccurrences(of: cardDecisionPrefix, with: "(Card decision:")
     }
 
     /// A message that's being sent again, with the call you said yes to when it's a calling button's. That's its last
@@ -1307,7 +1328,7 @@ final class ChatModel {
     /// Hidden after a card's answer. Without it, "Yes" reads as a reply to the bot's latest message.
     nonisolated static func cardAnswerNote(title: String?, choice: String) -> String {
         let card = title.map { "your card \"\($0)\"" } ?? "your card"
-        return "\(cardAnswerPrefix) this answers \(card), choosing \"\(choice)\". It may be from earlier in the chat. Answer that card, not your latest message.]"
+        return withoutDecisions("\(cardAnswerPrefix) this answers \(card), choosing \"\(choice)\". It may be from earlier in the chat. Answer that card, not your latest message.]")
     }
 
     private func decisionAnswerNote(onCard id: String, choice: String) -> String {
@@ -1317,7 +1338,7 @@ final class ChatModel {
     private nonisolated static func decisionNote(token: String, choice: String) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: ["token": token, "label": choice]),
               let json = String(data: data, encoding: .utf8) else { return "" }
-        return "\n[Card decision: " + json + "]"
+        return "\n" + cardDecisionPrefix + " " + json + "]"
     }
 
     nonisolated static let cardAnswerPrefix = "[Card answer:"
@@ -1555,8 +1576,7 @@ final class ChatModel {
         }
         let thisTurn = turn, card = unsaved.first { $0.id == id }?.card
         Task {
-            let status = try? await api.correct(session: session, verb: mode == .steer ? "steer" : "redirect", text: entry.input)
-            let accepted = status == "queued" || status == "redirected"
+            let accepted = (try? await api.correct(session: session, verb: mode == .steer ? "steer" : "redirect", text: entry.input))?.isTaken == true
             if accepted, mode == .interrupt {
                 // The last words of the reply it cut off are still arriving.
                 if liveConnected { try? await Task.sleep(for: .milliseconds(250)) }
@@ -1859,7 +1879,10 @@ final class ChatModel {
         var live: Task<Void, Never>?
         do {
             let session: String
+            let listener = listeners[message]
             if let existing = bot.sessionId {
+                // Judged and sent for one chat, so it never starts in another.
+                if let listener, listener.session != existing { throw APIError(status: 409, message: "This bot moved to another chat.") }
                 session = existing
             } else {
                 session = try await newSession(for: input, api: api)
@@ -1870,7 +1893,7 @@ final class ChatModel {
             // Only the Bot Chat needs the live feed. Any other session streams through the run itself, and
             // with both, a picked session showed every word twice, interleaved.
             live = bot.followsBotChat ? Task { await followLive(api: api, session: session, turn: thisTurn) } : nil
-            let id = try await api.startRun(input: input, session: session)
+            let id = try await api.startRun(input: input, session: session, key: listener == nil ? UUID().uuidString : message)
             runId = id
             turnSubmitted = true
             settle(card)
@@ -2336,7 +2359,7 @@ final class ChatModel {
         var files: [SentFile] = []
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             if line == finalDraftMarker || line == alreadySentMarker || line == messageSentMarker || line == browserEnteredMarker || line == browserDoneMarker || line == browserCouldNotMarker || line == inviteSentMarker
-                || line.hasPrefix(cardAnswerPrefix) || line.hasPrefix("[Card decision:") || line.hasPrefix(cardCallPrefix) { break }
+                || line.hasPrefix(cardAnswerPrefix) || line.hasPrefix(cardDecisionPrefix) || line.hasPrefix(cardCallPrefix) { break }
             if line.hasPrefix(replyPrefix) || line.hasPrefix(BrowserTile.pageNotePrefix) { continue }
             if let match = line.firstMatch(of: /^\[Attached: (.+) \| (.+)\]$/) {
                 files.append(SentFile(name: String(match.1), path: String(match.2)))

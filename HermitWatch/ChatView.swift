@@ -12,17 +12,8 @@ struct ChatView: View {
     /// The last look failed, and what's shown is from the one before.
     @State private var isStale = false
     @State private var asked = 0
-    @State private var sending = false
-    /// Words on their way, or that didn't go or may not have.
-    @State private var unsent: Unsent?
-    @State private var note: String?
+    @State private var outbox = WristOutbox()
     @State private var suggestion: String?
-
-    private struct Unsent: Equatable {
-        var id = UUID()
-        let words: String
-        var canSendAgain = false
-    }
 
     private var chat: WristChat? { if case .open(let chat)? = reply { chat } else { nil } }
 
@@ -70,7 +61,7 @@ struct ChatView: View {
 
     @ViewBuilder private func open(_ chat: WristChat) -> some View {
         if chat.hasEarlier { small("Earlier messages are on your iPhone.") }
-        if chat.lines.isEmpty, unsent == nil { small("No messages yet.") }
+        if chat.lines.isEmpty, outbox.unsent == nil { small("No messages yet.") }
         ForEach(chat.lines) { line in
             switch line.kind {
             case .you: said(line.text, isCut: line.isCut)
@@ -84,16 +75,18 @@ struct ChatView: View {
             case .card: card(line, in: chat).id(line.id)
             }
         }
-        if let unsent { said(unsent.words, isCut: false).opacity(0.6) }
-        if sending {
+        if let unsent = outbox.unsent { said(unsent.words, isCut: false).opacity(0.6) }
+        if outbox.isSending {
             doing("Sending…")
         } else if let step = chat.step {
             doing(step).accessibilityLabel("\(bot.name) is working. \(step)")
         }
         if chat.needsOK { needsOK }
         if isStale { small("Your iPhone or Hermes didn't answer. This may be out of date.") }
-        if let note { Label(note, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.orange) }
-        if !sending { VStack(spacing: 6) { replies(chat) }.frame(maxWidth: .infinity) }
+        ForEach([outbox.cardNote, outbox.unsent?.note].compactMap { $0 }, id: \.self) { note in
+            Label(note, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.orange)
+        }
+        if !outbox.isSending { VStack(spacing: 6) { replies(chat) }.frame(maxWidth: .infinity) }
     }
 
     private func said(_ text: String, isCut: Bool) -> some View {
@@ -121,11 +114,11 @@ struct ChatView: View {
             if let asks = line.asks {
                 if asks.choices.isEmpty { small("Answer this in Hermit on your iPhone.") }
                 ForEach(asks.choices, id: \.self) { choice in
-                    Button { send(.choice(card: line.id, mark: asks.mark, label: choice), in: chat) } label: {
+                    Button { send(outbox.choose(card: line.id, mark: asks.mark, label: choice, in: chat.chat, bot: bot.id)) } label: {
                         Text(choice).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .disabled(sending)
+                    .disabled(outbox.isSending)
                 }
             }
         }
@@ -145,9 +138,9 @@ struct ChatView: View {
     // MARK: Saying something
 
     @ViewBuilder private func replies(_ chat: WristChat) -> some View {
-        if let unsent, unsent.canSendAgain {
-            Button("Send again") { send(.words(unsent.words), in: chat, id: unsent.id) }
-            Button("Discard", role: .destructive) { self.unsent = nil; note = nil }
+        if outbox.unsent?.canSendAgain == true {
+            Button("Send again") { send(outbox.sendAgain(in: chat.chat, bot: bot.id)) }
+            Button("Discard", role: .destructive) { outbox.discard(in: chat.chat) }
         } else {
             // The system's own screen for dictating, writing or typing. It shows the words, and its button hands them back.
             TextFieldLink(prompt: Text("Message \(bot.name)")) {
@@ -156,7 +149,7 @@ struct ChatView: View {
             .tint(Color(hex: bot.colorHex))
             .buttonStyle(.borderedProminent)
             .foregroundStyle(.black)
-            if unsent == nil, let last = chat.finished {
+            if outbox.unsent == nil, let last = chat.finished {
                 if let suggestion {
                     Button { say(suggestion) } label: { Text(suggestion).font(.footnote).frame(maxWidth: .infinity, alignment: .leading) }
                         .accessibilityLabel("Send: \(suggestion)")
@@ -170,33 +163,23 @@ struct ChatView: View {
     }
 
     private func say(_ text: String) {
-        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, let chat else { return }
-        send(.words(words), in: chat)
+        guard let chat else { return }
+        suggestion = nil
+        send(outbox.say(text, in: chat.chat, bot: bot.id))
     }
 
     /// One at a time, and once for each tap. Nothing is ever sent again without another.
-    private func send(_ body: WristMessage.Body, in chat: WristChat, id: UUID = UUID()) {
-        guard !sending else { return }
-        sending = true
-        note = nil
+    private func send(_ message: WristMessage?) {
+        guard let message else { return }
         suggestion = nil
-        if case .words(let words) = body { unsent = Unsent(id: id, words: words) }
-        let message = WristMessage(id: id, bot: bot.id, chat: chat.chat, body: body, sent: .now)
         Task {
-            defer { sending = false }
-            let heard = await phone.say(message)
-            let said = heard ?? .unsure
+            let said = await phone.say(message)
             WKInterfaceDevice.current().play(said == .sent ? .success : .failure)
-            if said != .sent {
-                note = said.words
-                // With no word back it keeps its id, so an iPhone that did get it says so and doesn't send it twice.
-                if let words = unsent?.words { unsent = Unsent(id: heard == nil ? id : UUID(), words: words, canSendAgain: said.canSendAgain) }
-                if !isShown(), phone.summary?.chats == true { phone.unsaid = "\(bot.name): \(said.words)" }
-            }
+            outbox.heard(said, of: message)
+            if said != .sent, !isShown(), phone.summary?.chats == true { phone.unsaid = "\(bot.name): \((said ?? .unsure).words)" }
             // Until the chat has it, the message keeps its place and an answered card takes no second tap.
             if isShown() { await load() }
-            if said == .sent { unsent = nil }
+            outbox.finish(message, said, in: chat?.chat)
         }
     }
 
@@ -218,13 +201,14 @@ struct ChatView: View {
             small(WristProblem.hermes.words + ".")
             again
         case .switchedOff?: small("Chat from Apple Watch is off in Hermit's settings on your iPhone.")
+        case .closed(let summary)? where summary.state == .signedOut: small("Open Hermit on your iPhone to reconnect to Hermes.")
         case .closed?, .open?: small("Hermit is locked.")
         }
         // Words that didn't go stay until they're sent or let go, even while the chat can't show.
-        if let unsent, !sending {
+        if let unsent = outbox.unsent, !outbox.isSending {
             said(unsent.words, isCut: false)
-            if let note { small(note) }
-            Button("Discard", role: .destructive) { self.unsent = nil; note = nil }
+            if let note = unsent.note { small(note) }
+            Button("Discard", role: .destructive) { outbox.discard(in: nil) }
         }
     }
 
@@ -254,7 +238,8 @@ struct ChatView: View {
             isStale = false
             // No words outlast the lock, the switch or the bot.
             switch found {
-            case .closed?, .switchedOff?, .gone?, .privateChat?: if !sending { unsent = nil; note = nil }
+            case .open(let chat)?: outbox.shows(chat.chat)
+            case .closed?, .switchedOff?, .gone?, .privateChat?: outbox.clear()
             default: break
             }
         }

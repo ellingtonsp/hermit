@@ -6,7 +6,7 @@ import XCTest
 
 /// A stand-in for a Mac running Hermes and the bridge, on a port of this device's own.
 final class FakeMac: @unchecked Sendable {
-    struct Request: Sendable { let path: String, key: String, body: Data }
+    struct Request: Sendable { let path: String, key: String, body: Data, once: String }
 
     private let lock = NSLock()
     private let listener: NWListener
@@ -97,7 +97,7 @@ final class FakeMac: @unchecked Sendable {
             let body = Data(all[end.upperBound...])
             guard body.count >= Int(header("content-length")) ?? 0 else { return self.read(connection, so: all) }
             let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? "/"
-            let request = Request(path: path, key: header("authorization").replacingOccurrences(of: "Bearer ", with: ""), body: body)
+            let request = Request(path: path, key: header("authorization").replacingOccurrences(of: "Bearer ", with: ""), body: body, once: header("idempotency-key"))
             if let quiet = self.lock.withLock({ self.silent }), request.path.hasPrefix(quiet) { return }
             let reply: @Sendable () -> Void = {
                 let (status, answer) = self.answer(request)

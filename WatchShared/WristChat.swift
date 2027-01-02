@@ -85,9 +85,11 @@ struct WristMessage: Codable, Equatable, Sendable {
     var chat: String
     var body: Body
     var sent: Date
+    /// Sent again after one that may have arrived.
+    var isRepeat: Bool?
 
-    /// Longer than anyone dictates, and well inside what a message can hold.
-    static let limit = 4000
+    /// In bytes of UTF-8, as a message's own 64 KB is: longer than anyone dictates, and inside it however it's written.
+    static let limit = 8000
 
     func isLate(now: Date) -> Bool { abs(now.timeIntervalSince(sent)) > WristAnswer.limit }
 }
@@ -117,6 +119,126 @@ enum WristSaid: String, Codable, Equatable, CaseIterable, Sendable {
         case .locked: "Hermit is locked, so nothing was sent."
         case .tooLong: "That's too long to send from here. Nothing was sent."
         }
+    }
+}
+
+/// What's being said from a bot's screen on the watch: words that haven't gone, or may not have, and a card that was
+/// tapped. The two never touch each other.
+struct WristOutbox: Equatable, Sendable {
+    struct Unsent: Equatable, Sendable {
+        /// The same each time these words are sent to one chat, so Hermes knows them again.
+        var id = UUID()
+        let words: String
+        /// The chat they were written in, until the person sends them to another.
+        var chat: String
+        var note: String?
+        var canSendAgain = false
+        /// No word came back, so they may be there already.
+        var isDoubtful = false
+    }
+
+    private(set) var unsent: Unsent?
+    /// How a card's answer went, when it didn't.
+    private(set) var cardNote: String?
+    private(set) var isSending = false
+    /// The chat the person knows they're in. The system's text input can cover the screen while the bot moves to another.
+    private var chat: String?
+    /// The other chat they've been told of.
+    private var toldOf: String?
+    /// A card's answer that may have arrived, to send as the same one if it's tapped again.
+    private var doubtful: WristMessage?
+
+    /// A chat came on screen.
+    mutating func shows(_ mark: String) {
+        if chat == nil { chat = mark }
+        if let unsent, unsent.canSendAgain, unsent.chat != mark, !isSending { tell(of: mark) }
+    }
+
+    private mutating func tell(of mark: String) {
+        toldOf = mark
+        unsent?.note = WristSaid.moved.words
+        unsent?.canSendAgain = true
+    }
+
+    /// The message to send, or nil when the words stay here with a note of why.
+    mutating func say(_ text: String, in mark: String, bot: UUID, now: Date = .now) -> WristMessage? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isSending, !words.isEmpty else { return nil }
+        unsent = Unsent(words: words, chat: chat ?? mark)
+        if words.utf8.count > WristMessage.limit {
+            unsent?.note = WristSaid.tooLong.words
+            return nil
+        }
+        if let chat, chat != mark {
+            tell(of: mark)
+            return nil
+        }
+        return send(bot: bot, now: now)
+    }
+
+    /// Only ever by the person's own tap. To another chat than before, only once they've been told.
+    mutating func sendAgain(in mark: String, bot: UUID, now: Date = .now) -> WristMessage? {
+        guard !isSending, let waiting = unsent, waiting.canSendAgain else { return nil }
+        if waiting.chat != mark {
+            guard toldOf == mark else { tell(of: mark); return nil }
+            unsent = Unsent(words: waiting.words, chat: mark)
+        }
+        chat = mark
+        return send(bot: bot, now: now)
+    }
+
+    private mutating func send(bot: UUID, now: Date) -> WristMessage? {
+        guard let unsent else { return nil }
+        isSending = true
+        self.unsent?.note = nil
+        self.unsent?.canSendAgain = false
+        return WristMessage(id: unsent.id, bot: bot, chat: unsent.chat, body: .words(unsent.words), sent: now, isRepeat: unsent.isDoubtful ? true : nil)
+    }
+
+    mutating func choose(card: String, mark: String, label: String, in chat: String, bot: UUID, now: Date = .now) -> WristMessage? {
+        guard !isSending else { return nil }
+        isSending = true
+        cardNote = nil
+        var message = WristMessage(bot: bot, chat: chat, body: .choice(card: card, mark: mark, label: label), sent: now)
+        if let doubtful, doubtful.chat == chat, doubtful.body == message.body {
+            message.id = doubtful.id
+            message.isRepeat = true
+        }
+        return message
+    }
+
+    /// How it went, or nil when no word came back.
+    mutating func heard(_ said: WristSaid?, of message: WristMessage) {
+        let said = said ?? .unsure
+        switch message.body {
+        case .choice:
+            cardNote = said == .sent ? nil : said.words
+            if said == .unsure { doubtful = message } else if said == .sent { doubtful = nil }
+        case .words:
+            guard said != .sent else { return }
+            unsent?.note = said.words
+            unsent?.canSendAgain = said.canSendAgain
+            if said == .unsure { unsent?.isDoubtful = true }
+        }
+    }
+
+    /// After the chat was read again, so that what was sent holds its place until it's there. `mark` is the chat on screen.
+    mutating func finish(_ message: WristMessage, _ said: WristSaid?, in mark: String?) {
+        isSending = false
+        if case .words = message.body, said == .sent { unsent = nil }
+        if let mark { shows(mark) }
+    }
+
+    /// Lets the words go. The chat on screen is the one they're in from here.
+    mutating func discard(in mark: String?) {
+        unsent = nil
+        chat = mark
+    }
+
+    /// No words outlast the lock, the switch or the bot.
+    mutating func clear() {
+        guard !isSending else { return }
+        self = WristOutbox()
     }
 }
 

@@ -412,7 +412,7 @@ import UIKit
         #expect(helpers.helpers.isEmpty)
         let stopped: HelperStopped = try await api.sessionControl("stop_helper", session: session, fields: ["helper": "x"])
         #expect(!stopped.found)
-        #expect(try await api.correct(session: session, verb: "steer", text: "Shorter.") == "queued")
+        #expect(try await api.correct(session: session, verb: "steer", text: "Shorter.").status == "queued")
         try await api.stopTurn(session: session)
         #expect(try await api.run("demo-run").isTerminal)
         try await api.stop(run: "demo-run")

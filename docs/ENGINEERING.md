@@ -1180,16 +1180,32 @@ Chat from the watch (`WatchChat.swift`, `WristChat.swift`, `ChatView.swift` in `
   lands in between is neither judged nor shown. It covers both sides' messages, a reply still being written, the step, what's waiting,
   the suggestion, and each card whole, its choices included. Markdown goes along both raw and as shown, since a link in the middle of a name hides it.
 - It fails closed. No answer, an error or an unreadable projects file shows no history, and a 404 is a bridge that needs its update.
-  `load_projects` reads a broken file as no projects, so `private_words` reads the files strictly first. A send asks the same again.
+  `load_projects` reads a broken file as no projects, and `bot_cards` leaves out a bot whose database can't be read, which suits
+  their other callers. So `private_words` reads strictly: a file of the wrong shape or a failed read fails the check. A chat that isn't
+  the profile's own is a 409 and never a 404, which would read as an old bridge. A send asks the same again.
+- A card is judged as the watch writes it too, since "Knee" and "Rehab" in a field's two halves make a name only together. Only a card in
+  the copy that was judged can be answered, and not an older one behind three newer.
+- It's about what shows on the wrist. The words being sent, and the names of bots and side chats, which widgets and the watch's
+  list already show, aren't judged.
 - It can't catch a private project talked about without its name, unless the chat's only project cards in the last half hour were
   about it. A name that's misspelled, in another script or split over two messages is missed too, and with Projects off nothing is private.
 - `try?` on a call that returns an optional flattens it, which made "too old to say" and "failed" the same. `wristVerdict` catches instead.
 - **Sending** is `ChatModel.deliver`, which is `send` with word of how it went. While the bot works, `send` keeps a message in the
   app until the turn ends, and iOS may have suspended the app by then. So the watch's goes to Hermes at once: into the turn by the
   person's own setting for a busy bot, or into Hermes's own line, as a reply typed on a notification does.
-- Each tap has an ID, and the phone remembers the last 30 and how they went, so one that arrives twice is sent once. With no word
-  back at all, Send again keeps the ID. After the phone's own "may not have", it's a new message. Retry on the iPhone goes away once the
-  same words are sent from the watch.
+- Each message has an ID, kept by Send again and by the same tap on a card, and it's the run's `Idempotency-Key`. Hermes answers the same
+  key and body with the run it already has, for 24 hours after that run's last change, so nothing runs twice even when the iPhone app was
+  closed in between. Other words under the same key are a 409, so words sent to another chat get a new ID. The phone also remembers the last
+  30 itself. A repeat never goes into a running turn, where there's no key. One that had arrived can show twice on the iPhone until the
+  chat is opened afresh. Retry on the iPhone goes away once the same words are sent from the watch.
+- Hermes's "rejected" for a correction can come after it was delivered. Only with `delivered: false` did no agent see it, and only then is it
+  sent as a run, after the lock, switch and chat are checked again. An older Hermes that leaves `delivered` out gives "may not have gone through".
+- The store's bot and the open `ChatModel`'s can be on different sessions after Hermes moves a bot to a new chat. The send reloads the
+  model, and refuses if it's still on another or in the middle of a turn there. A draft takes nothing live from such a model.
+- On the watch, `WristOutbox` holds unsent words with the chat they were written in. When the bot has moved, even while the text input
+  covered the screen, it says so and waits for another tap. A card's tap never touches them.
+- The plugin takes the first `[Card decision:` line in a message, so `withoutDecisions` makes any in a bot's own button text, card title or
+  draft plain before Hermit adds its own.
 - A card's choices are only offered when nothing on it does more than answer (`RichCard.wristChoices`), and the answer carries a mark of
   the card's words, which the phone compares with the card as it is now.
 - `TextFieldLink` opens the system's text input. Which way it opens, by voice or keyboard, is the watch's choice. `WKInterfaceController`

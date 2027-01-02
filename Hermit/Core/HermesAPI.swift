@@ -203,9 +203,10 @@ struct HermesAPI: Sendable {
     static let appMarker = "\u{2063}"
 
     /// Runs outlive the connection, so a backgrounded phone doesn't cancel the agent's turn.
-    func startRun(input: String, session: String) async throws -> String {
+    /// Hermes starts one run for each `key` and answers the same words under it again with that run, for a day after it ends.
+    func startRun(input: String, session: String, key: String = UUID().uuidString) async throws -> String {
         let data = try await send(request("/v1/runs", method: "POST", json: ["input": input + Self.appMarker, "session_id": session],
-                                          headers: ["Idempotency-Key": UUID().uuidString]))
+                                          headers: ["Idempotency-Key": key]))
         return try JSONDecoder().decode(RunCreated.self, from: data).runId
     }
 
@@ -856,14 +857,25 @@ struct HermesAPI: Sendable {
         try Self.checkTaken(await bridgePost("/controls/respond", body: JSONSerialization.data(withJSONObject: fields)))
     }
 
-    /// Hands a message to the running turn. Returns Hermes's verdict, such as "queued" or "rejected".
-    func correct(session: String, verb: String, text: String) async throws -> String? {
+    /// Hermes's word on a message handed to the running turn.
+    struct Correction: Sendable {
+        var status: String?
+        /// False when Hermes says that no agent ever saw it. A plain "rejected" can come after it was delivered.
+        var delivered: Bool?
+
+        var isTaken: Bool { status == "queued" || status == "redirected" }
+        /// The only answer after which the same words may be sent another way.
+        var neverArrived: Bool { status == "rejected" && delivered == false }
+    }
+
+    func correct(session: String, verb: String, text: String) async throws -> Correction {
         var request = try bridgeRequest("/controls/correct")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["profile": profile, "session": session, "verb": verb, "text": text])
         let data = try await send(request)
-        return (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["status"] as? String
+        let answer = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return Correction(status: answer?["status"] as? String, delivered: answer?["delivered"] as? Bool)
     }
 
     struct BridgeUpdate: Decodable, Sendable {
