@@ -800,8 +800,6 @@ final class ChatModel {
         }
     }
 
-    private func tell(_ id: String, _ delivery: Delivery?) { listeners.removeValue(forKey: id)?.hear(delivery) }
-
     /// From the watch while the bot works. iOS can suspend this app long before the turn ends, and a message waiting here
     /// would go hours later or be lost, so Hermes gets it now: into the turn, or next in its own line, as a reply typed
     /// on a notification does.
@@ -1873,13 +1871,15 @@ final class ChatModel {
 
     private func run(_ message: String, input: String, api: HermesAPI) async {
         var finalText: String?
-        defer { tell(message, .unsure) }
+        // Its own from here. The same message sent again can be waiting under this id while this turn winds down.
+        let listener = listeners.removeValue(forKey: message)
+        var hear = listener?.hear
+        defer { hear?(.unsure) }
         turn += 1
         let thisTurn = turn, card = unsaved.first { $0.id == message }?.card
         var live: Task<Void, Never>?
         do {
             let session: String
-            let listener = listeners[message]
             if let existing = bot.sessionId {
                 // Judged and sent for one chat, so it never starts in another.
                 if let listener, listener.session != existing { throw APIError(status: 409, message: "This bot moved to another chat.") }
@@ -1897,7 +1897,8 @@ final class ChatModel {
             runId = id
             turnSubmitted = true
             settle(card)
-            tell(message, nil)
+            hear?(nil)
+            hear = nil
             // Clarify prompts only surface through run status, so poll alongside the stream.
             let watcher = Task { await watchControls(api: api, run: id, session: session) }
             defer { watcher.cancel() }
@@ -1920,7 +1921,8 @@ final class ChatModel {
                     $0.problem = problem
                 }
                 unmark(card)
-                tell(message, Delivery(error))
+                hear?(Delivery(error))
+                hear = nil
             }
         } catch {}
         // Left for another session. The turn goes on on the Mac, and this chat already shows something else.

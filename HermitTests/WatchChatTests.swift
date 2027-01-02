@@ -482,6 +482,28 @@ extension PairedMacTests {
         XCTAssertNotEqual(mac.requests.last { $0.path.hasSuffix(runs) || $0.path.hasSuffix("/controls/correct") }?.once, first.id.uuidString)
     }
 
+    func testALostSendWindingDownDoesntAnswerForTheNext() async throws {
+        let (store, mac, bot) = try await chatStore()
+        let model = store.chat(for: bot), id = UUID().uuidString
+        await model.load()
+        mac.answerOddly("/app/hermes/family/v1/runs", 504)
+        mac.hold("/messages")
+        let lost = await model.deliver("Call Dana", id: id, to: "chat-family")
+        XCTAssertEqual(lost, .unsure)
+        for _ in 0..<100 where mac.heldCount < 1 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(mac.heldCount, 1, "The lost one reads the chat again")
+        mac.answerOddly("/app/hermes/family/v1/runs", nil)
+        mac.hold("/v1/runs")
+        let again = Task { await model.deliver("Call Dana", id: id, to: "chat-family", isRepeat: true) }
+        for _ in 0..<100 where mac.heldCount < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        mac.letGo(0)
+        try await Task.sleep(for: .milliseconds(300))
+        mac.letGo()
+        let second = await again.value
+        XCTAssertNil(second)
+        XCTAssertEqual(mac.requests.filter { $0.path.hasSuffix(runs) }.map(\.once), [id, id])
+    }
+
     func testACorrectionIsOnlySentAnotherWayWhenItNeverArrived() async throws {
         let (store, mac, bot) = try await chatStore()
         defer {
