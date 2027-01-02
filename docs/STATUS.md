@@ -10,8 +10,8 @@ Last updated 2027-01-02. Update this when something is confirmed, breaks, or the
 - The Mac checks every word for a private project before the iPhone shows a chat to the watch. With an older bridge the watch shows no
   messages and says the Hermit plugin needs its update. Widgets, Siri and alerts mark private things as before.
 - **Seen on a paired iPhone and watch simulator, with the demo's data:** the list, a chat opening at its newest message, words typed
-  with the watch's own keyboard and sent, the reply arriving, a question answered and gone from the list, the switch turned off with
-  a chat open, and Ask a Bot on a watch face. Each screen was also looked at with made-up data, some at a large text size.
+  with the watch's own keyboard and sent, the reply arriving, the suggested message sent, a question answered and gone from the
+  list, Ask a Bot on a watch face, and an open chat put away by the switch, by the iPhone's lock and by leaving the app. Each screen was also looked at with made-up data, some at a large text size.
 - **Tested against a stand-in Mac:** a message sent once however often it arrives; nothing sent when it's late, the switch is off,
   the lock is on, or the chat, card or project changed; a busy bot; no word back; and nothing shown after a failed or missing check.
   Most of these rules were broken on purpose to see their test fail. Bridge tests cover a private name in an old message, past 600
