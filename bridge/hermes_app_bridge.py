@@ -15998,6 +15998,14 @@ def small_avatar(home: pathlib.Path) -> str | None:
     return None
 
 
+def blank_push(payload: dict) -> dict:
+    """For a device with Hermit's own lock on: only that something came in, in the words its notification extension uses
+    too, so nothing shows even when iOS never runs that. What a tap opens stays, and isn't shown."""
+    return {"aps": {"alert": {"title": "Hermit", "body": "Something came in. Open Hermit to see it."},
+                    "sound": payload["aps"]["sound"], "badge": payload["aps"]["badge"], "thread-id": "hermit", "mutable-content": 1},
+            **{key: payload[key] for key in ("profile", "session", "screen") if key in payload}}
+
+
 def push(profile: str, reply: str, data: dict | None = None, category: str | None = None,
          routine: str | None = None, title: str | None = None) -> None:
     """`category` picks the buttons the app shows: Allow and Deny, a question's choices, or Reply."""
@@ -16020,7 +16028,7 @@ def push(profile: str, reply: str, data: dict | None = None, category: str | Non
         payload["aps"]["alert"]["subtitle"] = routine
     if avatar := small_avatar(homes()[profile]):
         payload["avatar"] = avatar
-    body = json.dumps(payload)
+    blank = blank_push(payload)
     authorization = None if relay else apns_token(config)
     gone: set[str] = set()
     refused: set[str] = set()
@@ -16029,9 +16037,10 @@ def push(profile: str, reply: str, data: dict | None = None, category: str | Non
     for device in load_devices():
         if is_muted(device, profile, muted_as) or arrives_quietly(device, profile, muted_as, standing):
             continue
+        sent = blank if device.get("locked") is True else payload
         if relay:
             had_token = bool(device.get("relay_token"))
-            status = relay_send(device, "alert", sealed_alert(device, payload))
+            status = relay_send(device, "alert", sealed_alert(device, sent))
             if not had_token and device.get("relay_token"):
                 relay_tokens[device["token"]] = device["relay_token"]
             if status == "410":
@@ -16042,7 +16051,7 @@ def push(profile: str, reply: str, data: dict | None = None, category: str | Non
         # macOS curl speaks HTTP/2, which APNs requires. The token stays out of the process list.
         result = subprocess.run(
             ["curl", "-s", "--http2", "-m", "10", "-w", "\n%{http_code}", "-K", "-",
-             "-d", body, f"https://{host}/3/device/{device['token']}"],
+             "-d", json.dumps(sent), f"https://{host}/3/device/{device['token']}"],
             input=f'header = "authorization: bearer {authorization}"\n'
                   f'header = "apns-topic: {push_topic(device.get("topic"), config["topic"])}"\nheader = "apns-push-type: alert"\n',
             capture_output=True, text=True)

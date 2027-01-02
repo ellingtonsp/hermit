@@ -123,7 +123,8 @@ system's own tab bar.
   working or needs you without who or what, and the controls lose their bot's name but still open it. A notification says
   only that something came in, with no bot, words or buttons, on the phone and so on a watch that mirrors it. Tapping it
   still opens the right chat once Hermit is unlocked. Turning the lock on clears the notifications already showing, and
-  turning it off brings names and words back for new ones. A bot's call still says who is calling.
+  turning it off brings names and words back for new ones. A bot's call rings
+  as Hermit, and answering it reaches the right bot.
 
 ### Chat
 

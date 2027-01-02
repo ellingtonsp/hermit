@@ -19,7 +19,7 @@ extension PairedMacTests {
         }
     }
 
-    private func delivered(_ fields: [String: Any], category: String) async -> UNNotificationContent {
+    private func request(_ fields: [String: Any], category: String) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = "Sales"
         content.subtitle = "Morning brief"
@@ -28,8 +28,12 @@ extension PairedMacTests {
         content.threadIdentifier = "sales"
         content.sound = .default
         content.badge = 2
-        content.userInfo = fields.merging(["profile": "sales", "session": "s1"]) { $1 }
-        let request = UNNotificationRequest(identifier: "n", content: content, trigger: nil)
+        content.userInfo = fields["enc"] == nil ? fields.merging(["profile": "sales", "session": "s1"]) { $1 } : fields
+        return UNNotificationRequest(identifier: "n", content: content, trigger: nil)
+    }
+
+    private func delivered(_ fields: [String: Any], category: String) async -> UNNotificationContent {
+        let request = request(fields, category: category)
         let service = NotificationService()
         return await withCheckedContinuation { done in
             service.didReceive(request) { shown in
@@ -46,9 +50,7 @@ extension PairedMacTests {
         let question: [String: Any] = ["card": "7", "title": "Send it to Dana?", "options": [["label": "Send", "message": "Send it"]]]
         let face = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { _ in }.base64EncodedString()
         for (category, fields) in [("hermit.approval", ["prompt": "p1", "generation": 4]), ("hermit.question", question),
-                                   ("hermit.reply", ["avatar": face]), ("hermit.brief", [:]),
-                                   // Sealed, and this phone can't open it. The buttons are outside the seal.
-                                   ("hermit.approval", ["enc": Data(count: 64).base64EncodedString()])] as [(String, [String: Any])] {
+                                   ("hermit.reply", ["avatar": face]), ("hermit.brief", [:])] as [(String, [String: Any])] {
             let shown = await delivered(fields, category: category)
             XCTAssertEqual([shown.title, shown.subtitle, shown.body], ["Hermit", "", "Something came in. Open Hermit to see it."])
             XCTAssertEqual(shown.categoryIdentifier, "", category)
@@ -60,6 +62,46 @@ extension PairedMacTests {
         }
         let guide = await delivered(["screen": "watch-guide"], category: "")
         XCTAssertEqual(guide.userInfo["screen"] as? String, "watch-guide")
+        // Sealed, and this phone can't open it, as before its first unlock. Where a tap goes is sealed too, so it
+        // opens only Hermit.
+        let sealed = await delivered(["enc": Data(count: 64).base64EncodedString()], category: "hermit.approval")
+        XCTAssertEqual([sealed.title, sealed.body, sealed.categoryIdentifier], ["Hermit", "Something came in. Open Hermit to see it.", ""])
+        XCTAssertTrue(sealed.userInfo.isEmpty)
+    }
+
+    /// The lock turned on while a notification is being made ready: each answer is one look at it.
+    func testALockTurnedOnMeanwhileStillHidesIt() async throws {
+        let face = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { _ in }.base64EncodedString()
+        let options: [String: Any] = ["options": [["label": "Send", "message": "Send it"]]]
+        for (fields, category, looks) in [(options, "hermit.question", [false, true]), (["avatar": face], "hermit.reply", [false, false, true])]
+            as [([String: Any], String, [Bool])] {
+            let service = NotificationService(), left = Looks(looks)
+            service.isLocked = { left.next() }
+            let request = request(fields, category: category)
+            let shown: UNNotificationContent = await withCheckedContinuation { done in
+                service.didReceive(request) { shown in
+                    nonisolated(unsafe) let shown = shown
+                    done.resume(returning: shown)
+                }
+            }
+            XCTAssertEqual([shown.title, shown.subtitle, shown.body, shown.categoryIdentifier],
+                           ["Hermit", "", "Something came in. Open Hermit to see it.", ""], category)
+        }
+        // Out of time, which hands over the push as it came.
+        let service = NotificationService(), left = Looks([false, false, true])
+        service.isLocked = { left.next() }
+        var last: UNNotificationContent?
+        service.didReceive(request([:], category: "hermit.approval")) { last = $0 }
+        XCTAssertEqual(last?.title, "Sales")
+        service.serviceExtensionTimeWillExpire()
+        XCTAssertEqual([last?.title, last?.categoryIdentifier], ["Hermit", ""])
+    }
+
+    private final class Looks: @unchecked Sendable {
+        private let lock = NSLock()
+        private var answers: [Bool]
+        init(_ answers: [Bool]) { self.answers = answers }
+        func next() -> Bool { lock.withLock { answers.count > 1 ? answers.removeFirst() : answers[0] } }
     }
 
     func testWithTheLockOffANotificationIsAsItWas() async throws {
@@ -103,6 +145,61 @@ extension PairedMacTests {
             XCTAssertEqual(mac.sent("/app/devices").last?["token"] as? String, "ab12")
             XCTAssertEqual(mac.sent("/app/devices").last?["locked"] as? Bool, on ? true : nil)
         }
+    }
+
+    private func wait(_ what: String, _ done: () -> Bool) async throws {
+        for _ in 0..<100 where !done() { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(done(), what)
+    }
+
+    func testAnOlderRegistrationNeverLandsAfterTheLock() async throws {
+        unlockAfterwards()
+        let mac = try await mac(keys: ["hd_one"]), store = AppStore()
+        try await pair(store, mac, device: "hd_one")
+        mac.give("/app/devices", ["ok": true])
+        UserDefaults.standard.set("ab12", forKey: "deviceToken")
+        addTeardownBlock { UserDefaults.standard.removeObject(forKey: "deviceToken") }
+        for on in [true, false] {
+            mac.forget()
+            mac.hold("/app/devices")
+            let older = Task { await store.liveStartChanged() }
+            try await wait("the older one is out") { mac.heldCount == 1 }
+            locked(on, store)
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(mac.heldCount, 1, "The newer one waits its turn")
+            mac.letGo()
+            await older.value
+            XCTAssertEqual(mac.sent("/app/devices").map { $0["locked"] as? Bool ?? false }, [!on, on])
+        }
+    }
+
+    func testARegistrationThatFailedIsSentAgain() async throws {
+        unlockAfterwards()
+        let mac = try await mac(keys: ["hd_one"]), store = AppStore()
+        try await pair(store, mac, device: "hd_one")
+        mac.give("/app/devices", ["ok": true])
+        mac.give("/app/inbox/state", ["items": [[String: Any]]()])
+        UserDefaults.standard.set("ab12", forKey: "deviceToken")
+        addTeardownBlock { UserDefaults.standard.removeObject(forKey: "deviceToken") }
+        for on in [true, false] {
+            mac.set(reachable: false)
+            mac.forget()
+            locked(on, store)
+            try await wait("it was tried") { mac.sent("/app/devices").count == 1 }
+            try await Task.sleep(for: .milliseconds(300))
+            mac.set(reachable: true)
+            mac.forget()
+            try await Task.sleep(for: .seconds(1.6))
+            await store.refreshInbox()
+            try await wait("it was sent again") { mac.sent("/app/devices").count == 1 }
+            XCTAssertEqual(mac.sent("/app/devices")[0]["locked"] as? Bool ?? false, on)
+        }
+        // Nothing owed any more.
+        mac.forget()
+        try await Task.sleep(for: .seconds(1.6))
+        await store.refreshInbox()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(mac.sent("/app/devices").isEmpty)
     }
 
     func testALostAnswersNoteSaysNothingWhileLocked() {

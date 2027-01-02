@@ -579,12 +579,21 @@ Why things are built the way they are, and the traps already hit. Check here bef
     (`errSecInteractionNotAllowed`, before the phone's first unlock). No item, or any other error, shows it as before.
   - The note is compared with the lock on its own, not with the widgets' note. An update can find the lock already on, and a
     keychain item outlives deleting the app.
-  - If iOS never runs the extension, it shows the push as it was sent. Through the relay that's "New message" with buttons that
-    do nothing. With your own Apple key, that's the words.
+  - The lock can be turned on while a notification is being made ready, so the extension asks again each time it hands one over,
+    out of time included.
+  - **The bridge blanks the push too** (`blank_push`), since iOS shows a push as it was sent when it never runs the extension. A device
+    registered with `locked` gets the same blank words, no buttons, name, face, options or thread, and only the profile, session
+    and screen a tap needs, which stay inside the relay's seal. Every other device gets exactly what it got before.
+  - **Registrations go one at a time** (`syncDevice`). Each replaces the last whole, so an older one landing late would undo the lock, or
+    bring it back. A change during one sends again after it, and one that failed goes again when the inbox next gets an answer.
+  - **A call** goes straight to the app, which must show it at once, so `reportIncoming` gives the call screen "Hermit" and no reason.
+  - **Known limit: updated and never opened.** The app leaves the note and tells the bridge. Until it first runs after an update that
+    brings this, a phone whose lock was already on shows notifications as before.
+  - **Known limit: before the phone's first unlock** the key that opens a relayed push can't be read, and where a tap goes is inside
+    the seal. That notification opens Hermit and not its chat.
   - **The start of a Live Activity** never passes through the extension. iOS gives its alert's words to a watch, and the bridge writes them. So
     the app sends `locked` when it registers, and that device's alert says "Hermit" and "Working" (`live_start_payload`). An
-    older bridge ignores the field and still names the bot, and an older app doesn't send it. If the Mac can't be reached when
-    the lock is turned on, it hears the next time Hermit opens. The bot's name still travels in the activity's
+    older bridge ignores the field and still names the bot, and an older app doesn't send it. The bot's name still travels in the activity's
     attributes, which the app needs, and is hidden as it's drawn.
   - A failed answer's own note (`NotificationActions.note`) is made by the app, so it reads the setting itself.
   - `HermitTests/NotificationService.swift` is a link to the extension's file, since a test can't load an extension.

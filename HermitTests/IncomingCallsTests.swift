@@ -13,6 +13,14 @@ import Testing
         #expect(call.callerName == "Chief of Staff: Morning brief")
     }
 
+    @Test func withHermitsLockOnACallSaysOnlyHermit() {
+        let call = IncomingCalls.Call(["profile": "sales", "session": "s1", "name": "Sales", "reason": "The Acme deal"])
+        #expect(call.shown(locked: true) == ("Hermit", "Hermit"))
+        #expect(call.shown(locked: false) == ("Sales", "Sales: The Acme deal"))
+        // Answering goes by these.
+        #expect(call.profile == "sales" && call.session == "s1")
+    }
+
     @Test func aCallWithNoReasonShowsJustTheBot() {
         let call = IncomingCalls.Call(["profile": "family", "session": "", "name": "Family"])
         #expect(call.session == nil)

@@ -8,14 +8,18 @@ import UserNotifications
 final class NotificationService: UNNotificationServiceExtension {
     private var deliver: ((UNNotificationContent) -> Void)?
     private var original: UNNotificationContent?
+    /// Asked again each time something is handed over, since the lock can be turned on while this waits.
+    var isLocked: @Sendable () -> Bool = { NotificationService.lockIsOn }
 
     override func didReceive(_ request: UNNotificationRequest,
                              withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+        let isLocked = isLocked
         // First, so nothing else about it is shown, kept or handed to Siri, and running out of time can't show it either.
-        if Self.lockIsOn { return contentHandler(Self.hidden(Self.opened(request.content))) }
+        if isLocked() { return contentHandler(Self.hidden(Self.opened(request.content))) }
         deliver = contentHandler
         original = request.content
         let content = Self.withChoices(Self.opened(request.content))
+        if isLocked() { return contentHandler(Self.hidden(content)) }
         guard let profile = content.userInfo["profile"] as? String,
               let encoded = content.userInfo["avatar"] as? String,
               let data = Data(base64Encoded: encoded) else {
@@ -35,7 +39,7 @@ final class NotificationService: UNNotificationServiceExtension {
         let interaction = INInteraction(intent: intent, response: nil)
         interaction.direction = .incoming
         interaction.donate { _ in
-            contentHandler((try? content.updating(from: intent)) ?? content)
+            contentHandler(isLocked() ? Self.hidden(content) : (try? content.updating(from: intent)) ?? content)
         }
     }
 
@@ -116,6 +120,6 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     override func serviceExtensionTimeWillExpire() {
-        if let original { deliver?(original) }
+        if let original { deliver?(isLocked() ? Self.hidden(Self.opened(original)) : original) }
     }
 }
